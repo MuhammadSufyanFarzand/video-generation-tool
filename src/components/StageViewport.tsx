@@ -1,0 +1,666 @@
+import React, { useEffect, useRef, useState } from 'react';
+import { ZoomIn, ZoomOut, Palette } from 'lucide-react';
+import { draw2DMotionObject } from '../engine/draw2DMotionObject';
+import {
+  AspectRatioPreset,
+  CanvasBackgroundConfig,
+  CanvasSceneItem,
+} from '../types/studio';
+
+interface StageViewportProps {
+  items: CanvasSceneItem[];
+  selectedInstanceId: string | null;
+  onSelectInstance: (id: string | null) => void;
+  onUpdateItem: (id: string, patch: Partial<CanvasSceneItem>) => void;
+  onDropNewObject: (objectId: string, normX: number, normY: number) => void;
+  aspectRatio: AspectRatioPreset;
+  currentTime: number;
+  isPlaying: boolean;
+  isExportingVideo: boolean;
+  backgroundConfig: CanvasBackgroundConfig;
+  showAllWhenPaused: boolean;
+  canvasRef: React.RefObject<HTMLCanvasElement | null>;
+}
+
+/**
+ * Full HD 1080p Internal Canvas Dimensions for Ultra-Crisp Vector Resolution
+ */
+export function getStageDimensions(aspectRatio: AspectRatioPreset): {
+  width: number;
+  height: number;
+  hdScale: number;
+  label: string;
+} {
+  if (aspectRatio === '9:16') {
+    return {
+      width: 1080,
+      height: 1920,
+      hdScale: 1.5,
+      label: '1080×1920 · Full HD YouTube Shorts (9:16)',
+    };
+  }
+  if (aspectRatio === '1:1') {
+    return {
+      width: 1440,
+      height: 1440,
+      hdScale: 1.5,
+      label: '1440×1440 · Full HD Square (1:1)',
+    };
+  }
+  return {
+    width: 1920,
+    height: 1080,
+    hdScale: 1.5,
+    label: '1920×1080 · Full HD YouTube Long Video (16:9)',
+  };
+}
+
+/**
+ * Computes the animated stage position, scale, and opacity of a CanvasSceneItem at a given timestamp
+ */
+export function computeItemStageTransform(
+  item: CanvasSceneItem,
+  currentTime: number,
+  isPlaying: boolean,
+  liveIntrinsicClock: number,
+  stageWidth: number,
+  stageHeight: number,
+  hdScale: number
+) {
+  const duration = Math.max(0.2, item.endTime - item.startTime);
+  const isWithinTimestamp =
+    currentTime >= item.startTime && currentTime <= item.endTime;
+
+  const clipProgress = isPlaying
+    ? Math.max(0, Math.min(1, (currentTime - item.startTime) / duration))
+    : isWithinTimestamp
+    ? Math.max(0, Math.min(1, (currentTime - item.startTime) / duration))
+    : 0.35;
+
+  // Continuous intrinsic animation time so wheels/clocks ALWAYS spin on canvas immediately
+  const intrinsicTime =
+    Math.max(0, isPlaying ? currentTime - item.startTime : liveIntrinsicClock) *
+    item.animSpeed;
+
+  let drawX = item.x * stageWidth;
+  let drawY = item.y * stageHeight;
+  let extraScale = 1;
+  let alpha = 1;
+
+  const activeMotionProgress = isPlaying
+    ? clipProgress
+    : (liveIntrinsicClock * 0.18) % 1;
+
+  if (item.motionPreset === 'move-right') {
+    const travelSpan = stageWidth * 0.38;
+    const offset = (activeMotionProgress - 0.5) * travelSpan;
+    drawX =
+      item.x * stageWidth +
+      (isPlaying ? offset : Math.sin(liveIntrinsicClock * 1.6) * 28 * hdScale);
+  } else if (item.motionPreset === 'move-left') {
+    const travelSpan = stageWidth * 0.38;
+    const offset = (0.5 - activeMotionProgress) * travelSpan;
+    drawX =
+      item.x * stageWidth +
+      (isPlaying ? offset : -Math.sin(liveIntrinsicClock * 1.6) * 28 * hdScale);
+  } else if (item.motionPreset === 'float-up') {
+    const travelSpan = stageHeight * 0.34;
+    const offset = (0.5 - activeMotionProgress) * travelSpan;
+    drawY =
+      item.y * stageHeight +
+      (isPlaying ? offset : -Math.sin(liveIntrinsicClock * 2.0) * 18 * hdScale);
+  } else if (item.motionPreset === 'bounce-in') {
+    const bounceOffset = Math.abs(Math.sin(intrinsicTime * 3.5)) * 26 * hdScale;
+    drawY = item.y * stageHeight - bounceOffset;
+  } else if (item.motionPreset === 'orbit-pulse') {
+    drawX = item.x * stageWidth + Math.cos(intrinsicTime * 2.2) * 22 * hdScale;
+    drawY = item.y * stageHeight + Math.sin(intrinsicTime * 2.2) * 16 * hdScale;
+    extraScale = 1 + Math.sin(intrinsicTime * 3.2) * 0.08;
+  }
+
+  // Smooth entry/exit transitions when playing
+  const timeSinceStart = currentTime - item.startTime;
+  const timeUntilEnd = item.endTime - currentTime;
+  if (isPlaying && timeSinceStart >= 0 && timeSinceStart < 0.3) {
+    const p = timeSinceStart / 0.3;
+    if (item.entryEffect === 'pop') {
+      extraScale *= 0.35 + 0.65 * Math.sin((p * Math.PI) / 2);
+      alpha = p;
+    } else if (item.entryEffect === 'fade') {
+      alpha = p;
+    } else if (item.entryEffect === 'slide') {
+      drawY += (1 - p) * 60 * hdScale;
+      alpha = p;
+    }
+  }
+  if (isPlaying && timeUntilEnd >= 0 && timeUntilEnd < 0.2) {
+    alpha *= Math.max(0, timeUntilEnd / 0.2);
+  }
+
+  return {
+    drawX,
+    drawY,
+    scale: item.scale * extraScale * hdScale,
+    alpha,
+    intrinsicTime,
+    isWithinTimestamp,
+  };
+}
+
+export const StageViewport: React.FC<StageViewportProps> = ({
+  items,
+  selectedInstanceId,
+  onSelectInstance,
+  onUpdateItem,
+  onDropNewObject,
+  aspectRatio,
+  currentTime,
+  isPlaying,
+  isExportingVideo,
+  backgroundConfig,
+  showAllWhenPaused,
+  canvasRef,
+}) => {
+  const {
+    width: stageWidth,
+    height: stageHeight,
+    hdScale,
+  } = getStageDimensions(aspectRatio);
+
+  const interactionRef = useRef<
+    | {
+        mode: 'move';
+        instanceId: string;
+        offsetX: number;
+        offsetY: number;
+      }
+    | {
+        mode: 'resize';
+        instanceId: string;
+        centerX: number;
+        centerY: number;
+        initialDist: number;
+        initialScale: number;
+      }
+    | null
+  >(null);
+
+  const [isDragOverStage, setIsDragOverStage] = useState(false);
+
+  const selectedItem =
+    items.find((i) => i.instanceId === selectedInstanceId) || null;
+
+  // Main 60fps Full-HD HTML5 Canvas Render Loop
+  useEffect(() => {
+    let rafId = 0;
+    const startWallClock = performance.now();
+
+    const renderFrame = (now: number) => {
+      const canvas = canvasRef.current;
+      if (canvas) {
+        const ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'high';
+
+          const liveIntrinsicClock = (now - startWallClock) / 1000;
+          ctx.clearRect(0, 0, stageWidth, stageHeight);
+
+          // 1. Stage Background Fill
+          if (backgroundConfig.mode === 'paper-white') {
+            ctx.fillStyle = '#F8FAFC';
+            ctx.fillRect(0, 0, stageWidth, stageHeight);
+          } else if (backgroundConfig.mode === 'blueprint-dark') {
+            ctx.fillStyle = '#0F172A';
+            ctx.fillRect(0, 0, stageWidth, stageHeight);
+          } else if (backgroundConfig.mode === 'warm-sketch') {
+            ctx.fillStyle = '#18181B';
+            ctx.fillRect(0, 0, stageWidth, stageHeight);
+          } else if (backgroundConfig.mode === 'grid-board') {
+            ctx.fillStyle = '#0B1120';
+            ctx.fillRect(0, 0, stageWidth, stageHeight);
+          }
+
+          // Optional Sketch Grid ONLY when editing (never drawn in exported video unless grid-board is chosen)
+          if (backgroundConfig.showSketchGrid && !isExportingVideo && !isPlaying) {
+            ctx.save();
+            ctx.strokeStyle =
+              backgroundConfig.mode === 'paper-white'
+                ? 'rgba(148, 163, 184, 0.22)'
+                : 'rgba(148, 163, 184, 0.08)';
+            ctx.lineWidth = 1.5;
+            const step = 90;
+            for (let x = step; x < stageWidth; x += step) {
+              ctx.beginPath();
+              ctx.moveTo(x, 0);
+              ctx.lineTo(x, stageHeight);
+              ctx.stroke();
+            }
+            for (let y = step; y < stageHeight; y += step) {
+              ctx.beginPath();
+              ctx.moveTo(0, y);
+              ctx.lineTo(stageWidth, y);
+              ctx.stroke();
+            }
+            ctx.restore();
+          }
+
+          // 2. Render each High-Resolution 2D Motion Object (NO text labels or names!)
+          for (const item of items) {
+            const tf = computeItemStageTransform(
+              item,
+              currentTime,
+              isPlaying,
+              liveIntrinsicClock,
+              stageWidth,
+              stageHeight,
+              hdScale
+            );
+
+            if ((isPlaying || isExportingVideo) && !tf.isWithinTimestamp) {
+              continue;
+            }
+            if (
+              !isPlaying &&
+              !isExportingVideo &&
+              !tf.isWithinTimestamp &&
+              !showAllWhenPaused
+            ) {
+              continue;
+            }
+
+            const finalAlpha =
+              !isPlaying && !isExportingVideo && !tf.isWithinTimestamp
+                ? 0.35
+                : tf.alpha;
+
+            ctx.save();
+            ctx.globalAlpha = finalAlpha;
+            ctx.translate(tf.drawX, tf.drawY);
+            ctx.rotate((item.rotation * Math.PI) / 180);
+            ctx.scale(item.flipX ? -tf.scale : tf.scale, tf.scale);
+
+            const effectiveStroke =
+              backgroundConfig.mode === 'paper-white' &&
+              item.strokeColor.toUpperCase() === '#F8FAFC'
+                ? '#0F172A'
+                : item.strokeColor;
+
+            draw2DMotionObject({
+              ctx,
+              objectId: item.objectId,
+              t: tf.intrinsicTime,
+              strokeColor: effectiveStroke,
+              accentColor: item.accentColor,
+              strokeWidth: item.strokeWidth,
+              sketchStyle: item.sketchStyle,
+            });
+
+            ctx.restore();
+
+            // 3. Draw Clean Resize Bounding Box & 4 Corner Handles ONLY when paused & not exporting
+            // (NO name badge or timestamp text is drawn on the canvas!)
+            if (
+              !isPlaying &&
+              !isExportingVideo &&
+              item.instanceId === selectedInstanceId
+            ) {
+              ctx.save();
+              ctx.translate(tf.drawX, tf.drawY);
+              const boxRadius = 72 * item.scale * hdScale;
+
+              ctx.strokeStyle = '#F59E0B';
+              ctx.lineWidth = 2.5;
+              ctx.setLineDash([8, 6]);
+              ctx.strokeRect(
+                -boxRadius,
+                -boxRadius,
+                boxRadius * 2,
+                boxRadius * 2
+              );
+              ctx.setLineDash([]);
+
+              // 4 Interactive Corner Resize Handles
+              const corners = [
+                [-boxRadius, -boxRadius],
+                [boxRadius, -boxRadius],
+                [-boxRadius, boxRadius],
+                [boxRadius, boxRadius],
+              ];
+              for (const [cx, cy] of corners) {
+                ctx.fillStyle = '#0F172A';
+                ctx.strokeStyle = '#F59E0B';
+                ctx.lineWidth = 3;
+                ctx.beginPath();
+                ctx.arc(cx, cy, 10, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.stroke();
+              }
+
+              ctx.restore();
+            }
+          }
+        }
+      }
+      rafId = requestAnimationFrame(renderFrame);
+    };
+
+    rafId = requestAnimationFrame(renderFrame);
+    return () => cancelAnimationFrame(rafId);
+  }, [
+    items,
+    selectedInstanceId,
+    currentTime,
+    isPlaying,
+    isExportingVideo,
+    backgroundConfig,
+    showAllWhenPaused,
+    stageWidth,
+    stageHeight,
+    hdScale,
+    canvasRef,
+  ]);
+
+  // Convert client mouse position to normalized (0..1) and stage pixel coordinates
+  const getStageCoords = (clientX: number, clientY: number) => {
+    const canvas = canvasRef.current;
+    if (!canvas) {
+      return {
+        normX: 0.5,
+        normY: 0.5,
+        stageX: stageWidth / 2,
+        stageY: stageHeight / 2,
+      };
+    }
+    const rect = canvas.getBoundingClientRect();
+    const normX = Math.max(
+      0.04,
+      Math.min(0.96, (clientX - rect.left) / rect.width)
+    );
+    const normY = Math.max(
+      0.04,
+      Math.min(0.96, (clientY - rect.top) / rect.height)
+    );
+    return {
+      normX,
+      normY,
+      stageX: normX * stageWidth,
+      stageY: normY * stageHeight,
+    };
+  };
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const { stageX, stageY } = getStageCoords(e.clientX, e.clientY);
+
+    // 1. First check if user grabbed one of the 4 corner RESIZE handles of the selected object
+    if (selectedItem) {
+      const ix = selectedItem.x * stageWidth;
+      const iy = selectedItem.y * stageHeight;
+      const boxRadius = 72 * selectedItem.scale * hdScale;
+      const corners = [
+        [ix - boxRadius, iy - boxRadius],
+        [ix + boxRadius, iy - boxRadius],
+        [ix - boxRadius, iy + boxRadius],
+        [ix + boxRadius, iy + boxRadius],
+      ];
+      for (const [cx, cy] of corners) {
+        const distToCorner = Math.hypot(stageX - cx, stageY - cy);
+        if (distToCorner <= 28) {
+          const initialDist = Math.max(20, Math.hypot(stageX - ix, stageY - iy));
+          interactionRef.current = {
+            mode: 'resize',
+            instanceId: selectedItem.instanceId,
+            centerX: ix,
+            centerY: iy,
+            initialDist,
+            initialScale: selectedItem.scale,
+          };
+          e.currentTarget.setPointerCapture(e.pointerId);
+          return;
+        }
+      }
+    }
+
+    // 2. Otherwise check hit test on object body to select & move
+    for (let i = items.length - 1; i >= 0; i--) {
+      const item = items[i];
+      const isVisible =
+        showAllWhenPaused ||
+        (currentTime >= item.startTime && currentTime <= item.endTime);
+      if (!isVisible) continue;
+
+      const ix = item.x * stageWidth;
+      const iy = item.y * stageHeight;
+      const hitRadius = 72 * item.scale * hdScale;
+
+      if (
+        Math.abs(stageX - ix) <= hitRadius &&
+        Math.abs(stageY - iy) <= hitRadius
+      ) {
+        onSelectInstance(item.instanceId);
+        interactionRef.current = {
+          mode: 'move',
+          instanceId: item.instanceId,
+          offsetX: stageX - ix,
+          offsetY: stageY - iy,
+        };
+        e.currentTarget.setPointerCapture(e.pointerId);
+        return;
+      }
+    }
+
+    onSelectInstance(null);
+  };
+
+  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (!interactionRef.current) return;
+    const { stageX, stageY } = getStageCoords(e.clientX, e.clientY);
+
+    if (interactionRef.current.mode === 'resize') {
+      const { instanceId, centerX, centerY, initialDist, initialScale } =
+        interactionRef.current;
+      const currentDist = Math.max(15, Math.hypot(stageX - centerX, stageY - centerY));
+      const nextScale = Math.max(
+        0.25,
+        Math.min(3.5, initialScale * (currentDist / initialDist))
+      );
+      onUpdateItem(instanceId, {
+        scale: Number(nextScale.toFixed(2)),
+      });
+    } else {
+      const newNormX = Math.max(
+        0.05,
+        Math.min(
+          0.95,
+          (stageX - interactionRef.current.offsetX) / stageWidth
+        )
+      );
+      const newNormY = Math.max(
+        0.05,
+        Math.min(
+          0.95,
+          (stageY - interactionRef.current.offsetY) / stageHeight
+        )
+      );
+      onUpdateItem(interactionRef.current.instanceId, {
+        x: Number(newNormX.toFixed(3)),
+        y: Number(newNormY.toFixed(3)),
+      });
+    }
+  };
+
+  const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    if (interactionRef.current) {
+      interactionRef.current = null;
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+  };
+
+  // Mouse wheel over canvas scales the currently selected object
+  const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
+    if (!selectedItem || isPlaying) return;
+    e.preventDefault();
+    const delta = e.deltaY < 0 ? 0.1 : -0.1;
+    const nextScale = Math.max(
+      0.25,
+      Math.min(3.5, Number((selectedItem.scale + delta).toFixed(2)))
+    );
+    onUpdateItem(selectedItem.instanceId, { scale: nextScale });
+  };
+
+  const handleDragOver = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'copy';
+    if (!isDragOverStage) setIsDragOverStage(true);
+  };
+
+  const handleDragLeave = () => {
+    setIsDragOverStage(false);
+  };
+
+  const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    setIsDragOverStage(false);
+    const objectId = e.dataTransfer.getData('application/x-sketchmotion-object');
+    if (!objectId) return;
+    const { normX, normY } = getStageCoords(e.clientX, e.clientY);
+    onDropNewObject(objectId, Number(normX.toFixed(3)), Number(normY.toFixed(3)));
+  };
+
+  return (
+    <div
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+      className="relative flex-1 flex flex-col items-center justify-center p-4 bg-[#080C14] overflow-hidden select-none"
+    >
+      {/* Floating Quick Size & Color/Outline Bar for Selected Object (HTML overlay — never in exported video!) */}
+      {selectedItem && !isPlaying && !isExportingVideo && (
+        <div className="mb-2.5 px-3 py-1.5 rounded-lg bg-slate-900/95 border border-slate-700/80 flex items-center gap-3 shadow-lg z-10">
+          <span className="text-xs font-medium text-amber-300">
+            Size (سائز چھوٹا بڑا کریں):
+          </span>
+
+          <button
+            onClick={() =>
+              onUpdateItem(selectedItem.instanceId, {
+                scale: Math.max(0.25, Number((selectedItem.scale - 0.15).toFixed(2))),
+              })
+            }
+            title="Smaller (چھوٹا کریں)"
+            className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
+          >
+            <ZoomOut className="w-3.5 h-3.5" />
+          </button>
+
+          <input
+            type="range"
+            min={0.25}
+            max={3.5}
+            step={0.05}
+            value={selectedItem.scale}
+            onChange={(e) =>
+              onUpdateItem(selectedItem.instanceId, {
+                scale: Number(e.target.value),
+              })
+            }
+            className="w-24 accent-amber-400 cursor-pointer"
+          />
+
+          <button
+            onClick={() =>
+              onUpdateItem(selectedItem.instanceId, {
+                scale: Math.min(3.5, Number((selectedItem.scale + 0.15).toFixed(2))),
+              })
+            }
+            title="Larger (بڑا کریں)"
+            className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
+          >
+            <ZoomIn className="w-3.5 h-3.5" />
+          </button>
+
+          <span className="font-mono text-xs text-white tabular-nums w-11 text-right">
+            {Math.round(selectedItem.scale * 100)}%
+          </span>
+
+          <div className="h-4 w-[1px] bg-slate-700" />
+
+          {/* Quick Toggle: Colored vs No-Color Outline */}
+          <button
+            onClick={() =>
+              onUpdateItem(selectedItem.instanceId, {
+                sketchStyle:
+                  selectedItem.sketchStyle === 'outline-only'
+                    ? 'color-filled'
+                    : 'outline-only',
+              })
+            }
+            className={`flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium cursor-pointer transition-colors ${
+              selectedItem.sketchStyle === 'color-filled'
+                ? 'bg-emerald-500/20 border border-emerald-500/50 text-emerald-300'
+                : 'bg-slate-800 border border-slate-700 text-slate-300'
+            }`}
+          >
+            <Palette className="w-3.5 h-3.5" />
+            <span>
+              {selectedItem.sketchStyle === 'outline-only'
+                ? 'No Color (بغیر کلر)'
+                : 'Colored (رنگین)'}
+            </span>
+          </button>
+        </div>
+      )}
+
+      {/* Aspect Ratio Stage Container */}
+      <div
+        className={`relative flex items-center justify-center transition-all duration-200 rounded-lg overflow-hidden shadow-2xl border ${
+          isDragOverStage
+            ? 'border-amber-400 ring-2 ring-amber-400/40'
+            : 'border-slate-800'
+        } ${
+          backgroundConfig.mode === 'transparent'
+            ? 'canvas-checkerboard-dark'
+            : ''
+        } ${
+          aspectRatio === '9:16'
+            ? 'h-full max-h-[390px] aspect-[9/16]'
+            : aspectRatio === '1:1'
+            ? 'h-full max-h-[390px] aspect-square'
+            : 'w-full max-w-[700px] aspect-video'
+        }`}
+      >
+        <canvas
+          ref={canvasRef}
+          width={stageWidth}
+          height={stageHeight}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={handlePointerUp}
+          onWheel={handleWheel}
+          className="w-full h-full cursor-grab active:cursor-grabbing touch-none"
+        />
+
+        {/* Drop Overlay Feedback */}
+        {isDragOverStage && (
+          <div className="absolute inset-0 bg-amber-500/10 backdrop-blur-[1px] flex items-center justify-center pointer-events-none">
+            <div className="px-4 py-2 rounded-md bg-slate-950/90 border border-amber-400/60 text-amber-200 text-xs font-medium">
+              Drop 2D Object Here — اسکرین پر چھوڑیں
+            </div>
+          </div>
+        )}
+
+        {/* Empty Canvas Guidance */}
+        {items.length === 0 && !isDragOverStage && (
+          <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center pointer-events-none">
+            <p className="text-sm font-medium text-slate-300 mb-1">
+              Canvas is empty — Drag or click any 2D Drawing Object from the left panel
+            </p>
+            <p className="text-xs text-slate-400">
+              بائیں جانب سے کوئی بھی گاڑی، گھڑی یا کردار اٹھا کر کینوس پر لائیں
+            </p>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

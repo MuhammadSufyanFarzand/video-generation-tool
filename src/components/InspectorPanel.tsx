@@ -1,0 +1,630 @@
+import React, { useState } from 'react';
+import {
+  FlipHorizontal,
+  Trash2,
+  Copy,
+  Clock,
+  Gauge,
+  MoveRight,
+  Palette,
+  Sparkles,
+  Tv,
+  Smartphone,
+  Square,
+  Maximize2,
+  Layers,
+  PanelRightClose,
+  PanelRightOpen,
+  ChevronRight,
+  ChevronLeft,
+} from 'lucide-react';
+import {
+  AspectRatioPreset,
+  CanvasBackgroundConfig,
+  CanvasSceneItem,
+  MotionPreset,
+  SketchStyleMode,
+} from '../types/studio';
+
+interface InspectorPanelProps {
+  selectedItem: CanvasSceneItem | null;
+  onUpdateItem: (id: string, patch: Partial<CanvasSceneItem>) => void;
+  onDeleteItem: (id: string) => void;
+  onDuplicateItem: (id: string) => void;
+  onSnapAfterPrevious: (id: string) => void;
+  onApplyStyleToAll: (style: SketchStyleMode) => void;
+  trackCount: number;
+  aspectRatio: AspectRatioPreset;
+  onChangeAspectRatio: (ratio: AspectRatioPreset) => void;
+  backgroundConfig: CanvasBackgroundConfig;
+  onChangeBackgroundConfig: (patch: Partial<CanvasBackgroundConfig>) => void;
+  totalDuration: number;
+  onLoadStoryPreset: (
+    presetId: 'city-drive' | 'time-story' | 'voice-explainer'
+  ) => void;
+}
+
+const MOTION_PRESET_OPTIONS: {
+  id: MotionPreset;
+  label: string;
+  urdu: string;
+}[] = [
+  { id: 'stationary', label: 'In-Place Motion', urdu: 'اپنی جگہ پر حرکت' },
+  { id: 'move-right', label: 'Move Left → Right', urdu: 'بائیں سے دائیں سفر' },
+  { id: 'move-left', label: 'Move Right → Left', urdu: 'دائیں سے بائیں سفر' },
+  { id: 'float-up', label: 'Float Upward', urdu: 'نیچے سے اوپر' },
+  { id: 'bounce-in', label: 'Bounce & Hop', urdu: 'اچھل کر چلنا' },
+  { id: 'orbit-pulse', label: 'Orbit & Pulse', urdu: 'دائرے میں حرکت' },
+];
+
+const ACCENT_SWATCHES = [
+  '#38BDF8',
+  '#F59E0B',
+  '#10B981',
+  '#F43F5E',
+  '#A855F7',
+  '#F97316',
+  '#22D3EE',
+  '#FACC15',
+];
+
+export const InspectorPanel: React.FC<InspectorPanelProps> = ({
+  selectedItem,
+  onUpdateItem,
+  onDeleteItem,
+  onDuplicateItem,
+  onSnapAfterPrevious,
+  onApplyStyleToAll,
+  trackCount,
+  aspectRatio,
+  onChangeAspectRatio,
+  backgroundConfig,
+  onChangeBackgroundConfig,
+  totalDuration,
+  onLoadStoryPreset,
+}) => {
+  const [isMinimized, setIsMinimized] = useState<boolean>(false);
+
+  // Minimized Slim Right Rail
+  if (isMinimized) {
+    return (
+      <aside className="w-12 border-l border-slate-800 bg-[#0B0F19] flex flex-col items-center py-3 gap-4 shrink-0 select-none z-20">
+        <button
+          onClick={() => setIsMinimized(false)}
+          title="Open Color & Object Settings (سیٹنگز باکس کھولیں)"
+          className="w-9 h-9 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 flex items-center justify-center shadow-md transition-colors cursor-pointer"
+        >
+          <PanelRightOpen className="w-4 h-4" />
+        </button>
+
+        <button
+          onClick={() => setIsMinimized(false)}
+          title="Expand Inspector"
+          className="flex flex-col items-center gap-2 py-2 px-1 rounded-md hover:bg-slate-800/80 text-slate-300 hover:text-white transition-colors cursor-pointer"
+        >
+          <Palette className="w-4 h-4 text-emerald-400" />
+          <Maximize2 className="w-4 h-4 text-amber-400" />
+          {selectedItem && (
+            <span
+              className="w-3.5 h-3.5 rounded-full border border-white/60 shadow-sm"
+              style={{ backgroundColor: selectedItem.accentColor }}
+            />
+          )}
+          <span
+            style={{ writingMode: 'vertical-rl' }}
+            className="text-[11px] font-medium tracking-wider text-slate-400 pt-1"
+          >
+            SETTINGS · سیٹنگز کھولیں
+          </span>
+          <ChevronLeft className="w-3.5 h-3.5 text-amber-400 mt-1" />
+        </button>
+      </aside>
+    );
+  }
+
+  return (
+    <aside className="w-72 border-l border-slate-800 bg-[#0B0F19] flex flex-col shrink-0 relative z-20">
+      {/* Top Minimize Bar for Right Inspector Panel */}
+      <div className="h-10 px-3.5 border-b border-slate-800 bg-[#090D16] flex items-center justify-between gap-2 shrink-0">
+        <span className="text-xs font-semibold text-slate-200 truncate">
+          Object & Color Settings · سیٹنگز
+        </span>
+        <button
+          onClick={() => setIsMinimized(true)}
+          title="Minimize Right Box (سیٹ کرنے کے بعد منیمائز کریں)"
+          className="flex items-center gap-1 px-2.5 py-1 rounded bg-slate-800 hover:bg-amber-500 hover:text-slate-950 text-slate-200 text-[11px] font-medium transition-colors cursor-pointer shrink-0"
+        >
+          <span>Minimize · چھپائیں</span>
+          <PanelRightClose className="w-3.5 h-3.5" />
+        </button>
+      </div>
+
+      {/* Scrollable Inspector Body */}
+      <div className="flex-1 overflow-y-auto">
+        {/* Section 1: Screen Size / Aspect Ratio (YouTube Long 16:9 vs YouTube Shorts 9:16) */}
+        <div className="p-4 border-b border-slate-800">
+          <div className="flex items-center justify-between mb-2.5">
+            <h2 className="text-xs font-semibold text-slate-200">
+              Video Screen Size · اسکرین سائز
+            </h2>
+          </div>
+
+          <div className="grid grid-cols-3 gap-1.5 p-1 bg-slate-900 rounded-lg border border-slate-800">
+            <button
+              onClick={() => onChangeAspectRatio('16:9')}
+              className={`flex flex-col items-center gap-1 py-2 px-2 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                aspectRatio === '16:9'
+                  ? 'bg-amber-500 text-slate-950 font-semibold'
+                  : 'text-slate-300 hover:bg-slate-800'
+              }`}
+            >
+              <Tv className="w-4 h-4" />
+              <span className="whitespace-nowrap">YouTube 16:9</span>
+              <span className="text-[10px] opacity-80">Full HD</span>
+            </button>
+
+            <button
+              onClick={() => onChangeAspectRatio('9:16')}
+              className={`flex flex-col items-center gap-1 py-2 px-2 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                aspectRatio === '9:16'
+                  ? 'bg-amber-500 text-slate-950 font-semibold'
+                  : 'text-slate-300 hover:bg-slate-800'
+              }`}
+            >
+              <Smartphone className="w-4 h-4" />
+              <span className="whitespace-nowrap">Shorts 9:16</span>
+              <span className="text-[10px] opacity-80">Full HD</span>
+            </button>
+
+            <button
+              onClick={() => onChangeAspectRatio('1:1')}
+              className={`flex flex-col items-center gap-1 py-2 px-2 rounded-md text-xs font-medium transition-colors cursor-pointer ${
+                aspectRatio === '1:1'
+                  ? 'bg-amber-500 text-slate-950 font-semibold'
+                  : 'text-slate-300 hover:bg-slate-800'
+              }`}
+            >
+              <Square className="w-4 h-4" />
+              <span className="whitespace-nowrap">Square 1:1</span>
+              <span className="text-[10px] opacity-80">Full HD</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Section 2: Selected 2D Drawing Object Controls */}
+        {selectedItem ? (
+          <div className="p-4 space-y-5 flex-1">
+            {/* Header & Actions */}
+            <div className="flex items-start justify-between gap-2 pb-3 border-b border-slate-800">
+              <div>
+                <div className="text-sm font-semibold text-white">
+                  {selectedItem.label}
+                </div>
+                <div className="text-xs text-amber-400 font-medium">
+                  {selectedItem.urduLabel}
+                </div>
+              </div>
+              <div className="flex items-center gap-1">
+                <button
+                  onClick={() => onDuplicateItem(selectedItem.instanceId)}
+                  title="Duplicate Object"
+                  className="p-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  onClick={() => onDeleteItem(selectedItem.instanceId)}
+                  title="Delete Object"
+                  className="p-1.5 rounded bg-rose-950/60 hover:bg-rose-900 text-rose-300 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+
+            {/* 1. Object Size / Scale Controls (چھوٹا بڑا کرنے کا فیچر) */}
+            <div className="space-y-2 pb-3 border-b border-slate-800">
+              <div className="flex items-center justify-between text-xs">
+                <span className="flex items-center gap-1.5 font-semibold text-slate-200">
+                  <Maximize2 className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Object Size · سائز چھوٹا بڑا کریں</span>
+                </span>
+                <span className="font-mono text-xs text-amber-300 font-semibold tabular-nums">
+                  {Math.round(selectedItem.scale * 100)}%
+                </span>
+              </div>
+
+              <input
+                type="range"
+                min={0.25}
+                max={3.5}
+                step={0.05}
+                value={selectedItem.scale}
+                onChange={(e) =>
+                  onUpdateItem(selectedItem.instanceId, {
+                    scale: Number(e.target.value),
+                  })
+                }
+                className="w-full accent-amber-400 cursor-pointer"
+              />
+
+              <div className="grid grid-cols-4 gap-1.5 pt-1">
+                {[
+                  { label: '50%', val: 0.5 },
+                  { label: '100%', val: 1.0 },
+                  { label: '150%', val: 1.5 },
+                  { label: '220%', val: 2.2 },
+                ].map((preset) => (
+                  <button
+                    key={preset.label}
+                    onClick={() =>
+                      onUpdateItem(selectedItem.instanceId, {
+                        scale: preset.val,
+                      })
+                    }
+                    className={`py-1 rounded text-xs font-mono tabular-nums border cursor-pointer transition-colors ${
+                      Math.abs(selectedItem.scale - preset.val) < 0.08
+                        ? 'bg-amber-500 text-slate-950 font-semibold border-amber-400'
+                        : 'bg-slate-900 border-slate-800 text-slate-300 hover:bg-slate-800'
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {/* 2. Colored vs No-Color Drawing Mode (کلر والے یا بغیر کلر کے) */}
+            <div className="space-y-2.5 pb-3 border-b border-slate-800">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
+                <Palette className="w-3.5 h-3.5 text-emerald-400" />
+                <span>Color Mode · کلر یا سادہ ڈرائنگ</span>
+              </div>
+
+              <div className="grid grid-cols-3 gap-1 bg-slate-900 p-1 rounded border border-slate-800">
+                {(
+                  [
+                    { id: 'color-filled', label: 'Colored (رنگین)' },
+                    { id: 'outline-only', label: 'No Color (سادہ)' },
+                    { id: 'duotone-ink', label: '2-Tone' },
+                  ] as { id: SketchStyleMode; label: string }[]
+                ).map((st) => (
+                  <button
+                    key={st.id}
+                    onClick={() =>
+                      onUpdateItem(selectedItem.instanceId, {
+                        sketchStyle: st.id,
+                      })
+                    }
+                    className={`py-1.5 px-1 rounded text-[11px] font-medium cursor-pointer transition-colors truncate ${
+                      selectedItem.sketchStyle === st.id
+                        ? 'bg-emerald-500 text-slate-950 font-semibold'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    {st.label}
+                  </button>
+                ))}
+              </div>
+
+              {selectedItem.sketchStyle !== 'outline-only' && (
+                <div className="flex items-center gap-1.5 pt-1">
+                  {ACCENT_SWATCHES.map((hex) => (
+                    <button
+                      key={hex}
+                      onClick={() =>
+                        onUpdateItem(selectedItem.instanceId, {
+                          accentColor: hex,
+                        })
+                      }
+                      style={{ backgroundColor: hex }}
+                      className={`w-6 h-6 rounded-full cursor-pointer transition-transform ${
+                        selectedItem.accentColor.toUpperCase() === hex
+                          ? 'scale-110 ring-2 ring-white'
+                          : 'opacity-80 hover:opacity-100'
+                      }`}
+                    />
+                  ))}
+                </div>
+              )}
+
+              <button
+                onClick={() => onApplyStyleToAll(selectedItem.sketchStyle)}
+                className="w-full py-1.5 px-2.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-800 text-[11px] text-slate-300 cursor-pointer"
+              >
+                Apply{' '}
+                {selectedItem.sketchStyle === 'outline-only'
+                  ? 'No-Color'
+                  : 'Colored'}{' '}
+                Mode to All Objects
+              </button>
+
+              <button
+                onClick={() => setIsMinimized(true)}
+                className="w-full py-1.5 px-2.5 rounded bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 text-xs font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+              >
+                <span>Done Setting Color · باکس منیمائز کریں</span>
+                <ChevronRight className="w-3.5 h-3.5" />
+              </button>
+            </div>
+
+            {/* 3. Timeline Line & Timestamp Window (کونسی لائن اور چلنے کا وقت) */}
+            <div className="space-y-2.5 pb-3 border-b border-slate-800">
+              <div className="flex items-center justify-between text-xs font-semibold text-slate-200">
+                <span className="flex items-center gap-1.5">
+                  <Layers className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Timeline Line · ٹائم لائن رو</span>
+                </span>
+                <span className="font-mono text-amber-300 tabular-nums">
+                  Line {(selectedItem.trackIndex || 0) + 1}
+                </span>
+              </div>
+
+              <div className="flex items-center gap-1.5 flex-wrap">
+                {Array.from(
+                  {
+                    length: Math.max(
+                      trackCount,
+                      (selectedItem.trackIndex || 0) + 2
+                    ),
+                  },
+                  (_, idx) => (
+                    <button
+                      key={idx}
+                      onClick={() =>
+                        onUpdateItem(selectedItem.instanceId, {
+                          trackIndex: idx,
+                        })
+                      }
+                      className={`px-2.5 py-1 rounded text-xs font-medium cursor-pointer border ${
+                        (selectedItem.trackIndex || 0) === idx
+                          ? 'bg-amber-500 text-slate-950 font-semibold border-amber-400'
+                          : 'bg-slate-900 border-slate-800 text-slate-300 hover:bg-slate-800'
+                      }`}
+                    >
+                      Line {idx + 1}
+                    </button>
+                  )
+                )}
+              </div>
+
+              <div className="flex items-center justify-between text-xs font-semibold text-slate-200 pt-1">
+                <span className="flex items-center gap-1.5">
+                  <Clock className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Timestamp · چلنے کا وقت</span>
+                </span>
+                <span className="font-mono text-amber-300 tabular-nums">
+                  {(selectedItem.endTime - selectedItem.startTime).toFixed(1)}s
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2">
+                <label className="block">
+                  <span className="text-[11px] text-slate-400 block mb-1">
+                    Start (شروع)
+                  </span>
+                  <input
+                    type="number"
+                    step={0.5}
+                    min={0}
+                    max={Math.max(0, selectedItem.endTime - 0.5)}
+                    value={selectedItem.startTime}
+                    onChange={(e) =>
+                      onUpdateItem(selectedItem.instanceId, {
+                        startTime: Math.max(
+                          0,
+                          Math.min(
+                            selectedItem.endTime - 0.5,
+                            Number(e.target.value) || 0
+                          )
+                        ),
+                      })
+                    }
+                    className="w-full px-2.5 py-1.5 rounded bg-slate-900 border border-slate-700 text-xs font-mono tabular-nums text-white focus:outline-none focus:border-amber-400"
+                  />
+                </label>
+
+                <label className="block">
+                  <span className="text-[11px] text-slate-400 block mb-1">
+                    End (ختم)
+                  </span>
+                  <input
+                    type="number"
+                    step={0.5}
+                    min={selectedItem.startTime + 0.5}
+                    max={totalDuration}
+                    value={selectedItem.endTime}
+                    onChange={(e) =>
+                      onUpdateItem(selectedItem.instanceId, {
+                        endTime: Math.min(
+                          totalDuration,
+                          Math.max(
+                            selectedItem.startTime + 0.5,
+                            Number(e.target.value) || 1
+                          )
+                        ),
+                      })
+                    }
+                    className="w-full px-2.5 py-1.5 rounded bg-slate-900 border border-slate-700 text-xs font-mono tabular-nums text-white focus:outline-none focus:border-amber-400"
+                  />
+                </label>
+              </div>
+
+              <button
+                onClick={() => onSnapAfterPrevious(selectedItem.instanceId)}
+                className="w-full py-1.5 px-3 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs text-amber-300 font-medium transition-colors cursor-pointer"
+              >
+                Place Right After Previous on Same Line (اسی لائن میں آگے لگائیں)
+              </button>
+            </div>
+
+            {/* 4. Stage Movement Path & Motion Speed */}
+            <div className="space-y-3">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
+                <MoveRight className="w-3.5 h-3.5 text-sky-400" />
+                <span>Movement Path · حرکت کا انداز</span>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                {MOTION_PRESET_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.id}
+                    onClick={() =>
+                      onUpdateItem(selectedItem.instanceId, {
+                        motionPreset: opt.id,
+                      })
+                    }
+                    className={`px-2.5 py-1.5 rounded text-left border transition-colors cursor-pointer ${
+                      selectedItem.motionPreset === opt.id
+                        ? 'bg-sky-500/20 border-sky-400 text-sky-200'
+                        : 'bg-slate-900 border-slate-800 text-slate-300 hover:bg-slate-800'
+                    }`}
+                  >
+                    <div className="text-[11px] font-medium truncate">
+                      {opt.label}
+                    </div>
+                    <div className="text-[10px] text-slate-400 truncate">
+                      {opt.urdu}
+                    </div>
+                  </button>
+                ))}
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between text-xs mb-1">
+                  <span className="flex items-center gap-1.5 text-slate-300 font-medium">
+                    <Gauge className="w-3.5 h-3.5 text-emerald-400" />
+                    <span>Motion Speed (ٹائر/گھڑی کی رفتار)</span>
+                  </span>
+                  <span className="font-mono text-xs text-emerald-400 tabular-nums">
+                    {selectedItem.animSpeed.toFixed(1)}x
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0.2}
+                  max={3.0}
+                  step={0.1}
+                  value={selectedItem.animSpeed}
+                  onChange={(e) =>
+                    onUpdateItem(selectedItem.instanceId, {
+                      animSpeed: Number(e.target.value),
+                    })
+                  }
+                  className="w-full accent-amber-400 cursor-pointer"
+                />
+              </div>
+
+              <button
+                onClick={() =>
+                  onUpdateItem(selectedItem.instanceId, {
+                    flipX: !selectedItem.flipX,
+                  })
+                }
+                className={`w-full flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded border text-xs font-medium cursor-pointer ${
+                  selectedItem.flipX
+                    ? 'bg-amber-500/20 border-amber-400 text-amber-200'
+                    : 'bg-slate-900 border-slate-800 text-slate-300 hover:bg-slate-800'
+                }`}
+              >
+                <FlipHorizontal className="w-3.5 h-3.5" />
+                <span>Flip Direction (رخ بدلیں)</span>
+              </button>
+            </div>
+          </div>
+        ) : (
+          /* Unselected State: Stage Background & Ready-Made Sequential Story Templates */
+          <div className="p-4 space-y-5 flex-1">
+            <div className="space-y-2">
+              <h3 className="text-xs font-semibold text-slate-200">
+                Canvas Background · بیک گراؤنڈ
+              </h3>
+              <div className="grid grid-cols-2 gap-1.5">
+                {(
+                  [
+                    {
+                      id: 'transparent',
+                      label: 'Transparent (2D)',
+                      desc: 'کوئی بیک گراؤنڈ نہیں',
+                    },
+                    {
+                      id: 'blueprint-dark',
+                      label: 'Dark Slate',
+                      desc: 'ڈارک کینوس',
+                    },
+                    {
+                      id: 'paper-white',
+                      label: 'Sketch Paper',
+                      desc: 'سفید کاغذ',
+                    },
+                    {
+                      id: 'grid-board',
+                      label: 'Motion Grid',
+                      desc: 'موشن گرڈ',
+                    },
+                  ] as const
+                ).map((bg) => (
+                  <button
+                    key={bg.id}
+                    onClick={() => onChangeBackgroundConfig({ mode: bg.id })}
+                    className={`p-2 rounded text-left border transition-colors cursor-pointer ${
+                      backgroundConfig.mode === bg.id
+                        ? 'bg-amber-500/15 border-amber-400 text-amber-200'
+                        : 'bg-slate-900 border-slate-800 text-slate-300 hover:bg-slate-800'
+                    }`}
+                  >
+                    <div className="text-xs font-medium">{bg.label}</div>
+                    <div className="text-[10px] text-slate-400">{bg.desc}</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-2.5 pt-3 border-t border-slate-800">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
+                <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+                <span>Instant Sequential Scenes · تیار مناظر</span>
+              </div>
+              <div className="space-y-2">
+                <button
+                  onClick={() => onLoadStoryPreset('city-drive')}
+                  className="w-full p-2.5 rounded-md bg-slate-900 hover:bg-slate-800 border border-slate-800 text-left transition-colors cursor-pointer"
+                >
+                  <div className="text-xs font-semibold text-white">
+                    01. Clock → Car → Helicopter (Same Line)
+                  </div>
+                  <div className="text-[11px] text-slate-400 mt-0.5">
+                    گھڑی (0-4s) ← چلتی گاڑی (4-8s) ← ہیلی کاپٹر (8-12s)
+                  </div>
+                </button>
+
+                <button
+                  onClick={() => onLoadStoryPreset('time-story')}
+                  className="w-full p-2.5 rounded-md bg-slate-900 hover:bg-slate-800 border border-slate-800 text-left transition-colors cursor-pointer"
+                >
+                  <div className="text-xs font-semibold text-white">
+                    02. Time & Speed Evolution
+                  </div>
+                  <div className="text-[11px] text-slate-400 mt-0.5">
+                    ریت کی گھڑی ← سائیکل ← اسپورٹس کار ← خلائی راکٹ
+                  </div>
+                </button>
+
+                <button
+                  onClick={() => onLoadStoryPreset('voice-explainer')}
+                  className="w-full p-2.5 rounded-md bg-slate-900 hover:bg-slate-800 border border-slate-800 text-left transition-colors cursor-pointer"
+                >
+                  <div className="text-xs font-semibold text-white">
+                    03. Voiceover Explainer Story
+                  </div>
+                  <div className="text-[11px] text-slate-400 mt-0.5">
+                    بولتا پریزینٹر ← آئیڈیا بلب ← کاروباری گراف
+                  </div>
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </aside>
+  );
+};

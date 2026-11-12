@@ -1,0 +1,6 @@
+{
+  "name": "SketchMotion 2D Studio",
+  "description": "Canva-style 2D animated drawing video editor with self-moving vector objects, voiceover waveform timeline sync, and YouTube Shorts (9:16) & Long Video (16:9) export.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

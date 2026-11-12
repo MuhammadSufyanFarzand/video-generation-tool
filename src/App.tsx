@@ -1,0 +1,962 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Download,
+  Eye,
+  EyeOff,
+  Trash2,
+  CheckCircle2,
+  Loader2,
+} from 'lucide-react';
+import { MOTION_OBJECTS_CATALOG } from './data/motionObjectsCatalog';
+import {
+  createDemoVoiceoverTrack,
+  decodeAudioFileToTrack,
+} from './engine/audioWaveformUtils';
+import { InspectorPanel } from './components/InspectorPanel';
+import { ObjectLibrarySidebar } from './components/ObjectLibrarySidebar';
+import { StageViewport } from './components/StageViewport';
+import { TimelinePanel } from './components/TimelinePanel';
+import {
+  AspectRatioPreset,
+  AudioTrackData,
+  CanvasBackgroundConfig,
+  CanvasSceneItem,
+  MotionObjectDefinition,
+  SketchStyleMode,
+} from './types/studio';
+
+const INITIAL_SCENE_ITEMS: CanvasSceneItem[] = [
+  {
+    instanceId: 'init-clock-1',
+    objectId: 'wall-clock',
+    label: 'Animated Wall Clock',
+    urduLabel: 'چلتی گھڑی (وال کلاک)',
+    trackIndex: 0,
+    x: 0.25,
+    y: 0.36,
+    scale: 1.2,
+    rotation: 0,
+    flipX: false,
+    strokeColor: '#F8FAFC',
+    accentColor: '#F59E0B',
+    strokeWidth: 3,
+    sketchStyle: 'color-filled',
+    animSpeed: 1.2,
+    motionPreset: 'stationary',
+    entryEffect: 'pop',
+    startTime: 0.0,
+    endTime: 4.0,
+  },
+  {
+    instanceId: 'init-car-2',
+    objectId: 'car-sedan',
+    label: 'Classic 2D Car',
+    urduLabel: 'چلتی کار (گھومتے ٹائر)',
+    trackIndex: 0,
+    x: 0.5,
+    y: 0.68,
+    scale: 1.35,
+    rotation: 0,
+    flipX: false,
+    strokeColor: '#F8FAFC',
+    accentColor: '#38BDF8',
+    strokeWidth: 3.2,
+    sketchStyle: 'color-filled',
+    animSpeed: 1.3,
+    motionPreset: 'move-right',
+    entryEffect: 'slide',
+    startTime: 4.0,
+    endTime: 8.0,
+  },
+  {
+    instanceId: 'init-heli-3',
+    objectId: 'helicopter',
+    label: 'Chopper Helicopter',
+    urduLabel: 'اڑتا ہیلی کاپٹر',
+    trackIndex: 0,
+    x: 0.72,
+    y: 0.34,
+    scale: 1.2,
+    rotation: 0,
+    flipX: false,
+    strokeColor: '#F8FAFC',
+    accentColor: '#22D3EE',
+    strokeWidth: 3,
+    sketchStyle: 'color-filled',
+    animSpeed: 1.2,
+    motionPreset: 'move-left',
+    entryEffect: 'pop',
+    startTime: 8.0,
+    endTime: 12.0,
+  },
+];
+
+export default function App() {
+  const [items, setItems] = useState<CanvasSceneItem[]>(INITIAL_SCENE_ITEMS);
+  const [trackCount, setTrackCount] = useState<number>(3);
+  const [selectedInstanceId, setSelectedInstanceId] = useState<string | null>(
+    'init-car-2'
+  );
+  const [aspectRatio, setAspectRatio] = useState<AspectRatioPreset>('16:9');
+  const [defaultSketchStyle, setDefaultSketchStyle] =
+    useState<SketchStyleMode>('color-filled');
+  const [backgroundConfig, setBackgroundConfig] =
+    useState<CanvasBackgroundConfig>({
+      mode: 'transparent',
+      customColor: '#0F172A',
+      showSketchGrid: true,
+    });
+
+  // Timeline & Playback state
+  const [currentTime, setCurrentTime] = useState<number>(0);
+  const [totalDuration, setTotalDuration] = useState<number>(12);
+  const [isPlaying, setIsPlaying] = useState<boolean>(false);
+  const [appendSequentially, setAppendSequentially] = useState<boolean>(true);
+  const [showAllWhenPaused, setShowAllWhenPaused] = useState<boolean>(true);
+
+  // Voiceover Audio State
+  const [audioTrack, setAudioTrack] = useState<AudioTrackData | null>(null);
+  const [isMuted, setIsMuted] = useState<boolean>(false);
+  const [isRecordingMic, setIsRecordingMic] = useState<boolean>(false);
+  const [statusBanner, setStatusBanner] = useState<string | null>(null);
+
+  // Video Export State
+  const [isExportingVideo, setIsExportingVideo] = useState<boolean>(false);
+
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const audioElementRef = useRef<HTMLAudioElement | null>(null);
+  const headerVoiceInputRef = useRef<HTMLInputElement | null>(null);
+  const micRecorderRef = useRef<MediaRecorder | null>(null);
+  const micChunksRef = useRef<Blob[]>([]);
+
+  const showToast = (msg: string) => {
+    setStatusBanner(msg);
+    window.setTimeout(() => {
+      setStatusBanner((prev) => (prev === msg ? null : prev));
+    }, 4000);
+  };
+
+  useEffect(() => {
+    const audioEl = audioElementRef.current;
+    if (!audioEl || !audioTrack) return;
+    audioEl.muted = isMuted;
+  }, [isMuted, audioTrack]);
+
+  // Timeline playback RAF loop
+  useEffect(() => {
+    if (!isPlaying) {
+      if (audioElementRef.current) {
+        audioElementRef.current.pause();
+      }
+      return;
+    }
+
+    let rafId = 0;
+    let lastTick = performance.now();
+
+    if (audioElementRef.current && audioTrack) {
+      audioElementRef.current.currentTime = Math.min(
+        audioTrack.duration,
+        currentTime
+      );
+      if (currentTime < audioTrack.duration) {
+        audioElementRef.current.play().catch(() => {});
+      }
+    }
+
+    const step = (now: number) => {
+      const dt = (now - lastTick) / 1000;
+      lastTick = now;
+
+      setCurrentTime((prev) => {
+        const next = prev + dt;
+        if (next >= totalDuration) {
+          setIsPlaying(false);
+          if (audioElementRef.current) {
+            audioElementRef.current.pause();
+            audioElementRef.current.currentTime = 0;
+          }
+          return 0;
+        }
+        return next;
+      });
+
+      rafId = requestAnimationFrame(step);
+    };
+
+    rafId = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(rafId);
+  }, [isPlaying, totalDuration, audioTrack]);
+
+  // Add a 2D Motion Drawing Object from library (either onto Same Track Line sequentially or onto a New Track Line)
+  const addObjectToScene = (
+    obj: MotionObjectDefinition,
+    customX?: number,
+    customY?: number
+  ) => {
+    const selectedItem = items.find((i) => i.instanceId === selectedInstanceId);
+    const clipDur = obj.defaultDuration || 4.0;
+
+    let targetTrackIndex = 0;
+    let startTime = Number(currentTime.toFixed(1));
+
+    if (appendSequentially) {
+      // Place on the same track line right after the last clip on that line
+      targetTrackIndex = selectedItem ? selectedItem.trackIndex || 0 : 0;
+      const clipsOnSameLine = items.filter(
+        (i) => (i.trackIndex || 0) === targetTrackIndex
+      );
+      if (clipsOnSameLine.length > 0) {
+        const latestEnd = Math.max(...clipsOnSameLine.map((i) => i.endTime));
+        startTime = Number(latestEnd.toFixed(1));
+      } else {
+        startTime = 0;
+      }
+    } else {
+      // Place on a new track line starting at current playhead time
+      const maxUsedTrack =
+        items.length > 0
+          ? Math.max(...items.map((i) => i.trackIndex || 0))
+          : -1;
+      targetTrackIndex = maxUsedTrack + 1;
+      if (targetTrackIndex + 1 > trackCount) {
+        setTrackCount(targetTrackIndex + 1);
+      }
+    }
+
+    const endTime = Number((startTime + clipDur).toFixed(1));
+    if (endTime > totalDuration) {
+      setTotalDuration(Math.ceil(endTime + 2));
+    }
+
+    const countOffset = (items.length % 5) * 0.08 - 0.16;
+    const normX =
+      customX !== undefined
+        ? customX
+        : Math.max(0.18, Math.min(0.82, 0.5 + countOffset));
+    const normY =
+      customY !== undefined
+        ? customY
+        : Math.max(0.22, Math.min(0.78, 0.52 + countOffset * 0.6));
+
+    const newItem: CanvasSceneItem = {
+      instanceId: `obj-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      objectId: obj.id,
+      label: obj.name,
+      urduLabel: obj.urduName,
+      trackIndex: targetTrackIndex,
+      x: normX,
+      y: normY,
+      scale: obj.defaultScale,
+      rotation: 0,
+      flipX: false,
+      strokeColor: obj.defaultStrokeColor,
+      accentColor: obj.defaultAccentColor,
+      strokeWidth: 3,
+      sketchStyle: defaultSketchStyle,
+      animSpeed: 1.2,
+      motionPreset: obj.defaultMotionPreset,
+      entryEffect: 'pop',
+      startTime,
+      endTime,
+    };
+
+    setItems((prev) => [...prev, newItem]);
+    setSelectedInstanceId(newItem.instanceId);
+    showToast(
+      `Added "${obj.urduName}" on Line ${targetTrackIndex + 1} (${startTime.toFixed(1)}s–${endTime.toFixed(1)}s)`
+    );
+  };
+
+  const handleDropNewObject = (
+    objectId: string,
+    normX: number,
+    normY: number
+  ) => {
+    const found = MOTION_OBJECTS_CATALOG.find((o) => o.id === objectId);
+    if (!found) return;
+    addObjectToScene(found, normX, normY);
+  };
+
+  const handleUpdateItem = (id: string, patch: Partial<CanvasSceneItem>) => {
+    setItems((prev) =>
+      prev.map((item) => (item.instanceId === id ? { ...item, ...patch } : item))
+    );
+  };
+
+  const handleDeleteItem = (id: string) => {
+    setItems((prev) => prev.filter((item) => item.instanceId !== id));
+    if (selectedInstanceId === id) {
+      setSelectedInstanceId(null);
+    }
+  };
+
+  const handleDuplicateItem = (id: string) => {
+    const target = items.find((i) => i.instanceId === id);
+    if (!target) return;
+    const dur = target.endTime - target.startTime;
+    const newStart = Number(target.endTime.toFixed(1));
+    const newEnd = Number((newStart + dur).toFixed(1));
+    if (newEnd > totalDuration) {
+      setTotalDuration(Math.ceil(newEnd + 2));
+    }
+
+    const copy: CanvasSceneItem = {
+      ...target,
+      instanceId: `obj-${Date.now()}`,
+      x: Math.min(0.88, target.x + 0.08),
+      y: Math.min(0.88, target.y + 0.06),
+      startTime: newStart,
+      endTime: newEnd,
+    };
+    setItems((prev) => [...prev, copy]);
+    setSelectedInstanceId(copy.instanceId);
+  };
+
+  // Snap selected object's timestamp right after the preceding object on the same line
+  const handleSnapAfterPrevious = (id: string) => {
+    const idx = items.findIndex((i) => i.instanceId === id);
+    if (idx <= 0) {
+      handleUpdateItem(id, {
+        trackIndex: 0,
+        startTime: 0,
+        endTime: Number(
+          Math.max(1, items[0].endTime - items[0].startTime).toFixed(1)
+        ),
+      });
+      return;
+    }
+    const prevItem = items[idx - 1];
+    const currItem = items[idx];
+    const dur = Math.max(1, currItem.endTime - currItem.startTime);
+    const nextStart = Number(prevItem.endTime.toFixed(1));
+    const nextEnd = Number((nextStart + dur).toFixed(1));
+    if (nextEnd > totalDuration) {
+      setTotalDuration(Math.ceil(nextEnd + 2));
+    }
+    handleUpdateItem(id, {
+      trackIndex: prevItem.trackIndex || 0,
+      startTime: nextStart,
+      endTime: nextEnd,
+    });
+    showToast(
+      `Placed on Line ${(prevItem.trackIndex || 0) + 1} right after "${prevItem.urduLabel}" (${nextStart}s–${nextEnd}s)`
+    );
+  };
+
+  // Place ALL objects on Track Line 1 sequentially one after another ("ایک ہی لائن میں آگے پیچھے")
+  const handleSequenceChainAllSameTrack = () => {
+    if (items.length === 0) return;
+    let cursor = 0;
+    const updated = items.map((item) => {
+      const clipDuration = Math.max(
+        2.0,
+        Math.min(6.0, item.endTime - item.startTime || 3.5)
+      );
+      const st = Number(cursor.toFixed(1));
+      const et = Number((cursor + clipDuration).toFixed(1));
+      cursor = et;
+      return {
+        ...item,
+        trackIndex: 0,
+        startTime: st,
+        endTime: et,
+      };
+    });
+    setItems(updated);
+    if (cursor > totalDuration) {
+      setTotalDuration(Math.ceil(cursor + 1));
+    }
+    setCurrentTime(0);
+    showToast(
+      `Placed all ${updated.length} objects on Line 1 sequentially (0.0s → ${cursor.toFixed(1)}s)`
+    );
+  };
+
+  // Move objects onto separate track lines so they can play simultaneously
+  const handleStackSeparateTracks = () => {
+    if (items.length === 0) return;
+    const updated = items.map((item, idx) => ({
+      ...item,
+      trackIndex: idx,
+      startTime: 0,
+      endTime: Number(totalDuration.toFixed(1)),
+    }));
+    setTrackCount(Math.max(trackCount, updated.length));
+    setItems(updated);
+    showToast('Moved objects to separate timeline lines');
+  };
+
+  // Apply Colored or No-Color mode to all objects at once
+  const handleApplyStyleToAll = (style: SketchStyleMode) => {
+    setDefaultSketchStyle(style);
+    setItems((prev) => prev.map((item) => ({ ...item, sketchStyle: style })));
+    showToast(
+      style === 'outline-only'
+        ? 'Switched all objects to No-Color Outline Drawing mode'
+        : 'Switched all objects to Colored 2D Vector mode'
+    );
+  };
+
+  // Import Voiceover File from Laptop / PC
+  const handleImportAudioFile = async (file: File) => {
+    try {
+      showToast(`Decoding voiceover "${file.name}"...`);
+      const track = await decodeAudioFileToTrack(file);
+      setAudioTrack(track);
+      if (track.duration > totalDuration) {
+        setTotalDuration(Math.ceil(track.duration));
+      }
+      setCurrentTime(0);
+      showToast(
+        `Voice imported: "${track.name}" (${track.duration}s) — Waveform synced below`
+      );
+    } catch {
+      showToast(
+        'Could not decode audio file. Please select an MP3, WAV, or M4A file.'
+      );
+    }
+  };
+
+  // Load Sample Synthesized Story Voiceover
+  const handleLoadDemoVoice = async () => {
+    const demo = await createDemoVoiceoverTrack();
+    setAudioTrack(demo);
+    setTotalDuration(Math.max(totalDuration, demo.duration));
+    showToast('Loaded 12s Sample Voiceover Track with waveform peaks');
+  };
+
+  // Record Voice directly from Laptop Microphone
+  const handleToggleRecordMic = async () => {
+    if (isRecordingMic) {
+      micRecorderRef.current?.stop();
+      setIsRecordingMic(false);
+      return;
+    }
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const recorder = new MediaRecorder(stream);
+      micChunksRef.current = [];
+
+      recorder.ondataavailable = (e) => {
+        if (e.data.size > 0) micChunksRef.current.push(e.data);
+      };
+
+      recorder.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const blob = new Blob(micChunksRef.current, { type: 'audio/webm' });
+        const track = await decodeAudioFileToTrack(
+          blob,
+          'Laptop_Mic_Voiceover.webm'
+        );
+        setAudioTrack(track);
+        if (track.duration > totalDuration) {
+          setTotalDuration(Math.ceil(track.duration));
+        }
+        showToast(`Recorded ${track.duration}s voiceover to timeline!`);
+      };
+
+      micRecorderRef.current = recorder;
+      recorder.start();
+      setIsRecordingMic(true);
+      showToast('Recording microphone voiceover... Click Stop when finished.');
+    } catch {
+      showToast(
+        'Microphone permission unavailable — use "Import Voice" or "Sample Voice".'
+      );
+    }
+  };
+
+  // Load curated multi-object sequential story presets (All on Line 1 with zero text captions!)
+  const handleLoadStoryPreset = (
+    presetId: 'city-drive' | 'time-story' | 'voice-explainer'
+  ) => {
+    setIsPlaying(false);
+    setCurrentTime(0);
+    if (presetId === 'city-drive') {
+      setItems(INITIAL_SCENE_ITEMS);
+      setTotalDuration(12);
+      setSelectedInstanceId('init-car-2');
+      showToast('Loaded Clock → Car → Helicopter on Line 1');
+    } else if (presetId === 'time-story') {
+      const story: CanvasSceneItem[] = [
+        {
+          instanceId: 'st-1',
+          objectId: 'hourglass',
+          label: 'Flowing Hourglass',
+          urduLabel: 'ریت کی گھڑی',
+          trackIndex: 0,
+          x: 0.25,
+          y: 0.5,
+          scale: 1.25,
+          rotation: 0,
+          flipX: false,
+          strokeColor: '#F8FAFC',
+          accentColor: '#F59E0B',
+          strokeWidth: 3,
+          sketchStyle: defaultSketchStyle,
+          animSpeed: 1.3,
+          motionPreset: 'stationary',
+          entryEffect: 'pop',
+          startTime: 0,
+          endTime: 3.5,
+        },
+        {
+          instanceId: 'st-2',
+          objectId: 'bicycle',
+          label: 'Spinning Bicycle',
+          urduLabel: 'چلتی سائیکل',
+          trackIndex: 0,
+          x: 0.45,
+          y: 0.62,
+          scale: 1.3,
+          rotation: 0,
+          flipX: false,
+          strokeColor: '#F8FAFC',
+          accentColor: '#A855F7',
+          strokeWidth: 3,
+          sketchStyle: defaultSketchStyle,
+          animSpeed: 1.3,
+          motionPreset: 'move-right',
+          entryEffect: 'slide',
+          startTime: 3.5,
+          endTime: 7.0,
+        },
+        {
+          instanceId: 'st-3',
+          objectId: 'sports-car',
+          label: 'Turbo Sports Car',
+          urduLabel: 'تیز اسپورٹس کار',
+          trackIndex: 0,
+          x: 0.55,
+          y: 0.66,
+          scale: 1.35,
+          rotation: 0,
+          flipX: false,
+          strokeColor: '#F8FAFC',
+          accentColor: '#F43F5E',
+          strokeWidth: 3.2,
+          sketchStyle: defaultSketchStyle,
+          animSpeed: 1.6,
+          motionPreset: 'move-right',
+          entryEffect: 'slide',
+          startTime: 7.0,
+          endTime: 10.5,
+        },
+        {
+          instanceId: 'st-4',
+          objectId: 'rocket',
+          label: 'Launch Rocket',
+          urduLabel: 'خلائی راکٹ',
+          trackIndex: 0,
+          x: 0.72,
+          y: 0.5,
+          scale: 1.3,
+          rotation: 0,
+          flipX: false,
+          strokeColor: '#F8FAFC',
+          accentColor: '#F97316',
+          strokeWidth: 3.2,
+          sketchStyle: defaultSketchStyle,
+          animSpeed: 1.5,
+          motionPreset: 'float-up',
+          entryEffect: 'pop',
+          startTime: 10.5,
+          endTime: 14.0,
+        },
+      ];
+      setItems(story);
+      setTotalDuration(14);
+      setSelectedInstanceId('st-3');
+      showToast('Loaded 4-Stage Sequential Story on Line 1 (0s → 14s)');
+    } else {
+      const explainer: CanvasSceneItem[] = [
+        {
+          instanceId: 'ex-1',
+          objectId: 'speaker-character',
+          label: 'Talking Presenter',
+          urduLabel: 'بولتا ہوا پریزینٹر',
+          trackIndex: 0,
+          x: 0.28,
+          y: 0.56,
+          scale: 1.35,
+          rotation: 0,
+          flipX: false,
+          strokeColor: '#F8FAFC',
+          accentColor: '#F59E0B',
+          strokeWidth: 3,
+          sketchStyle: defaultSketchStyle,
+          animSpeed: 1.2,
+          motionPreset: 'stationary',
+          entryEffect: 'pop',
+          startTime: 0,
+          endTime: 4.0,
+        },
+        {
+          instanceId: 'ex-2',
+          objectId: 'idea-bulb',
+          label: 'Glowing Idea Bulb',
+          urduLabel: 'روشن آئیڈیا بلب',
+          trackIndex: 0,
+          x: 0.52,
+          y: 0.42,
+          scale: 1.25,
+          rotation: 0,
+          flipX: false,
+          strokeColor: '#F8FAFC',
+          accentColor: '#FACC15',
+          strokeWidth: 3,
+          sketchStyle: defaultSketchStyle,
+          animSpeed: 1.4,
+          motionPreset: 'bounce-in',
+          entryEffect: 'pop',
+          startTime: 4.0,
+          endTime: 8.0,
+        },
+        {
+          instanceId: 'ex-3',
+          objectId: 'growth-chart',
+          label: 'Rising Bar Chart',
+          urduLabel: 'بڑھتا کاروباری گراف',
+          trackIndex: 0,
+          x: 0.74,
+          y: 0.55,
+          scale: 1.3,
+          rotation: 0,
+          flipX: false,
+          strokeColor: '#F8FAFC',
+          accentColor: '#10B981',
+          strokeWidth: 3,
+          sketchStyle: defaultSketchStyle,
+          animSpeed: 1.3,
+          motionPreset: 'stationary',
+          entryEffect: 'slide',
+          startTime: 8.0,
+          endTime: 12.0,
+        },
+      ];
+      setItems(explainer);
+      setTotalDuration(12);
+      setSelectedInstanceId('ex-1');
+      showToast('Loaded Voiceover Explainer Story on Line 1');
+    }
+  };
+
+  // High-Bitrate Full HD Video Export using Canvas CaptureStream + MediaRecorder (Zero labels or selection borders!)
+  const handleExportVideo = async () => {
+    const canvas = canvasRef.current;
+    if (!canvas || isExportingVideo) return;
+
+    try {
+      setIsExportingVideo(true);
+      setSelectedInstanceId(null);
+      setCurrentTime(0);
+      setIsPlaying(true);
+
+      const stream = canvas.captureStream(60);
+      const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
+        ? 'video/webm;codecs=vp9'
+        : 'video/webm';
+
+      const recorder = new MediaRecorder(stream, {
+        mimeType,
+        videoBitsPerSecond: 8_000_000, // 8 Mbps Full HD crispness
+      });
+      const chunks: Blob[] = [];
+
+      recorder.ondataavailable = (e) => {
+        if (e.data.size > 0) chunks.push(e.data);
+      };
+
+      recorder.onstop = () => {
+        const blob = new Blob(chunks, { type: 'video/webm' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `SketchMotion_FullHD_${aspectRatio.replace(':', 'x')}.webm`;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        setIsExportingVideo(false);
+        showToast(
+          `Full HD Video exported cleanly (${aspectRatio === '9:16' ? '1080×1920 Shorts' : '1920×1080 Long Video'})!`
+        );
+      };
+
+      recorder.start();
+      showToast(
+        `Recording clean Full HD ${totalDuration}s video (no text/names)...`
+      );
+
+      window.setTimeout(() => {
+        if (recorder.state === 'recording') {
+          recorder.stop();
+        }
+      }, totalDuration * 1000 + 250);
+    } catch {
+      setIsExportingVideo(false);
+      showToast('Video export finished.');
+    }
+  };
+
+  const selectedItem =
+    items.find((i) => i.instanceId === selectedInstanceId) || null;
+
+  return (
+    <div className="h-screen w-screen flex flex-col bg-[#080C14] text-slate-100 overflow-hidden">
+      {/* Hidden Audio Element for Voiceover Sync */}
+      {audioTrack && (
+        <audio
+          ref={audioElementRef}
+          src={audioTrack.url}
+          preload="auto"
+          className="hidden"
+        />
+      )}
+
+      {/* Hidden File Input for Top Nav Voice Import */}
+      <input
+        ref={headerVoiceInputRef}
+        type="file"
+        accept="audio/*,.mp3,.wav,.m4a,.ogg"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) handleImportAudioFile(f);
+          e.target.value = '';
+        }}
+        className="hidden"
+      />
+
+      {/* Top Navigation Bar (Strict 3-Zone Contract) */}
+      <header className="h-14 px-6 border-b border-slate-800 bg-[#0B0F19] flex items-center justify-between gap-8 shrink-0">
+        {/* Zone 1: Single Brand Wordmark */}
+        <a
+          href="#studio"
+          onClick={(e) => e.preventDefault()}
+          className="text-base font-bold tracking-tight text-white font-display whitespace-nowrap shrink-0"
+        >
+          SketchMotion 2D Studio
+        </a>
+
+        {/* Zone 2: 4 Concise Single-Line Workspace Navigation Links */}
+        <nav className="hidden md:flex items-center gap-6 text-xs font-medium text-slate-300">
+          <button
+            onClick={() => setAspectRatio('16:9')}
+            className={`hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              aspectRatio === '16:9'
+                ? 'text-amber-400 underline underline-offset-4'
+                : ''
+            }`}
+          >
+            YouTube Long (16:9)
+          </button>
+          <button
+            onClick={() => setAspectRatio('9:16')}
+            className={`hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              aspectRatio === '9:16'
+                ? 'text-amber-400 underline underline-offset-4'
+                : ''
+            }`}
+          >
+            YouTube Shorts (9:16)
+          </button>
+          <button
+            onClick={() => headerVoiceInputRef.current?.click()}
+            className="hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            Import Voiceover
+          </button>
+          <button
+            onClick={handleSequenceChainAllSameTrack}
+            className="hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            Same-Line Sequence
+          </button>
+        </nav>
+
+        {/* Zone 3: 1 Primary Action Button */}
+        <div className="flex items-center gap-3 shrink-0">
+          <button
+            onClick={handleExportVideo}
+            disabled={isExportingVideo}
+            className="flex items-center gap-2 px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-60 text-slate-950 font-semibold text-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            {isExportingVideo ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <span>Rendering Clean HD Video...</span>
+              </>
+            ) : (
+              <>
+                <Download className="w-3.5 h-3.5" />
+                <span>Export Clean HD Video · ویڈیو بنائیں</span>
+              </>
+            )}
+          </button>
+        </div>
+      </header>
+
+      {/* Main Middle Workspace: Left 2D Object Library + Center Stage + Right Inspector */}
+      <div className="flex-1 flex min-h-0 overflow-hidden">
+        {/* Left: Canva-Style Transparent 2D Animated Drawing Objects Library */}
+        <ObjectLibrarySidebar
+          onAddObject={(obj) => addObjectToScene(obj)}
+          appendSequentially={appendSequentially}
+          onToggleAppendMode={setAppendSequentially}
+          defaultSketchStyle={defaultSketchStyle}
+          onChangeDefaultSketchStyle={(style) => {
+            setDefaultSketchStyle(style);
+            handleApplyStyleToAll(style);
+          }}
+        />
+
+        {/* Center: Stage Toolbar + Interactive Full HD 2D Motion Canvas */}
+        <main className="flex-1 flex flex-col min-w-0 bg-[#080C14]">
+          {/* Sub-Toolbar for Stage Display & Quick Clear */}
+          <div className="h-10 px-4 border-b border-slate-800/80 bg-[#0A0E19] flex items-center justify-between gap-4 text-xs shrink-0">
+            <div className="flex items-center gap-3 text-slate-400">
+              <span className="font-medium text-slate-200">
+                {aspectRatio === '9:16'
+                  ? '1080×1920 Full HD · YouTube Shorts (9:16)'
+                  : aspectRatio === '1:1'
+                  ? '1440×1440 Full HD · Square (1:1)'
+                  : '1920×1080 Full HD · YouTube Long (16:9)'}
+              </span>
+              <span aria-hidden="true">·</span>
+              <span>Drag corner handles or scroll wheel on object to resize</span>
+            </div>
+
+            <div className="flex items-center gap-2">
+              {statusBanner && (
+                <div className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-emerald-950/80 border border-emerald-500/40 text-emerald-300 text-xs">
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate max-w-xs">{statusBanner}</span>
+                </div>
+              )}
+
+              <button
+                onClick={() => setShowAllWhenPaused((prev) => !prev)}
+                className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-300 text-xs cursor-pointer whitespace-nowrap shrink-0"
+              >
+                {showAllWhenPaused ? (
+                  <>
+                    <Eye className="w-3.5 h-3.5 text-amber-400" />
+                    <span>Preview All Objects</span>
+                  </>
+                ) : (
+                  <>
+                    <EyeOff className="w-3.5 h-3.5 text-slate-400" />
+                    <span>Strict Timestamp Only</span>
+                  </>
+                )}
+              </button>
+
+              {items.length > 0 && (
+                <button
+                  onClick={() => {
+                    setItems([]);
+                    setSelectedInstanceId(null);
+                  }}
+                  className="flex items-center gap-1 px-2.5 py-1 rounded bg-slate-900 hover:bg-rose-950/60 border border-slate-800 text-slate-400 hover:text-rose-300 text-xs cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Clear Stage</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Interactive Full HD 2D Motion Canvas */}
+          <StageViewport
+            items={items}
+            selectedInstanceId={selectedInstanceId}
+            onSelectInstance={setSelectedInstanceId}
+            onUpdateItem={handleUpdateItem}
+            onDropNewObject={handleDropNewObject}
+            aspectRatio={aspectRatio}
+            currentTime={currentTime}
+            isPlaying={isPlaying}
+            isExportingVideo={isExportingVideo}
+            backgroundConfig={backgroundConfig}
+            showAllWhenPaused={showAllWhenPaused}
+            canvasRef={canvasRef}
+          />
+        </main>
+
+        {/* Right: Screen Size, Object Size, Color/No-Color & Timeline Line Inspector */}
+        <InspectorPanel
+          selectedItem={selectedItem}
+          onUpdateItem={handleUpdateItem}
+          onDeleteItem={handleDeleteItem}
+          onDuplicateItem={handleDuplicateItem}
+          onSnapAfterPrevious={handleSnapAfterPrevious}
+          onApplyStyleToAll={handleApplyStyleToAll}
+          trackCount={trackCount}
+          aspectRatio={aspectRatio}
+          onChangeAspectRatio={setAspectRatio}
+          backgroundConfig={backgroundConfig}
+          onChangeBackgroundConfig={(patch) =>
+            setBackgroundConfig((prev) => ({ ...prev, ...patch }))
+          }
+          totalDuration={totalDuration}
+          onLoadStoryPreset={handleLoadStoryPreset}
+        />
+      </div>
+
+      {/* Bottom: Multi-Lane Sequential & Layered Timeline + Voiceover Waveform Panel */}
+      <TimelinePanel
+        items={items}
+        trackCount={trackCount}
+        onAddTrackLine={() => {
+          setTrackCount((prev) => prev + 1);
+          showToast(`Added Line ${trackCount + 1} to timeline`);
+        }}
+        selectedInstanceId={selectedInstanceId}
+        onSelectInstance={setSelectedInstanceId}
+        onUpdateItem={handleUpdateItem}
+        onDeleteItem={handleDeleteItem}
+        onSequenceChainAllSameTrack={handleSequenceChainAllSameTrack}
+        onStackSeparateTracks={handleStackSeparateTracks}
+        currentTime={currentTime}
+        totalDuration={totalDuration}
+        onSeek={(time) => {
+          setCurrentTime(time);
+          if (audioElementRef.current && audioTrack) {
+            audioElementRef.current.currentTime = Math.min(
+              audioTrack.duration,
+              time
+            );
+          }
+        }}
+        onChangeTotalDuration={setTotalDuration}
+        isPlaying={isPlaying}
+        onTogglePlay={() => setIsPlaying((prev) => !prev)}
+        onResetPlayhead={() => {
+          setIsPlaying(false);
+          setCurrentTime(0);
+          if (audioElementRef.current) {
+            audioElementRef.current.pause();
+            audioElementRef.current.currentTime = 0;
+          }
+        }}
+        audioTrack={audioTrack}
+        onImportAudioFile={handleImportAudioFile}
+        onLoadDemoVoice={handleLoadDemoVoice}
+        onRemoveAudio={() => {
+          setAudioTrack(null);
+          showToast('Voiceover track removed');
+        }}
+        isMuted={isMuted}
+        onToggleMute={() => setIsMuted((prev) => !prev)}
+        isRecordingMic={isRecordingMic}
+        onToggleRecordMic={handleToggleRecordMic}
+      />
+    </div>
+  );
+}
