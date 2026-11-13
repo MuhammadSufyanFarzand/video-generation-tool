@@ -3,6 +3,7 @@ import {
   FlipHorizontal,
   Trash2,
   Copy,
+  CopyPlus,
   Clock,
   Gauge,
   MoveRight,
@@ -22,6 +23,7 @@ import {
   RefreshCw,
   RotateCcw,
   RotateCw,
+  Shuffle,
 } from 'lucide-react';
 import {
   AspectRatioPreset,
@@ -35,9 +37,16 @@ import {
 
 interface InspectorPanelProps {
   selectedItem: CanvasSceneItem | null;
+  allItems: CanvasSceneItem[];
+  onSelectInstance: (id: string | null) => void;
   onUpdateItem: (id: string, patch: Partial<CanvasSceneItem>) => void;
   onDeleteItem: (id: string) => void;
-  onDuplicateItem: (id: string) => void;
+  onDuplicateItem: (
+    id: string,
+    copyCount?: number,
+    timingMode?: 'parallel' | 'sequential'
+  ) => void;
+  onDiversifyCopiesMovement: (objectId: string) => void;
   onSnapAfterPrevious: (id: string) => void;
   onApplyStyleToAll: (style: SketchStyleMode) => void;
   backgroundClips: BackgroundClipItem[];
@@ -87,9 +96,12 @@ const ACCENT_SWATCHES = [
 
 export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   selectedItem,
+  allItems,
+  onSelectInstance,
   onUpdateItem,
   onDeleteItem,
   onDuplicateItem,
+  onDiversifyCopiesMovement,
   onSnapAfterPrevious,
   onApplyStyleToAll,
   backgroundClips,
@@ -114,6 +126,11 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
   const selectedBgClip =
     backgroundClips.find((b) => b.id === selectedBgClipId) || null;
+
+  // All copies on canvas sharing the same objectId as the currently selected item
+  const sameObjectCopies = selectedItem
+    ? allItems.filter((i) => i.objectId === selectedItem.objectId)
+    : [];
 
   // Minimized Slim Right Rail
   if (isMinimized) {
@@ -447,8 +464,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               </div>
               <div className="flex items-center gap-1">
                 <button
-                  onClick={() => onDuplicateItem(selectedItem.instanceId)}
-                  title="Duplicate Object"
+                  onClick={() =>
+                    onDuplicateItem(selectedItem.instanceId, 1, 'parallel')
+                  }
+                  title="Duplicate Object (+1 Copy)"
                   className="p-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
                 >
                   <Copy className="w-3.5 h-3.5" />
@@ -461,6 +480,133 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
               </div>
+            </div>
+
+            {/* 0. Multiple Copies & Per-Copy Movement Manager (ملٹیپل کاپیز اور ہر کاپی کی علیحدہ موومنٹ) */}
+            <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="flex items-center gap-1.5 text-xs font-semibold text-amber-300">
+                  <CopyPlus className="w-3.5 h-3.5 text-amber-400" />
+                  <span>Multiple Copies · ملٹیپل کاپیز بنائیں</span>
+                </span>
+                <span className="font-mono text-[11px] text-amber-200 bg-slate-900/90 px-2 py-0.5 rounded border border-amber-500/30">
+                  {sameObjectCopies.length} on canvas
+                </span>
+              </div>
+
+              <div className="grid grid-cols-4 gap-1.5">
+                {[1, 2, 3, 5].map((cnt) => (
+                  <button
+                    key={cnt}
+                    onClick={() =>
+                      onDuplicateItem(selectedItem.instanceId, cnt, 'parallel')
+                    }
+                    className="py-1.5 px-2 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs flex items-center justify-center gap-1 transition-colors cursor-pointer shadow-sm"
+                  >
+                    <Plus className="w-3 h-3" />
+                    <span>{cnt === 1 ? '1 Copy' : `${cnt} Copies`}</span>
+                  </button>
+                ))}
+              </div>
+
+              {/* List of all copies of this object on the canvas with individual movement selectors */}
+              {sameObjectCopies.length > 1 && (
+                <div className="pt-2 border-t border-amber-500/20 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-medium text-slate-300">
+                      ہر کاپی کی الگ موومنٹ سیٹ کریں:
+                    </span>
+                    <button
+                      onClick={() =>
+                        onDiversifyCopiesMovement(selectedItem.objectId)
+                      }
+                      title="Automatically give each copy a different movement path & speed"
+                      className="flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 text-[10px] font-medium cursor-pointer"
+                    >
+                      <Shuffle className="w-3 h-3" />
+                      <span>Auto-Vary All</span>
+                    </button>
+                  </div>
+
+                  <div className="max-h-44 overflow-y-auto space-y-1.5 pr-0.5">
+                    {sameObjectCopies.map((copyItem, cIdx) => {
+                      const isActiveCopy =
+                        copyItem.instanceId === selectedItem.instanceId;
+                      return (
+                        <div
+                          key={copyItem.instanceId}
+                          onClick={() => onSelectInstance(copyItem.instanceId)}
+                          className={`p-2 rounded border transition-colors cursor-pointer flex items-center justify-between gap-1.5 ${
+                            isActiveCopy
+                              ? 'bg-slate-800/95 border-amber-400'
+                              : 'bg-slate-900/90 border-slate-800 hover:border-slate-700'
+                          }`}
+                        >
+                          <div className="min-w-0 flex items-center gap-1.5">
+                            <span
+                              className={`w-5 h-5 rounded text-[10px] font-mono font-bold flex items-center justify-center shrink-0 ${
+                                isActiveCopy
+                                  ? 'bg-amber-500 text-slate-950'
+                                  : 'bg-slate-800 text-slate-300'
+                              }`}
+                            >
+                              #{cIdx + 1}
+                            </span>
+                            <span className="text-[11px] font-medium text-slate-200 truncate">
+                              Copy #{cIdx + 1}
+                            </span>
+                          </div>
+
+                          <div
+                            className="flex items-center gap-1 shrink-0"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <select
+                              value={copyItem.motionPreset}
+                              onChange={(e) =>
+                                onUpdateItem(copyItem.instanceId, {
+                                  motionPreset: e.target.value as MotionPreset,
+                                })
+                              }
+                              className="px-1.5 py-1 rounded bg-slate-950 border border-slate-700 text-[11px] text-sky-300 font-medium cursor-pointer focus:outline-none focus:border-amber-400"
+                            >
+                              {MOTION_PRESET_OPTIONS.map((opt) => (
+                                <option key={opt.id} value={opt.id}>
+                                  {opt.label}
+                                </option>
+                              ))}
+                            </select>
+
+                            <button
+                              onClick={() =>
+                                onUpdateItem(copyItem.instanceId, {
+                                  flipX: !copyItem.flipX,
+                                })
+                              }
+                              title="Flip Direction (رخ بدلیں)"
+                              className={`p-1 rounded border text-[10px] cursor-pointer ${
+                                copyItem.flipX
+                                  ? 'bg-amber-500/25 border-amber-400 text-amber-300'
+                                  : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white'
+                              }`}
+                            >
+                              <FlipHorizontal className="w-3 h-3" />
+                            </button>
+
+                            <button
+                              onClick={() => onDeleteItem(copyItem.instanceId)}
+                              title="Delete this copy"
+                              className="p-1 rounded bg-rose-950/60 hover:bg-rose-600 text-rose-300 hover:text-white cursor-pointer"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* 1. Object Size / Scale Controls (چھوٹا بڑا کرنے کا فیچر) */}

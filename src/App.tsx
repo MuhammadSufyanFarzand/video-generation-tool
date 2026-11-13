@@ -376,26 +376,123 @@ export default function App() {
     }
   };
 
-  const handleDuplicateItem = (id: string) => {
+  const handleDuplicateItem = (
+    id: string,
+    copyCount: number = 1,
+    timingMode: 'parallel' | 'sequential' = 'parallel'
+  ) => {
     const target = items.find((i) => i.instanceId === id);
     if (!target) return;
-    const dur = target.endTime - target.startTime;
-    const newStart = Number(target.endTime.toFixed(1));
-    const newEnd = Number((newStart + dur).toFixed(1));
-    if (newEnd > totalDuration) {
-      setTotalDuration(Math.ceil(newEnd + 2));
+
+    const count = Math.max(1, Math.min(12, copyCount));
+    const existingSameTypeCount = items.filter(
+      (i) => i.objectId === target.objectId
+    ).length;
+
+    const dur = Math.max(0.5, target.endTime - target.startTime);
+    const maxUsedTrack =
+      items.length > 0 ? Math.max(...items.map((i) => i.trackIndex || 0)) : 0;
+
+    const baseLabel = target.label.replace(/\s*\(#\d+\)$/, '');
+    const baseUrduLabel = target.urduLabel.replace(/\s*\(#\d+\)$/, '');
+
+    const newCopies: CanvasSceneItem[] = [];
+    let latestEndTime = totalDuration;
+
+    for (let c = 0; c < count; c++) {
+      const copyNumber = existingSameTypeCount + c + 1;
+      // Spread copies across the canvas in a clean non-overlapping pattern
+      const angle = ((c + 1) * Math.PI * 0.38) + existingSameTypeCount * 0.4;
+      const radiusX = 0.09 + (c % 3) * 0.05;
+      const radiusY = 0.07 + Math.floor(c / 2) * 0.05;
+
+      const rawX =
+        count === 1
+          ? target.x + (existingSameTypeCount % 2 === 1 ? 0.1 : -0.1)
+          : target.x + Math.cos(angle) * radiusX;
+      const rawY =
+        count === 1
+          ? target.y + 0.05
+          : target.y + Math.sin(angle) * radiusY;
+
+      const normX = Number(Math.max(0.1, Math.min(0.9, rawX)).toFixed(3));
+      const normY = Number(Math.max(0.14, Math.min(0.86, rawY)).toFixed(3));
+
+      let startTime = target.startTime;
+      let endTime = target.endTime;
+      let trackIdx = maxUsedTrack + c + 1;
+
+      if (timingMode === 'sequential') {
+        startTime = Number((target.endTime + c * dur).toFixed(1));
+        endTime = Number((startTime + dur).toFixed(1));
+        trackIdx = target.trackIndex || 0;
+      }
+
+      if (endTime > latestEndTime) {
+        latestEndTime = endTime;
+      }
+
+      newCopies.push({
+        ...target,
+        instanceId: `obj-${Date.now()}-${c}-${Math.random().toString(36).slice(2, 6)}`,
+        label: `${baseLabel} (#${copyNumber})`,
+        urduLabel: `${baseUrduLabel} (#${copyNumber})`,
+        trackIndex: trackIdx,
+        x: normX,
+        y: normY,
+        startTime,
+        endTime,
+      });
     }
 
-    const copy: CanvasSceneItem = {
-      ...target,
-      instanceId: `obj-${Date.now()}`,
-      x: Math.min(0.88, target.x + 0.08),
-      y: Math.min(0.88, target.y + 0.06),
-      startTime: newStart,
-      endTime: newEnd,
-    };
-    setItems((prev) => [...prev, copy]);
-    setSelectedInstanceId(copy.instanceId);
+    if (latestEndTime > totalDuration) {
+      setTotalDuration(Math.ceil(latestEndTime + 2));
+    }
+    if (timingMode === 'parallel') {
+      const highestTrack = Math.max(...newCopies.map((n) => n.trackIndex));
+      if (highestTrack + 1 > trackCount) {
+        setTrackCount(highestTrack + 1);
+      }
+    }
+
+    setItems((prev) => [...prev, ...newCopies]);
+    setSelectedInstanceId(newCopies[newCopies.length - 1].instanceId);
+    showToast(
+      count === 1
+        ? `Created Copy #${existingSameTypeCount + 1} of "${baseUrduLabel}" — Give it any movement!`
+        : `Created ${count} copies of "${baseUrduLabel}" on canvas — Each copy can have its own movement!`
+    );
+  };
+
+  // Assign distinct movements & speeds to all copies of an object on the canvas
+  const handleDiversifyCopiesMovement = (objectId: string) => {
+    const presets: CanvasSceneItem['motionPreset'][] = [
+      'move-right',
+      'move-left',
+      'bounce-in',
+      'float-up',
+      'orbit-pulse',
+      'stationary',
+    ];
+    let copyIdx = 0;
+    setItems((prev) =>
+      prev.map((item) => {
+        if (item.objectId !== objectId) return item;
+        const preset = presets[copyIdx % presets.length];
+        const speed = Number((1.0 + (copyIdx % 4) * 0.25).toFixed(1));
+        const flipX = preset === 'move-left';
+        copyIdx++;
+        return {
+          ...item,
+          motionPreset: preset,
+          animSpeed: speed,
+          flipX,
+        };
+      })
+    );
+    showToast(
+      'Assigned distinct movement paths & speeds to each copy on canvas!'
+    );
   };
 
   // Snap selected object's timestamp right after the preceding object on the same line
@@ -980,6 +1077,8 @@ export default function App() {
             selectedInstanceId={selectedInstanceId}
             onSelectInstance={setSelectedInstanceId}
             onUpdateItem={handleUpdateItem}
+            onDuplicateItem={handleDuplicateItem}
+            onDeleteItem={handleDeleteItem}
             onDropNewObject={handleDropNewObject}
             onDropBackgroundFile={(file) => handleAddBackgroundFiles([file])}
             aspectRatio={aspectRatio}
@@ -992,12 +1091,15 @@ export default function App() {
           />
         </main>
 
-        {/* Right: Screen Size, Timeline Background Manager, Object Size, Color/No-Color Inspector */}
+        {/* Right: Screen Size, Timeline Background Manager, Object Size, Color/No-Color & Multi-Copy Inspector */}
         <InspectorPanel
           selectedItem={selectedItem}
+          allItems={items}
+          onSelectInstance={setSelectedInstanceId}
           onUpdateItem={handleUpdateItem}
           onDeleteItem={handleDeleteItem}
           onDuplicateItem={handleDuplicateItem}
+          onDiversifyCopiesMovement={handleDiversifyCopiesMovement}
           onSnapAfterPrevious={handleSnapAfterPrevious}
           onApplyStyleToAll={handleApplyStyleToAll}
           backgroundClips={backgroundClips}

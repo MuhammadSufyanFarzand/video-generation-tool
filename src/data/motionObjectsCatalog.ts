@@ -6,7 +6,8 @@ export const MOTION_OBJECT_CATEGORIES: {
   label: string;
   urduLabel: string;
 }[] = [
-  { id: 'all', label: 'All (655)', urduLabel: 'تمام آبجیکٹس اور پوزیز' },
+  { id: 'all', label: 'All (695)', urduLabel: 'تمام آبجیکٹس اور پوزیز' },
+  { id: 'genetics_explainer', label: '★ Biology, DNA & Explainer (40)', urduLabel: 'جینیات، تولید اور سائنسی گرافکس' },
   { id: 'character_poses', label: '★ Character Poses (320)', urduLabel: 'کرداروں کے 320 پوزیز' },
   { id: 'vehicles', label: '1. Vehicles (50)', urduLabel: 'ٹرانسپورٹ اور گاڑیاں' },
   { id: 'nature', label: '2. Nature (40)', urduLabel: 'قدرتی مناظر اور عناصر' },
@@ -416,7 +417,55 @@ const ABSTRACT_SHAPES_LIST: CompactItem[] = [
   ['cube-matrix', 'Floating Cube Matrix', 'کیوب میٹرکس', '#06B6D4', 'stationary'],
 ];
 
+// 9. Biology, Genetics, Animal Heredity & Scientific Explainer Elements - 40 Objects
+const GENETICS_EXPLAINER_LIST: CompactItem[] = [
+  // Part A: Animal Reproduction, DNA & Heredity (15 Objects)
+  ['male-animal', 'Male Animal', 'نر جانور (شیر)', '#F59E0B', 'move-right'],
+  ['female-animal', 'Female Animal', 'مادہ جانور (شیرنی)', '#FBBF24', 'move-right'],
+  ['sperm-cell', 'Male Reproductive Cell (Sperm)', 'نر تولیدی خلیہ (اسپرم)', '#38BDF8', 'move-right'],
+  ['egg-cell', 'Female Reproductive Cell (Egg)', 'مادہ تولیدی خلیہ (انڈہ / اووم)', '#FB7185', 'stationary'],
+  ['fertilization-anim', 'Fertilization Animation', 'بارآوری کا عمل (فرٹیلائزیشن)', '#F43F5E', 'stationary'],
+  ['dna-splitting', 'DNA Splitting Animation', 'ڈی این اے کی تقسیم', '#3B82F6', 'stationary'],
+  ['dna-50-father', '50% DNA From Father Graphic', 'والد سے 50% ڈی این اے', '#3B82F6', 'stationary'],
+  ['dna-50-mother', '50% DNA From Mother Graphic', 'والدہ سے 50% ڈی این اے', '#EC4899', 'stationary'],
+  ['dna-mixing', 'DNA Mixing Animation', 'ڈی این اے کا ملاپ (مکسنگ)', '#8B5CF6', 'stationary'],
+  ['baby-animal', 'Baby Animal', 'ننھا جانور (بچہ)', '#FBBF24', 'bounce-in'],
+  ['parent-offspring-compare', 'Parent and Offspring Comparison', 'والدین اور بچے کا موازنہ', '#F59E0B', 'stationary'],
+  ['multiple-offspring', 'Multiple Offspring', 'متعدد بچے (کثیر اولاد)', '#FBBF24', 'stationary'],
+  ['different-siblings', 'Different Sibling Characters', 'مختلف بہن بھائیوں کے کردار', '#3B82F6', 'stationary'],
+  ['family-tree-graphic', 'Family Tree Graphic', 'شجرہ نسب کا درخت', '#16A34A', 'stationary'],
+  ['dna-transfer-arrows', 'DNA Transfer Arrows', 'ڈی این اے منتقلی کے تیر', '#10B981', 'stationary'],
+
+  // Part B: 25 Scientific Infographic & Explainer Elements (1–25)
+  ['directional-arrow', '1. Arrow (Directional)', 'سمتی تیر (Directional Arrow)', '#38BDF8', 'move-right'],
+  ['curved-arrow', '2. Curved Arrow', 'خمیدہ تیر (Curved Arrow)', '#F59E0B', 'stationary'],
+  ['circular-arrows', '3. Circular Arrows', 'گول گھومتے تیر (سائیکل)', '#10B981', 'stationary'],
+  ['magnifying-glass-info', '4. Magnifying Glass', 'میگنیفائنگ گلاس (عدسہ)', '#38BDF8', 'stationary'],
+  ['question-mark-info', '5. Question Mark', 'سوالیہ نشان (Question Mark)', '#A855F7', 'bounce-in'],
+  ['exclamation-mark-info', '6. Exclamation Mark', 'ندائیہ نشان (Exclamation Mark)', '#EF4444', 'bounce-in'],
+  ['green-check-mark', '7. Green Check Mark', 'سبز درست کا نشان (Check Mark)', '#10B981', 'bounce-in'],
+  ['red-cross-mark', '8. Red Cross', 'سرخ غلط کا نشان (Red Cross)', '#EF4444', 'bounce-in'],
+  ['dna-icon-graphic', '9. DNA Icon', 'ڈی این اے آئیکن (DNA Icon)', '#38BDF8', 'stationary'],
+  ['cell-icon-graphic', '10. Cell Icon', 'حیاتیاتی خلیہ آئیکن (Cell Icon)', '#10B981', 'stationary'],
+  ['evolution-timeline', '11. Evolution Timeline', 'ارتقائی ٹائم لائن', '#F59E0B', 'stationary'],
+  ['clock-time-passing', '12. Clock / Time Passing', 'وقت گزرنے کی گھڑی', '#F59E0B', 'stationary'],
+  ['calendar-explainer', '13. Calendar', 'کیلنڈر (تاریخ و وقت)', '#EF4444', 'stationary'],
+  ['family-tree-diagram', '14. Family Tree', 'خاندانی شجرہ ڈایاگرام', '#3B82F6', 'stationary'],
+  ['comparison-split-screen', '15. Comparison Split Screen', 'موازنہ اسپلٹ اسکرین (VS)', '#3B82F6', 'stationary'],
+  ['zoom-in-out-graphic', '16. Zoom In / Zoom Out', 'زوم ان / زوم آؤٹ فریم', '#38BDF8', 'stationary'],
+  ['highlight-circle-anim', '17. Highlight Circle', 'ہائی لائٹ دائرہ', '#EF4444', 'stationary'],
+  ['pointer-hand-click', '18. Pointer / Hand', 'پوائنٹر / اشارہ کرتا ہاتھ', '#FDBA74', 'stationary'],
+  ['dotted-connection-lines', '19. Dotted Connection Lines', 'نقطے دار رابطہ لائنیں', '#38BDF8', 'stationary'],
+  ['scientific-labels-hud', '20. Scientific Labels', 'سائنسی لیبلز اور کال آؤٹ', '#0EA5E9', 'stationary'],
+  ['fifty-fifty-infographic', '21. 50% / 50% Infographic', '50% / 50% انفوگرافک چارٹ', '#3B82F6', 'stationary'],
+  ['population-growth-graph', '22. Population Growth Graph', 'آبادی میں اضافے کا گراف', '#10B981', 'stationary'],
+  ['survival-rate-graph', '23. Survival Rate Graph', 'بقا کی شرح کا گراف', '#22C55E', 'stationary'],
+  ['species-branching-diagram', '24. Species Branching Diagram', 'انواع کی شاخوں کا ڈایاگرام', '#F59E0B', 'stationary'],
+  ['before-after-transition', '25. Before / After Transition', 'پہلے اور بعد کا موازنہ سلائیڈر', '#10B981', 'stationary'],
+];
+
 export const MOTION_OBJECTS_CATALOG: MotionObjectDefinition[] = [
+  ...buildCategory('genetics_explainer', GENETICS_EXPLAINER_LIST),
   ...CHARACTER_POSES_CATALOG,
   ...buildCategory('vehicles', VEHICLES_LIST),
   ...buildCategory('nature', NATURE_LIST),

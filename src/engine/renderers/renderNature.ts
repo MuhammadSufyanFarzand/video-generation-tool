@@ -21,18 +21,23 @@ export function renderNatureObject(objectId: string, p: RenderParams): boolean {
       const s = 1 + Math.sin(t * 4) * 0.06;
       ctx.save();
       ctx.scale(s, s);
-      ctx.beginPath();
-      ctx.arc(0, 0, 28, 0, Math.PI * 2);
-      fillAndStroke(primaryFill, mainStroke);
-      ctx.rotate(t * 1.2);
-      ctx.strokeStyle = subStroke;
+      // Rotating triangular golden sun rays
+      ctx.save();
+      ctx.rotate(t * 1.1);
       for (let i = 0; i < 12; i++) {
-        const a = (i * Math.PI) / 6;
+        ctx.rotate(Math.PI / 6);
         ctx.beginPath();
-        ctx.moveTo(Math.cos(a) * 34, Math.sin(a) * 34);
-        ctx.lineTo(Math.cos(a) * (i % 2 === 0 ? 54 : 44), Math.sin(a) * (i % 2 === 0 ? 54 : 44));
-        ctx.stroke();
+        ctx.moveTo(-6, -30);
+        ctx.lineTo(0, i % 2 === 0 ? -52 : -43);
+        ctx.lineTo(6, -30);
+        ctx.closePath();
+        fillAndStroke(isColorFilled ? (i % 2 === 0 ? '#F59E0B' : '#FACC15') : primaryFill, mainStroke);
       }
+      ctx.restore();
+      // Glowing solar core
+      ctx.beginPath();
+      ctx.arc(0, 0, 29, 0, Math.PI * 2);
+      fillAndStroke(isColorFilled ? '#FACC15' : primaryFill, mainStroke);
       ctx.restore();
       return true;
     }
@@ -42,13 +47,13 @@ export function renderNatureObject(objectId: string, p: RenderParams): boolean {
       ctx.rotate(t * 0.5);
       ctx.beginPath();
       ctx.arc(0, 0, 38, 0, Math.PI * 2);
-      fillAndStroke(primaryFill, mainStroke);
-      // Distinct lunar craters
+      fillAndStroke(isColorFilled ? '#E2E8F0' : primaryFill, mainStroke);
+      // Distinct shaded lunar craters
       ctx.beginPath();
       ctx.arc(-12, -10, 8, 0, Math.PI * 2);
       ctx.arc(14, 8, 10, 0, Math.PI * 2);
       ctx.arc(-4, 18, 5, 0, Math.PI * 2);
-      fillAndStroke(softFill, subStroke);
+      fillAndStroke(isColorFilled ? '#94A3B8' : softFill, mainStroke);
       ctx.restore();
       return true;
     }
@@ -60,11 +65,11 @@ export function renderNatureObject(objectId: string, p: RenderParams): boolean {
       ctx.arc(0, 0, 40, 0.45, Math.PI * 1.82);
       ctx.quadraticCurveTo(-12, 0, 18, 34);
       ctx.closePath();
-      fillAndStroke(primaryFill, mainStroke);
-      // Dangling small star
+      fillAndStroke(isColorFilled ? '#FDE047' : primaryFill, mainStroke);
+      // Dangling golden star
       ctx.beginPath();
-      ctx.arc(24, -14, 5, 0, Math.PI * 2);
-      fillAndStroke(warmHighlight, subStroke);
+      ctx.arc(24, -14, 5.5, 0, Math.PI * 2);
+      fillAndStroke(warmHighlight, mainStroke);
       ctx.restore();
       return true;
     }
@@ -81,14 +86,15 @@ export function renderNatureObject(objectId: string, p: RenderParams): boolean {
         else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
       }
       ctx.closePath();
-      fillAndStroke(primaryFill, mainStroke);
+      fillAndStroke(isColorFilled ? '#FACC15' : primaryFill, mainStroke);
       ctx.restore();
       return true;
     }
 
     case 'shooting-star': {
       // Glowing diagonal tail + 5-point star head
-      ctx.strokeStyle = subStroke;
+      ctx.strokeStyle = isColorFilled ? '#FDE047' : subStroke;
+      ctx.lineWidth = strokeWidth + 1;
       for (let i = 0; i < 3; i++) {
         const dash = posMod(t * 60 + i * 20, 60);
         ctx.beginPath();
@@ -121,19 +127,19 @@ export function renderNatureObject(objectId: string, p: RenderParams): boolean {
       ctx.beginPath();
       ctx.ellipse(-10 + shift, -10, 14, 10, 0.3, 0, Math.PI * 2);
       ctx.ellipse(12 + shift, 12, 12, 15, -0.2, 0, Math.PI * 2);
-      fillAndStroke(primaryFill, subStroke);
+      fillAndStroke(isColorFilled ? '#22C55E' : primaryFill, mainStroke);
       return true;
     }
 
     case 'mars-planet': {
       ctx.beginPath();
       ctx.arc(0, 0, 38, 0, Math.PI * 2);
-      fillAndStroke(primaryFill, mainStroke);
+      fillAndStroke(isColorFilled ? '#EA580C' : primaryFill, mainStroke);
       // Polar ice cap + red dust bands
       ctx.beginPath();
       ctx.arc(0, -28, 14, 0, Math.PI);
-      fillAndStroke(isColorFilled ? '#F8FAFC' : 'transparent', subStroke);
-      ctx.strokeStyle = subStroke;
+      fillAndStroke(isColorFilled ? '#F8FAFC' : 'transparent', mainStroke);
+      ctx.strokeStyle = mainStroke;
       ctx.beginPath();
       ctx.moveTo(-28, 4);
       ctx.quadraticCurveTo(0, 12, 28, 2);
@@ -146,10 +152,10 @@ export function renderNatureObject(objectId: string, p: RenderParams): boolean {
       ctx.rotate(-0.28 + Math.sin(t * 2) * 0.08);
       ctx.beginPath();
       ctx.arc(0, 0, 28, 0, Math.PI * 2);
-      fillAndStroke(primaryFill, mainStroke);
+      fillAndStroke(isColorFilled ? '#F59E0B' : primaryFill, mainStroke);
       // Concentric planetary rings
-      ctx.strokeStyle = subStroke;
-      ctx.lineWidth = strokeWidth + 2.5;
+      ctx.strokeStyle = isColorFilled ? '#FDE047' : subStroke;
+      ctx.lineWidth = strokeWidth + 3.5;
       ctx.beginPath();
       ctx.ellipse(0, 0, 62, 16, 0, 0, Math.PI * 2);
       ctx.stroke();
@@ -160,24 +166,31 @@ export function renderNatureObject(objectId: string, p: RenderParams): boolean {
     case 'floating-cloud': {
       ctx.save();
       ctx.translate(Math.sin(t * 2.5) * 6, 0);
+      // Soft lower shadow puff
+      ctx.beginPath();
+      ctx.roundRect(-42, 4, 84, 18, 9);
+      fillAndStroke(isColorFilled ? '#CBD5E1' : softFill, mainStroke);
+      // Fluffy white cumulus cloud body
       ctx.beginPath();
       ctx.arc(-28, 4, 20, Math.PI * 0.5, Math.PI * 1.6);
       ctx.arc(0, -10, 26, Math.PI * 1.05, Math.PI * 1.95);
       ctx.arc(28, 4, 18, Math.PI * 1.4, Math.PI * 0.5);
       ctx.closePath();
-      fillAndStroke(primaryFill, mainStroke);
+      fillAndStroke(isColorFilled ? '#F8FAFC' : primaryFill, mainStroke);
       ctx.restore();
       return true;
     }
 
     case 'rain-cloud': {
+      // Dark storm cloud with falling blue rain droplets
       ctx.beginPath();
       ctx.arc(-26, -12, 20, Math.PI * 0.5, Math.PI * 1.6);
       ctx.arc(0, -24, 24, Math.PI * 1.05, Math.PI * 1.95);
       ctx.arc(28, -10, 18, Math.PI * 1.4, Math.PI * 0.5);
       ctx.closePath();
-      fillAndStroke(primaryFill, mainStroke);
-      ctx.strokeStyle = subStroke;
+      fillAndStroke(isColorFilled ? '#475569' : primaryFill, mainStroke);
+      ctx.strokeStyle = isColorFilled ? '#38BDF8' : subStroke;
+      ctx.lineWidth = strokeWidth + 0.8;
       for (let i = 0; i < 5; i++) {
         const drop = posMod(t * 3.5 + i * 0.22, 1);
         ctx.beginPath();
@@ -198,7 +211,7 @@ export function renderNatureObject(objectId: string, p: RenderParams): boolean {
         ctx.quadraticCurveTo(x + 14, yOff + 4, x, yOff + 14);
         ctx.quadraticCurveTo(x - 14, yOff + 4, x, yOff - 18);
         ctx.closePath();
-        fillAndStroke(primaryFill, mainStroke);
+        fillAndStroke(isColorFilled ? '#38BDF8' : primaryFill, mainStroke);
       }
       return true;
     }
@@ -223,7 +236,8 @@ export function renderNatureObject(objectId: string, p: RenderParams): boolean {
     case 'snowflake': {
       ctx.save();
       ctx.rotate(t * 0.8);
-      ctx.strokeStyle = subStroke;
+      ctx.strokeStyle = isColorFilled ? '#38BDF8' : mainStroke;
+      ctx.lineWidth = strokeWidth + 0.8;
       for (let i = 0; i < 6; i++) {
         ctx.rotate(Math.PI / 3);
         ctx.beginPath();
@@ -259,7 +273,7 @@ export function renderNatureObject(objectId: string, p: RenderParams): boolean {
       ctx.lineTo(34, 14);
       ctx.lineTo(0, 22);
       ctx.closePath();
-      fillAndStroke(primaryFill, mainStroke);
+      fillAndStroke(isColorFilled ? '#EA580C' : primaryFill, mainStroke);
       ctx.restore();
       return true;
     }
@@ -272,9 +286,9 @@ export function renderNatureObject(objectId: string, p: RenderParams): boolean {
       ctx.quadraticCurveTo(-42, 4, 0, -46);
       ctx.quadraticCurveTo(42, 4, 0, 46);
       ctx.closePath();
-      fillAndStroke(primaryFill, mainStroke);
+      fillAndStroke(isColorFilled ? '#22C55E' : primaryFill, mainStroke);
       // Leaf veins
-      ctx.strokeStyle = subStroke;
+      ctx.strokeStyle = mainStroke;
       ctx.beginPath();
       ctx.moveTo(0, 44);
       ctx.lineTo(0, -36);
@@ -288,35 +302,46 @@ export function renderNatureObject(objectId: string, p: RenderParams): boolean {
     }
 
     case 'tree-sapling': {
-      const sway = Math.sin(t * 3.5) * 0.1;
-      // Soil mound
+      const sway = Math.sin(t * 3.5) * 0.08;
+      // Rich brown soil mound
       ctx.beginPath();
-      ctx.arc(0, 48, 28, Math.PI, 0);
-      fillAndStroke(softFill, mainStroke);
+      ctx.arc(0, 48, 30, Math.PI, 0);
+      fillAndStroke(isColorFilled ? '#78350F' : softFill, mainStroke);
       ctx.save();
-      ctx.translate(0, 36);
+      ctx.translate(0, 38);
       ctx.rotate(sway);
-      ctx.strokeStyle = mainStroke;
+      // Tapered brown wooden tree trunk & branches
       ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.lineTo(0, -56);
-      ctx.stroke();
-      // Two sprouting leaves
+      ctx.moveTo(-7, 0);
+      ctx.lineTo(-3, -52);
+      ctx.lineTo(3, -52);
+      ctx.lineTo(7, 0);
+      ctx.closePath();
+      fillAndStroke(isColorFilled ? '#92400E' : softFill, mainStroke);
+      // Lush multi-layered green tree canopy & side leaves
       ctx.beginPath();
-      ctx.ellipse(-18, -42, 16, 9, -0.4, 0, Math.PI * 2);
-      ctx.ellipse(18, -54, 16, 9, 0.4, 0, Math.PI * 2);
-      fillAndStroke(primaryFill, subStroke);
+      ctx.arc(-18, -48, 16, 0, Math.PI * 2);
+      ctx.arc(18, -48, 16, 0, Math.PI * 2);
+      ctx.arc(0, -64, 22, 0, Math.PI * 2);
+      fillAndStroke(isColorFilled ? '#16A34A' : primaryFill, mainStroke);
       ctx.restore();
       return true;
     }
 
     case 'blooming-flower': {
-      const bloom = 0.85 + Math.sin(t * 3) * 0.15;
-      ctx.strokeStyle = mainStroke;
+      const bloom = 0.88 + Math.sin(t * 3) * 0.12;
+      // Green stem & pair of leaves
+      ctx.strokeStyle = isColorFilled ? '#15803D' : mainStroke;
+      ctx.lineWidth = strokeWidth + 1.5;
       ctx.beginPath();
-      ctx.moveTo(0, 10);
+      ctx.moveTo(0, 8);
       ctx.lineTo(0, 54);
       ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(-12, 32, 12, 6, -0.4, 0, Math.PI * 2);
+      ctx.ellipse(12, 26, 12, 6, 0.4, 0, Math.PI * 2);
+      fillAndStroke(isColorFilled ? '#22C55E' : softFill, mainStroke);
+      // Blooming petals & golden pollen center
       ctx.save();
       ctx.translate(0, -10);
       ctx.scale(bloom, bloom);
@@ -327,20 +352,27 @@ export function renderNatureObject(objectId: string, p: RenderParams): boolean {
         fillAndStroke(primaryFill, mainStroke);
       }
       ctx.beginPath();
-      ctx.arc(0, 0, 11, 0, Math.PI * 2);
+      ctx.arc(0, 0, 12, 0, Math.PI * 2);
       fillAndStroke(warmHighlight, mainStroke);
       ctx.restore();
       return true;
     }
 
     case 'flowing-river': {
-      // Three S-curve flowing river current lines
-      ctx.strokeStyle = subStroke;
+      // Filled winding blue river stream with current ripples
+      ctx.beginPath();
+      ctx.moveTo(-24, -48);
+      ctx.bezierCurveTo(-52, -16, 12, 16, -24, 48);
+      ctx.lineTo(24, 48);
+      ctx.bezierCurveTo(60, 16, -4, -16, 24, -48);
+      ctx.closePath();
+      fillAndStroke(isColorFilled ? '#0EA5E9' : primaryFill, mainStroke);
+      ctx.strokeStyle = isColorFilled ? '#E0F2FE' : subStroke;
       for (let i = -1; i <= 1; i++) {
         ctx.beginPath();
-        for (let y = -48; y <= 48; y += 6) {
-          const x = i * 20 + Math.sin(y * 0.08 - t * 5) * 18;
-          if (y === -48) ctx.moveTo(x, y);
+        for (let y = -40; y <= 40; y += 8) {
+          const x = i * 12 + Math.sin(y * 0.08 - t * 5) * 10;
+          if (y === -40) ctx.moveTo(x, y);
           else ctx.lineTo(x, y);
         }
         ctx.stroke();
@@ -349,7 +381,7 @@ export function renderNatureObject(objectId: string, p: RenderParams): boolean {
     }
 
     case 'ocean-wave': {
-      // Curling cresting ocean wave
+      // Curling cresting blue ocean wave with white seafoam crest
       const crest = Math.sin(t * 4) * 6;
       ctx.beginPath();
       ctx.moveTo(-60, 32);
@@ -357,7 +389,12 @@ export function renderNatureObject(objectId: string, p: RenderParams): boolean {
       ctx.quadraticCurveTo(8, -4, 28, 12);
       ctx.lineTo(60, 32);
       ctx.closePath();
-      fillAndStroke(primaryFill, mainStroke);
+      fillAndStroke(isColorFilled ? '#0284C7' : primaryFill, mainStroke);
+      // White seafoam cap
+      ctx.beginPath();
+      ctx.arc(22, -24 + crest, 10, 0, Math.PI * 2);
+      ctx.arc(8, -28 + crest, 8, 0, Math.PI * 2);
+      fillAndStroke(isColorFilled ? '#F8FAFC' : softFill, mainStroke);
       return true;
     }
 
@@ -372,13 +409,13 @@ export function renderNatureObject(objectId: string, p: RenderParams): boolean {
       ctx.lineTo(32, -16);
       ctx.lineTo(44, 28);
       ctx.closePath();
-      fillAndStroke(primaryFill, mainStroke);
+      fillAndStroke(isColorFilled ? '#38BDF8' : primaryFill, mainStroke);
       const dropY = Math.abs(Math.sin(t * 6)) * 18;
       ctx.beginPath();
       ctx.arc(-24, -28 - dropY, 5, 0, Math.PI * 2);
       ctx.arc(0, -40 - dropY, 6, 0, Math.PI * 2);
       ctx.arc(24, -28 - dropY, 5, 0, Math.PI * 2);
-      fillAndStroke(subStroke, mainStroke);
+      fillAndStroke(isColorFilled ? '#7DD3FC' : subStroke, mainStroke);
       return true;
     }
 
@@ -387,7 +424,8 @@ export function renderNatureObject(objectId: string, p: RenderParams): boolean {
         const p = posMod(t * 1.4 + i * 0.33, 1);
         ctx.save();
         ctx.globalAlpha = 1 - p;
-        ctx.strokeStyle = i % 2 === 0 ? subStroke : mainStroke;
+        ctx.strokeStyle = isColorFilled ? '#0EA5E9' : mainStroke;
+        ctx.lineWidth = strokeWidth + 0.8;
         ctx.beginPath();
         ctx.ellipse(0, 0, 10 + p * 54, 4 + p * 22, 0, 0, Math.PI * 2);
         ctx.stroke();
@@ -398,20 +436,22 @@ export function renderNatureObject(objectId: string, p: RenderParams): boolean {
 
     case 'fire-flame': {
       const f = Math.sin(t * 18) * 6;
+      // Outer orange-red flame
       ctx.beginPath();
       ctx.moveTo(0, -48 + f);
       ctx.quadraticCurveTo(38, -8, 26, 38);
       ctx.quadraticCurveTo(0, 48, -26, 38);
       ctx.quadraticCurveTo(-38, -8, 0, -48 + f);
       ctx.closePath();
-      fillAndStroke(primaryFill, mainStroke);
+      fillAndStroke(isColorFilled ? '#EF4444' : primaryFill, mainStroke);
+      // Inner golden-yellow core flame
       ctx.beginPath();
-      ctx.moveTo(0, -16 - f * 0.5);
-      ctx.quadraticCurveTo(18, 10, 12, 34);
-      ctx.lineTo(-12, 34);
-      ctx.quadraticCurveTo(-18, 10, 0, -16 - f * 0.5);
+      ctx.moveTo(0, -18 - f * 0.5);
+      ctx.quadraticCurveTo(18, 10, 12, 35);
+      ctx.lineTo(-12, 35);
+      ctx.quadraticCurveTo(-18, 10, 0, -18 - f * 0.5);
       ctx.closePath();
-      fillAndStroke(warmHighlight, subStroke);
+      fillAndStroke(warmHighlight, mainStroke);
       return true;
     }
 
@@ -419,10 +459,10 @@ export function renderNatureObject(objectId: string, p: RenderParams): boolean {
       for (let i = 0; i < 4; i++) {
         const p = posMod(t * 1.5 + i * 0.25, 1);
         ctx.save();
-        ctx.globalAlpha = 1 - p;
+        ctx.globalAlpha = Math.max(0.25, 1 - p * 0.85);
         ctx.beginPath();
         ctx.arc(Math.sin(t * 3 + i) * 10, 36 - p * 74, 8 + p * 20, 0, Math.PI * 2);
-        fillAndStroke(softFill, mainStroke);
+        fillAndStroke(isColorFilled ? '#94A3B8' : softFill, mainStroke);
         ctx.restore();
       }
       return true;
@@ -436,7 +476,7 @@ export function renderNatureObject(objectId: string, p: RenderParams): boolean {
         const sx = Math.sin(t * 10 + i) * 6;
         ctx.beginPath();
         ctx.ellipse(sx, y, Math.max(4, rx), 6, 0, 0, Math.PI * 2);
-        fillAndStroke(softFill, i % 2 === 0 ? mainStroke : subStroke);
+        fillAndStroke(isColorFilled ? '#64748B' : softFill, mainStroke);
       }
       return true;
     }
@@ -444,7 +484,8 @@ export function renderNatureObject(objectId: string, p: RenderParams): boolean {
     case 'whirlpool': {
       ctx.save();
       ctx.rotate(t * 3.5);
-      ctx.strokeStyle = subStroke;
+      ctx.strokeStyle = isColorFilled ? '#0284C7' : mainStroke;
+      ctx.lineWidth = strokeWidth + 1;
       ctx.beginPath();
       for (let a = 0; a < Math.PI * 6; a += 0.2) {
         const r = a * 2.8;
@@ -462,7 +503,10 @@ export function renderNatureObject(objectId: string, p: RenderParams): boolean {
       const shake = Math.sin(t * 35) * 3;
       ctx.save();
       ctx.translate(shake, 0);
-      // Jagged ground fissure crack
+      // Earth slab + jagged ground fissure crack
+      ctx.beginPath();
+      ctx.roundRect(-58, -8, 116, 44, 6);
+      fillAndStroke(isColorFilled ? '#92400E' : softFill, mainStroke);
       ctx.strokeStyle = mainStroke;
       ctx.lineWidth = strokeWidth + 1.5;
       ctx.beginPath();
@@ -486,10 +530,10 @@ export function renderNatureObject(objectId: string, p: RenderParams): boolean {
       ctx.moveTo(-18, -18);
       ctx.lineTo(-64, 0);
       ctx.lineTo(-18, 18);
-      fillAndStroke(warmHighlight, subStroke);
+      fillAndStroke(warmHighlight, mainStroke);
       ctx.beginPath();
       ctx.arc(8, 0, 22, 0, Math.PI * 2);
-      fillAndStroke(primaryFill, mainStroke);
+      fillAndStroke(isColorFilled ? '#78350F' : primaryFill, mainStroke);
       ctx.restore();
       return true;
     }
@@ -498,7 +542,7 @@ export function renderNatureObject(objectId: string, p: RenderParams): boolean {
       const cols = ['#EF4444', '#F59E0B', '#FACC15', '#22C55E', '#38BDF8', '#A855F7'];
       for (let i = 0; i < cols.length; i++) {
         ctx.strokeStyle = isOutlineOnly ? mainStroke : cols[i];
-        ctx.lineWidth = strokeWidth + 1.5;
+        ctx.lineWidth = strokeWidth + 2.2;
         ctx.beginPath();
         ctx.arc(0, 30, Math.max(10, 56 - i * 7), Math.PI, 0);
         ctx.stroke();
@@ -512,7 +556,7 @@ export function renderNatureObject(objectId: string, p: RenderParams): boolean {
       ctx.quadraticCurveTo(-24, -18, 22, 16);
       ctx.quadraticCurveTo(44, -8, 64, 36);
       ctx.closePath();
-      fillAndStroke(primaryFill, mainStroke);
+      fillAndStroke(isColorFilled ? '#F59E0B' : primaryFill, mainStroke);
       return true;
     }
 
@@ -528,23 +572,32 @@ export function renderNatureObject(objectId: string, p: RenderParams): boolean {
       ctx.lineTo(18, 22);
       ctx.lineTo(-18, 18);
       ctx.closePath();
-      fillAndStroke(primaryFill, mainStroke);
+      fillAndStroke(isColorFilled ? '#64748B' : primaryFill, mainStroke);
       ctx.restore();
       return true;
     }
 
     case 'volcano-lava': {
-      // Volcano cone + erupting lava fountain
+      // Rocky brown-slate volcano cone + glowing red-orange magma crater & fountain
       ctx.beginPath();
       ctx.moveTo(-56, 44);
       ctx.lineTo(-18, -12);
       ctx.lineTo(18, -12);
       ctx.lineTo(56, 44);
       ctx.closePath();
-      fillAndStroke(softFill, mainStroke);
+      fillAndStroke(isColorFilled ? '#57534E' : softFill, mainStroke);
+      // Flowing lava cap down the rim
+      ctx.beginPath();
+      ctx.moveTo(-18, -12);
+      ctx.lineTo(18, -12);
+      ctx.lineTo(25, 6);
+      ctx.quadraticCurveTo(10, -2, 0, 10);
+      ctx.quadraticCurveTo(-10, -2, -25, 6);
+      ctx.closePath();
+      fillAndStroke(isColorFilled ? '#EF4444' : warmHighlight, mainStroke);
       const h = 24 + Math.abs(Math.sin(t * 8)) * 22;
-      ctx.strokeStyle = isOutlineOnly ? mainStroke : '#EF4444';
-      ctx.lineWidth = strokeWidth + 2;
+      ctx.strokeStyle = isOutlineOnly ? mainStroke : '#F97316';
+      ctx.lineWidth = strokeWidth + 2.5;
       ctx.beginPath();
       ctx.moveTo(0, -12);
       ctx.quadraticCurveTo(-24, -12 - h, -36, 4);

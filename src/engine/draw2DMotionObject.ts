@@ -1,5 +1,5 @@
 import { SketchStyleMode } from '../types/studio';
-import { RenderParams } from './renderers/helpers';
+import { RenderParams, shadeHexColor } from './renderers/helpers';
 import { renderVehicleObject } from './renderers/renderVehicles';
 import { renderNatureObject } from './renderers/renderNature';
 import { renderCharacterObject } from './renderers/renderCharacters';
@@ -9,6 +9,7 @@ import { renderHouseholdObject } from './renderers/renderHousehold';
 import { renderSportsGameObject } from './renderers/renderSportsGames';
 import { renderAbstractShapeObject } from './renderers/renderAbstractShapes';
 import { renderCharacterPoseObject } from './renderers/renderCharacterPoses';
+import { renderGeneticsExplainerObject } from './renderers/renderGeneticsExplainer';
 
 export interface DrawObjectOptions {
   ctx: CanvasRenderingContext2D;
@@ -21,9 +22,10 @@ export interface DrawObjectOptions {
 }
 
 /**
- * Renders 655 100% unique 2D hand-drawn vector objects & character poses with transparent background
- * and intrinsic mechanical/organic animation (320 realistic character poses + 335 motion objects).
- * Zero duplicate shapes — every single objectId has its own bespoke renderer.
+ * Renders 695 100% unique 2D vector graphics & character poses with transparent background
+ * and intrinsic mechanical/organic animation (40 Genetics & Explainer + 320 Character Poses + 335 Motion Objects).
+ * In Colored mode, renders full-opacity multi-tone shaded graphics with studio lighting and
+ * dark vector contours (zero white scratch lines).
  */
 export function draw2DMotionObject(opts: DrawObjectOptions): void {
   const {
@@ -41,29 +43,56 @@ export function draw2DMotionObject(opts: DrawObjectOptions): void {
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  ctx.lineWidth = strokeWidth;
 
   const isOutlineOnly = sketchStyle === 'outline-only';
   const isColorFilled = !isOutlineOnly;
   const isDuotone = sketchStyle === 'duotone-ink';
 
-  const mainStroke = strokeColor;
-  const subStroke = isOutlineOnly ? strokeColor : accentColor;
+  // In Colored mode, use rich dark charcoal ink (#0F172A) instead of white (#F8FAFC) so objects look like realistic colored graphics
+  const effectiveLineWidth = isOutlineOnly ? strokeWidth : Math.max(1.6, strokeWidth * 0.65);
+  ctx.lineWidth = effectiveLineWidth;
+
+  const mainStroke = isOutlineOnly ? strokeColor : '#0F172A';
+  const subStroke = isOutlineOnly ? strokeColor : shadeHexColor(accentColor, -32);
   const primaryFill = isOutlineOnly
     ? 'transparent'
     : isDuotone
-      ? `${accentColor}44`
-      : `${accentColor}CC`;
-  const softFill = isOutlineOnly ? 'transparent' : `${accentColor}45`;
-  const glassFill = isOutlineOnly ? 'transparent' : 'rgba(186, 230, 253, 0.55)';
+      ? shadeHexColor(accentColor, -10)
+      : accentColor;
+  const softFill = isOutlineOnly
+    ? 'transparent'
+    : shadeHexColor(accentColor, -24);
+  const glassFill = isOutlineOnly ? 'transparent' : '#7DD3FC';
   const warmHighlight = isOutlineOnly ? strokeColor : '#FACC15';
+
+  // Studio 3D vertical sheen gradient for realistic depth on colored vector shapes
+  const studioSheen = ctx.createLinearGradient(0, -52, 0, 52);
+  studioSheen.addColorStop(0, 'rgba(255, 255, 255, 0.24)');
+  studioSheen.addColorStop(0.45, 'rgba(255, 255, 255, 0.0)');
+  studioSheen.addColorStop(1, 'rgba(15, 23, 42, 0.24)');
+
+  const glassSheen = ctx.createLinearGradient(-30, -35, 30, 25);
+  glassSheen.addColorStop(0, 'rgba(255, 255, 255, 0.55)');
+  glassSheen.addColorStop(0.5, 'rgba(186, 230, 253, 0.15)');
+  glassSheen.addColorStop(1, 'rgba(2, 132, 199, 0.25)');
 
   const fillAndStroke = (fillStyle?: string, strokeStyle?: string) => {
     if (isColorFilled) {
-      ctx.fillStyle = fillStyle || primaryFill;
+      const targetFill = fillStyle || primaryFill;
+      ctx.fillStyle = targetFill;
       ctx.fill();
+
+      if (targetFill !== 'transparent') {
+        ctx.fillStyle = targetFill === glassFill ? glassSheen : studioSheen;
+        ctx.fill();
+      }
     }
-    ctx.strokeStyle = strokeStyle || mainStroke;
+    const resolvedStroke =
+      !isOutlineOnly && (!strokeStyle || strokeStyle.toUpperCase() === '#F8FAFC')
+        ? '#0F172A'
+        : strokeStyle || mainStroke;
+    ctx.strokeStyle = resolvedStroke;
+    ctx.lineWidth = effectiveLineWidth;
     ctx.stroke();
   };
 
@@ -76,15 +105,16 @@ export function draw2DMotionObject(opts: DrawObjectOptions): void {
     softFill,
     glassFill,
     warmHighlight,
-    strokeWidth,
+    strokeWidth: effectiveLineWidth,
     isColorFilled,
     isOutlineOnly,
     sketchStyle,
     fillAndStroke,
   };
 
-  // Delegate to the bespoke category renderers (320 character poses + 335 motion objects = 655 unique objects)
+  // Delegate to the bespoke category renderers (40 genetics & explainer + 320 character poses + 335 motion objects = 695 unique objects)
   const handled =
+    renderGeneticsExplainerObject(objectId, params) ||
     renderCharacterPoseObject(objectId, params) ||
     renderVehicleObject(objectId, params) ||
     renderNatureObject(objectId, params) ||
@@ -97,7 +127,7 @@ export function draw2DMotionObject(opts: DrawObjectOptions): void {
 
   if (!handled) {
     ctx.strokeStyle = mainStroke;
-    ctx.lineWidth = strokeWidth;
+    ctx.lineWidth = effectiveLineWidth;
     ctx.beginPath();
     ctx.arc(0, 0, 36, 0, Math.PI * 2);
     fillAndStroke();

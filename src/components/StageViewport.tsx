@@ -1,11 +1,22 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ZoomIn, ZoomOut, Palette, RotateCcw, RotateCw } from 'lucide-react';
+import {
+  ZoomIn,
+  ZoomOut,
+  Palette,
+  RotateCcw,
+  RotateCw,
+  Copy,
+  CopyPlus,
+  Trash2,
+  MoveRight,
+} from 'lucide-react';
 import { draw2DMotionObject } from '../engine/draw2DMotionObject';
 import {
   AspectRatioPreset,
   BackgroundClipItem,
   CanvasBackgroundConfig,
   CanvasSceneItem,
+  MotionPreset,
 } from '../types/studio';
 
 interface StageViewportProps {
@@ -14,6 +25,12 @@ interface StageViewportProps {
   selectedInstanceId: string | null;
   onSelectInstance: (id: string | null) => void;
   onUpdateItem: (id: string, patch: Partial<CanvasSceneItem>) => void;
+  onDuplicateItem: (
+    id: string,
+    copyCount?: number,
+    timingMode?: 'parallel' | 'sequential'
+  ) => void;
+  onDeleteItem: (id: string) => void;
   onDropNewObject: (objectId: string, normX: number, normY: number) => void;
   onDropBackgroundFile?: (file: File) => void;
   aspectRatio: AspectRatioPreset;
@@ -156,6 +173,8 @@ export const StageViewport: React.FC<StageViewportProps> = ({
   selectedInstanceId,
   onSelectInstance,
   onUpdateItem,
+  onDuplicateItem,
+  onDeleteItem,
   onDropNewObject,
   onDropBackgroundFile,
   aspectRatio,
@@ -556,6 +575,11 @@ export const StageViewport: React.FC<StageViewportProps> = ({
         Math.abs(stageX - ix) <= hitRadius &&
         Math.abs(stageY - iy) <= hitRadius
       ) {
+        // Alt+Click / Ctrl+Click immediately creates a duplicate copy on the canvas
+        if (e.altKey || e.ctrlKey) {
+          onDuplicateItem(item.instanceId, 1, 'parallel');
+          return;
+        }
         onSelectInstance(item.instanceId);
         interactionRef.current = {
           mode: 'move',
@@ -794,6 +818,59 @@ export const StageViewport: React.FC<StageViewportProps> = ({
 
           <div className="h-4 w-[1px] bg-slate-700" />
 
+          {/* Quick Per-Copy Movement Selector (ہر کاپی کی الگ موومنٹ) */}
+          <div className="flex items-center gap-1.5">
+            <MoveRight className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+            <span className="text-xs font-medium text-emerald-300">
+              Movement:
+            </span>
+            <select
+              value={selectedItem.motionPreset}
+              onChange={(e) =>
+                onUpdateItem(selectedItem.instanceId, {
+                  motionPreset: e.target.value as MotionPreset,
+                })
+              }
+              className="px-2 py-1 rounded bg-slate-800 border border-slate-700 text-xs text-white font-medium cursor-pointer focus:outline-none focus:border-emerald-400"
+            >
+              <option value="stationary">In-Place (اپنی جگہ حرکت)</option>
+              <option value="move-right">Move Right → (بائیں سے دائیں)</option>
+              <option value="move-left">← Move Left (دائیں سے بائیں)</option>
+              <option value="float-up">Float Up ↑ (نیچے سے اوپر)</option>
+              <option value="bounce-in">Bounce & Hop (اچھلنا)</option>
+              <option value="orbit-pulse">Orbit Circle (دائرے میں حرکت)</option>
+            </select>
+          </div>
+
+          <div className="h-4 w-[1px] bg-slate-700" />
+
+          {/* Multi-Copy Creation Buttons (+1 Copy & +3 Copies) */}
+          <div className="flex items-center gap-1.5">
+            <button
+              onClick={() =>
+                onDuplicateItem(selectedItem.instanceId, 1, 'parallel')
+              }
+              title="Duplicate 1 Copy on Canvas (اس آبجیکٹ کی ایک اور کاپی بنائیں)"
+              className="flex items-center gap-1 px-2.5 py-1 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-semibold cursor-pointer transition-colors"
+            >
+              <Copy className="w-3.5 h-3.5" />
+              <span>+1 Copy · کاپی</span>
+            </button>
+
+            <button
+              onClick={() =>
+                onDuplicateItem(selectedItem.instanceId, 3, 'parallel')
+              }
+              title="Create 3 Copies on Canvas at Once (ایک ساتھ 3 کاپیاں بنائیں)"
+              className="flex items-center gap-1 px-2.5 py-1 rounded bg-indigo-500/25 hover:bg-indigo-500/40 border border-indigo-400/50 text-indigo-200 text-xs font-semibold cursor-pointer transition-colors"
+            >
+              <CopyPlus className="w-3.5 h-3.5 text-indigo-300" />
+              <span>+3 Copies</span>
+            </button>
+          </div>
+
+          <div className="h-4 w-[1px] bg-slate-700" />
+
           {/* Quick Toggle: Colored vs No-Color Outline */}
           <button
             onClick={() =>
@@ -816,6 +893,14 @@ export const StageViewport: React.FC<StageViewportProps> = ({
                 ? 'No Color (بغیر کلر)'
                 : 'Colored (رنگین)'}
             </span>
+          </button>
+
+          <button
+            onClick={() => onDeleteItem(selectedItem.instanceId)}
+            title="Delete Selected Copy"
+            className="p-1 rounded bg-rose-950/60 hover:bg-rose-600 text-rose-300 hover:text-white cursor-pointer transition-colors"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
           </button>
         </div>
       )}

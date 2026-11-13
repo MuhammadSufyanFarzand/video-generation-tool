@@ -19,37 +19,71 @@ export function renderVehicleObject(objectId: string, p: RenderParams): boolean 
   const wheelAngle = t * 9;
   const bounce = Math.sin(t * 12) * 1.8;
 
+  // Helper to add realistic car details (headlights, red taillight, door handle, wheel wells)
+  const drawCarDetails = (frontX: number, rearX: number, yLevel: number, w1X: number, w2X: number, wR: number) => {
+    // Dark recessed wheel wells
+    if (isColorFilled) {
+      ctx.fillStyle = '#0F172A';
+      ctx.beginPath();
+      ctx.arc(w1X, yLevel + 4, wR + 3, Math.PI, 0);
+      ctx.arc(w2X, yLevel + 4, wR + 3, Math.PI, 0);
+      ctx.fill();
+    }
+    // Glowing front headlight
+    ctx.beginPath();
+    ctx.ellipse(frontX - 3, yLevel - 9, 4.5, 6.5, -0.2, 0, Math.PI * 2);
+    fillAndStroke(isColorFilled ? '#FEF08A' : 'transparent', mainStroke);
+    // Ruby red rear taillight
+    ctx.beginPath();
+    ctx.roundRect(rearX - 1, yLevel - 13, 5, 9, 2);
+    fillAndStroke(isColorFilled ? '#EF4444' : 'transparent', mainStroke);
+    // Metallic bumper accents
+    ctx.beginPath();
+    ctx.roundRect(frontX - 5, yLevel - 1, 8, 4.5, 2);
+    ctx.roundRect(rearX - 3, yLevel - 1, 8, 4.5, 2);
+    fillAndStroke(isColorFilled ? '#94A3B8' : 'transparent', mainStroke);
+  };
+
   switch (objectId) {
     case 'sports-car': {
       ctx.save();
       ctx.translate(0, bounce * 0.7);
-      // Rear racing wing
+      // Carbon-fiber rear racing wing
       ctx.beginPath();
       ctx.moveTo(-60, -4);
       ctx.lineTo(-72, -20);
-      ctx.lineTo(-52, -20);
+      ctx.lineTo(-50, -20);
       ctx.closePath();
-      fillAndStroke(primaryFill, subStroke);
-      // Low-slung supercar body
+      fillAndStroke(isColorFilled ? '#1E293B' : primaryFill, mainStroke);
+      // Aerodynamic low-slung supercar body
       ctx.beginPath();
-      ctx.moveTo(-66, 16);
-      ctx.lineTo(-64, -4);
-      ctx.lineTo(-34, -8);
+      ctx.moveTo(-68, 16);
+      ctx.lineTo(-65, -5);
+      ctx.lineTo(-34, -9);
       ctx.lineTo(-8, -26);
-      ctx.lineTo(20, -26);
-      ctx.lineTo(46, -6);
-      ctx.lineTo(74, 8);
-      ctx.lineTo(72, 16);
+      ctx.lineTo(22, -26);
+      ctx.lineTo(48, -6);
+      ctx.lineTo(75, 7);
+      ctx.lineTo(73, 16);
       ctx.closePath();
       fillAndStroke(primaryFill, mainStroke);
-      // Visor window
+      // Side air intake vent
+      ctx.beginPath();
+      ctx.moveTo(-14, 1);
+      ctx.lineTo(12, -2);
+      ctx.lineTo(6, 11);
+      ctx.lineTo(-18, 11);
+      ctx.closePath();
+      fillAndStroke(isColorFilled ? '#1E293B' : softFill, mainStroke);
+      // Tinted cockpit visor window
       ctx.beginPath();
       ctx.moveTo(-26, -8);
       ctx.lineTo(-5, -22);
-      ctx.lineTo(17, -22);
-      ctx.lineTo(38, -6);
+      ctx.lineTo(18, -22);
+      ctx.lineTo(40, -6);
       ctx.closePath();
-      fillAndStroke(glassFill, subStroke);
+      fillAndStroke(glassFill, mainStroke);
+      drawCarDetails(73, -66, 16, -38, 42, 16);
       ctx.restore();
       drawSpokedWheel(ctx, -38, 20, 16, wheelAngle * 1.3, mainStroke, subStroke, isColorFilled, 5);
       drawSpokedWheel(ctx, 42, 20, 16, wheelAngle * 1.3, mainStroke, subStroke, isColorFilled, 5);
@@ -68,21 +102,22 @@ export function renderVehicleObject(objectId: string, p: RenderParams): boolean 
       ctx.quadraticCurveTo(64, -10, 64, 18);
       ctx.closePath();
       fillAndStroke(primaryFill, mainStroke);
-      // Curved vintage windows
+      // Curved vintage split windows
       ctx.beginPath();
       ctx.arc(-6, -14, 18, Math.PI, Math.PI * 1.5);
       ctx.lineTo(-6, -14);
       ctx.closePath();
-      fillAndStroke(glassFill, subStroke);
+      fillAndStroke(glassFill, mainStroke);
       ctx.beginPath();
       ctx.arc(4, -14, 18, Math.PI * 1.5, Math.PI * 2);
       ctx.lineTo(4, -14);
       ctx.closePath();
-      fillAndStroke(glassFill, subStroke);
-      // Chrome bumper & round headlight
+      fillAndStroke(glassFill, mainStroke);
+      // Sculpted vintage fender arches & chrome running board
       ctx.beginPath();
-      ctx.arc(62, 4, 6, 0, Math.PI * 2);
-      fillAndStroke(warmHighlight, mainStroke);
+      ctx.roundRect(-24, 13, 48, 5, 2.5);
+      fillAndStroke(isColorFilled ? '#CBD5E1' : softFill, mainStroke);
+      drawCarDetails(63, -63, 18, -36, 36, 17);
       ctx.restore();
       drawSpokedWheel(ctx, -36, 22, 17, wheelAngle, mainStroke, subStroke, isColorFilled, 8);
       drawSpokedWheel(ctx, 36, 22, 17, wheelAngle, mainStroke, subStroke, isColorFilled, 8);
@@ -103,39 +138,32 @@ export function renderVehicleObject(objectId: string, p: RenderParams): boolean 
       ctx.lineTo(66, -2);
       ctx.lineTo(66, 18);
       ctx.closePath();
-      fillAndStroke(primaryFill, mainStroke);
-      // White patrol door panel & shield star
+      fillAndStroke(isColorFilled ? '#1E293B' : primaryFill, mainStroke);
+      // White patrol door panel & gold sheriff shield badge
       ctx.beginPath();
-      ctx.rect(-18, -10, 34, 24);
-      fillAndStroke(isColorFilled ? '#F8FAFC' : 'transparent', subStroke);
+      ctx.roundRect(-20, -11, 38, 27, 2);
+      fillAndStroke(isColorFilled ? '#F8FAFC' : 'transparent', mainStroke);
       ctx.beginPath();
-      ctx.arc(-1, 2, 6, 0, Math.PI * 2);
+      ctx.arc(-1, 2, 6.5, 0, Math.PI * 2);
       fillAndStroke(warmHighlight, mainStroke);
-      // Windows
+      // Windows with center pillar
       ctx.beginPath();
       ctx.moveTo(-36, -12);
       ctx.lineTo(-20, -31);
       ctx.lineTo(16, -31);
       ctx.lineTo(32, -12);
       ctx.closePath();
-      fillAndStroke(glassFill, subStroke);
+      fillAndStroke(glassFill, mainStroke);
+      // Front bullbar & headlights
+      drawCarDetails(65, -63, 18, -38, 38, 16);
       // Flashing Red/Blue Siren Bar
       const isRed = Math.sin(t * 25) > 0;
       ctx.beginPath();
-      ctx.roundRect(-14, -46, 28, 10, 3);
-      fillAndStroke(
-        isColorFilled ? (isRed ? '#EF4444' : '#3B82F6') : 'transparent',
-        mainStroke
-      );
-      ctx.strokeStyle = subStroke;
+      ctx.roundRect(-14, -45, 14, 9, 2);
+      fillAndStroke(isColorFilled ? (isRed ? '#EF4444' : '#3B82F6') : 'transparent', mainStroke);
       ctx.beginPath();
-      ctx.moveTo(-18, -50);
-      ctx.lineTo(-28, -58);
-      ctx.moveTo(0, -52);
-      ctx.lineTo(0, -62);
-      ctx.moveTo(18, -50);
-      ctx.lineTo(28, -58);
-      ctx.stroke();
+      ctx.roundRect(0, -45, 14, 9, 2);
+      fillAndStroke(isColorFilled ? (isRed ? '#3B82F6' : '#EF4444') : 'transparent', mainStroke);
       ctx.restore();
       drawSpokedWheel(ctx, -38, 22, 16, wheelAngle, mainStroke, subStroke, isColorFilled, 6);
       drawSpokedWheel(ctx, 38, 22, 16, wheelAngle, mainStroke, subStroke, isColorFilled, 6);
@@ -155,16 +183,16 @@ export function renderVehicleObject(objectId: string, p: RenderParams): boolean 
       ctx.lineTo(62, -2);
       ctx.lineTo(62, 18);
       ctx.closePath();
-      fillAndStroke(primaryFill, mainStroke);
+      fillAndStroke(isColorFilled ? '#FACC15' : primaryFill, mainStroke);
       // Taxi Checkered Stripe across doors
       for (let i = 0; i < 7; i++) {
         ctx.beginPath();
         ctx.rect(-38 + i * 11, 0, 8, 6);
-        fillAndStroke(i % 2 === 0 ? '#0F172A' : warmHighlight, mainStroke);
+        fillAndStroke(i % 2 === 0 ? '#0F172A' : '#F8FAFC', mainStroke);
       }
       // Glowing TAXI dome sign on roof
       ctx.beginPath();
-      ctx.roundRect(-16, -46, 32, 10, 4);
+      ctx.roundRect(-16, -45, 32, 9, 4);
       fillAndStroke(warmHighlight, mainStroke);
       ctx.beginPath();
       ctx.moveTo(-34, -12);
@@ -172,7 +200,8 @@ export function renderVehicleObject(objectId: string, p: RenderParams): boolean 
       ctx.lineTo(16, -31);
       ctx.lineTo(30, -12);
       ctx.closePath();
-      fillAndStroke(glassFill, subStroke);
+      fillAndStroke(glassFill, mainStroke);
+      drawCarDetails(61, -61, 18, -36, 36, 16);
       ctx.restore();
       drawSpokedWheel(ctx, -36, 22, 16, wheelAngle, mainStroke, subStroke, isColorFilled, 6);
       drawSpokedWheel(ctx, 36, 22, 16, wheelAngle, mainStroke, subStroke, isColorFilled, 6);
@@ -199,7 +228,18 @@ export function renderVehicleObject(objectId: string, p: RenderParams): boolean 
       ctx.lineTo(12, -33);
       ctx.lineTo(28, -13);
       ctx.closePath();
-      fillAndStroke(glassFill, subStroke);
+      fillAndStroke(glassFill, mainStroke);
+      // Center B-pillar & door handles
+      ctx.strokeStyle = mainStroke;
+      ctx.beginPath();
+      ctx.moveTo(-4, -33);
+      ctx.lineTo(-4, 14);
+      ctx.moveTo(-22, -4);
+      ctx.lineTo(-14, -4);
+      ctx.moveTo(4, -4);
+      ctx.lineTo(12, -4);
+      ctx.stroke();
+      drawCarDetails(65, -63, 18, -37, 37, 17);
       ctx.restore();
       drawSpokedWheel(ctx, -37, 22, 17, wheelAngle, mainStroke, subStroke, isColorFilled, 6);
       drawSpokedWheel(ctx, 37, 22, 17, wheelAngle, mainStroke, subStroke, isColorFilled, 6);
@@ -226,7 +266,8 @@ export function renderVehicleObject(objectId: string, p: RenderParams): boolean 
       ctx.lineTo(10, -32);
       ctx.lineTo(26, -12);
       ctx.closePath();
-      fillAndStroke(glassFill, subStroke);
+      fillAndStroke(glassFill, mainStroke);
+      drawCarDetails(53, -51, 18, -32, 32, 16);
       ctx.restore();
       drawSpokedWheel(ctx, -32, 22, 16, wheelAngle, mainStroke, subStroke, isColorFilled, 5);
       drawSpokedWheel(ctx, 32, 22, 16, wheelAngle, mainStroke, subStroke, isColorFilled, 5);
@@ -236,10 +277,11 @@ export function renderVehicleObject(objectId: string, p: RenderParams): boolean 
     case 'suv-car': {
       ctx.save();
       ctx.translate(0, bounce);
-      // Tall boxy SUV with roof rack & rear spare wheel
+      // Rear mounted spare tire
       ctx.beginPath();
-      ctx.rect(-62, 4, 8, 22);
-      fillAndStroke(softFill, mainStroke);
+      ctx.roundRect(-63, -12, 10, 24, 4);
+      fillAndStroke(isColorFilled ? '#1E293B' : softFill, mainStroke);
+      // Tall boxy SUV body
       ctx.beginPath();
       ctx.moveTo(-54, 18);
       ctx.lineTo(-54, -40);
@@ -250,20 +292,21 @@ export function renderVehicleObject(objectId: string, p: RenderParams): boolean 
       ctx.closePath();
       fillAndStroke(primaryFill, mainStroke);
       // Roof rack bars
-      ctx.strokeStyle = subStroke;
+      ctx.strokeStyle = mainStroke;
       ctx.beginPath();
-      ctx.moveTo(-46, -46);
-      ctx.lineTo(14, -46);
-      ctx.moveTo(-38, -46);
+      ctx.moveTo(-46, -45);
+      ctx.lineTo(14, -45);
+      ctx.moveTo(-38, -45);
       ctx.lineTo(-38, -40);
-      ctx.moveTo(4, -46);
+      ctx.moveTo(4, -45);
       ctx.lineTo(4, -40);
       ctx.stroke();
-      // 3 Windows
+      // Tinted SUV Windows
       ctx.beginPath();
-      ctx.rect(-46, -34, 24, 18);
-      ctx.rect(-16, -34, 34, 18);
-      fillAndStroke(glassFill, subStroke);
+      ctx.roundRect(-46, -34, 24, 18, 2);
+      ctx.roundRect(-16, -34, 34, 18, 2);
+      fillAndStroke(glassFill, mainStroke);
+      drawCarDetails(65, -53, 18, -34, 38, 19);
       ctx.restore();
       drawSpokedWheel(ctx, -34, 24, 19, wheelAngle, mainStroke, subStroke, isColorFilled, 6);
       drawSpokedWheel(ctx, 38, 24, 19, wheelAngle, mainStroke, subStroke, isColorFilled, 6);
@@ -288,8 +331,9 @@ export function renderVehicleObject(objectId: string, p: RenderParams): boolean 
       for (let i = 0; i < 4; i++) {
         ctx.beginPath();
         ctx.roundRect(-42 + i * 21, -27, 17, 14, 2);
-        fillAndStroke(glassFill, subStroke);
+        fillAndStroke(glassFill, mainStroke);
       }
+      drawCarDetails(77, -77, 18, -52, 52, 15);
       ctx.restore();
       drawSpokedWheel(ctx, -52, 22, 15, wheelAngle, mainStroke, subStroke, isColorFilled, 6);
       drawSpokedWheel(ctx, 52, 22, 15, wheelAngle, mainStroke, subStroke, isColorFilled, 6);
@@ -302,13 +346,10 @@ export function renderVehicleObject(objectId: string, p: RenderParams): boolean 
       ctx.beginPath();
       ctx.roundRect(-68, -38, 86, 54, 4);
       fillAndStroke(primaryFill, mainStroke);
-      // Box arrow logo on side
-      ctx.strokeStyle = warmHighlight;
+      // Parcel box emblem on cargo side
       ctx.beginPath();
-      ctx.rect(-42, -24, 26, 22);
-      ctx.moveTo(-29, -24);
-      ctx.lineTo(-29, -2);
-      ctx.stroke();
+      ctx.roundRect(-42, -24, 28, 22, 2);
+      fillAndStroke(warmHighlight, mainStroke);
       // Cab
       ctx.beginPath();
       ctx.moveTo(18, -22);
@@ -324,7 +365,8 @@ export function renderVehicleObject(objectId: string, p: RenderParams): boolean 
       ctx.lineTo(54, -2);
       ctx.lineTo(24, -2);
       ctx.closePath();
-      fillAndStroke(glassFill, subStroke);
+      fillAndStroke(glassFill, mainStroke);
+      drawCarDetails(61, -67, 16, -40, 38, 16);
       ctx.restore();
       drawSpokedWheel(ctx, -40, 22, 16, wheelAngle, mainStroke, subStroke, isColorFilled, 6);
       drawSpokedWheel(ctx, 38, 22, 16, wheelAngle, mainStroke, subStroke, isColorFilled, 6);
@@ -337,6 +379,10 @@ export function renderVehicleObject(objectId: string, p: RenderParams): boolean 
       ctx.beginPath();
       ctx.roundRect(-66, -38, 92, 54, 6);
       fillAndStroke(isColorFilled ? '#F8FAFC' : 'transparent', mainStroke);
+      // Red emergency stripe along lower body
+      ctx.beginPath();
+      ctx.rect(-65, 2, 90, 7);
+      fillAndStroke(isColorFilled ? '#EF4444' : 'transparent', mainStroke);
       ctx.beginPath();
       ctx.moveTo(26, -26);
       ctx.lineTo(50, -26);
@@ -344,18 +390,25 @@ export function renderVehicleObject(objectId: string, p: RenderParams): boolean 
       ctx.lineTo(64, 16);
       ctx.lineTo(26, 16);
       ctx.closePath();
-      fillAndStroke(softFill, mainStroke);
+      fillAndStroke(isColorFilled ? '#F8FAFC' : softFill, mainStroke);
+      ctx.beginPath();
+      ctx.moveTo(31, -20);
+      ctx.lineTo(47, -20);
+      ctx.lineTo(58, -4);
+      ctx.lineTo(31, -4);
+      ctx.closePath();
+      fillAndStroke(glassFill, mainStroke);
       // Red Cross Medical Emblem
       ctx.fillStyle = isOutlineOnly ? 'transparent' : '#EF4444';
-      ctx.strokeStyle = isOutlineOnly ? mainStroke : '#EF4444';
+      ctx.strokeStyle = mainStroke;
       ctx.beginPath();
-      ctx.rect(-28, -28, 12, 32);
-      ctx.rect(-38, -18, 32, 12);
+      ctx.rect(-28, -30, 10, 26);
+      ctx.rect(-36, -22, 26, 10);
       if (isColorFilled) ctx.fill();
       ctx.stroke();
       // Flashing Red Siren
       ctx.beginPath();
-      ctx.arc(34, -32, 6 + Math.sin(t * 25) * 2, Math.PI, 0);
+      ctx.arc(34, -32, 6 + Math.sin(t * 25) * 1.5, Math.PI, 0);
       fillAndStroke('#EF4444', mainStroke);
       ctx.restore();
       drawSpokedWheel(ctx, -38, 22, 16, wheelAngle, mainStroke, subStroke, isColorFilled, 6);
@@ -368,27 +421,29 @@ export function renderVehicleObject(objectId: string, p: RenderParams): boolean 
       ctx.translate(0, bounce);
       ctx.beginPath();
       ctx.roundRect(-70, -32, 136, 48, 4);
-      fillAndStroke(primaryFill, mainStroke);
+      fillAndStroke(isColorFilled ? '#DC2626' : primaryFill, mainStroke);
+      // Metallic silver compartment shutters
       ctx.beginPath();
-      ctx.rect(34, -24, 26, 18);
-      fillAndStroke(glassFill, subStroke);
-      // Extending Roof Fire Ladder (tilting up slightly)
+      ctx.roundRect(-60, -18, 34, 24, 2);
+      ctx.roundRect(-18, -18, 34, 24, 2);
+      fillAndStroke(isColorFilled ? '#CBD5E1' : softFill, mainStroke);
+      ctx.beginPath();
+      ctx.roundRect(34, -24, 26, 18, 2);
+      fillAndStroke(glassFill, mainStroke);
+      // Extending Roof Fire Ladder
       ctx.save();
       ctx.translate(-56, -36);
       ctx.rotate(-0.08 - Math.abs(Math.sin(t * 2)) * 0.12);
-      ctx.strokeStyle = warmHighlight;
       ctx.beginPath();
       ctx.rect(0, -10, 96, 10);
+      fillAndStroke(isColorFilled ? '#E2E8F0' : 'transparent', mainStroke);
+      ctx.beginPath();
       for (let x = 8; x < 92; x += 12) {
         ctx.moveTo(x, -10);
         ctx.lineTo(x, 0);
       }
       ctx.stroke();
       ctx.restore();
-      // Coiled water hose reel on side
-      ctx.beginPath();
-      ctx.arc(-20, -6, 12, 0, Math.PI * 2);
-      fillAndStroke(softFill, warmHighlight);
       ctx.restore();
       drawSpokedWheel(ctx, -42, 22, 17, wheelAngle, mainStroke, subStroke, isColorFilled, 6);
       drawSpokedWheel(ctx, 38, 22, 17, wheelAngle, mainStroke, subStroke, isColorFilled, 6);
@@ -400,16 +455,20 @@ export function renderVehicleObject(objectId: string, p: RenderParams): boolean 
       ctx.translate(0, bounce);
       ctx.beginPath();
       ctx.roundRect(-72, -38, 126, 54, 6);
-      ctx.rect(54, -14, 18, 30);
-      fillAndStroke(primaryFill, mainStroke);
+      ctx.roundRect(50, -14, 22, 30, 4);
+      fillAndStroke(isColorFilled ? '#F59E0B' : primaryFill, mainStroke);
+      // Classic black safety rubbing stripe
+      ctx.beginPath();
+      ctx.rect(-71, -4, 124, 5);
+      fillAndStroke(isColorFilled ? '#0F172A' : 'transparent', mainStroke);
       for (let i = 0; i < 5; i++) {
         ctx.beginPath();
         ctx.roundRect(-64 + i * 22, -28, 17, 16, 2);
-        fillAndStroke(glassFill, subStroke);
+        fillAndStroke(glassFill, mainStroke);
       }
-      // Octagonal STOP sign on side
+      // Octagonal red STOP sign on side
       ctx.beginPath();
-      ctx.arc(28, 0, 8, 0, Math.PI * 2);
+      ctx.arc(28, 4, 7, 0, Math.PI * 2);
       fillAndStroke(isColorFilled ? '#EF4444' : 'transparent', mainStroke);
       ctx.restore();
       drawSpokedWheel(ctx, -42, 22, 16, wheelAngle, mainStroke, subStroke, isColorFilled, 6);
@@ -428,12 +487,13 @@ export function renderVehicleObject(objectId: string, p: RenderParams): boolean 
       for (let i = 0; i < 4; i++) {
         ctx.beginPath();
         ctx.roundRect(-66 + i * 26, -30, 22, 20, 3);
-        fillAndStroke(glassFill, subStroke);
+        fillAndStroke(glassFill, mainStroke);
       }
       // Double passenger door on right
       ctx.beginPath();
-      ctx.rect(42, -30, 22, 42);
+      ctx.roundRect(42, -30, 22, 42, 2);
       fillAndStroke(glassFill, mainStroke);
+      drawCarDetails(73, -73, 16, -44, 26, 16);
       ctx.restore();
       drawSpokedWheel(ctx, -44, 22, 16, wheelAngle, mainStroke, subStroke, isColorFilled, 6);
       drawSpokedWheel(ctx, 26, 22, 16, wheelAngle, mainStroke, subStroke, isColorFilled, 6);
@@ -455,8 +515,9 @@ export function renderVehicleObject(objectId: string, p: RenderParams): boolean 
       for (let i = 0; i < 3; i++) {
         ctx.beginPath();
         ctx.roundRect(-46 + i * 30, -26, 24, 16, 3);
-        fillAndStroke(glassFill, subStroke);
+        fillAndStroke(glassFill, mainStroke);
       }
+      drawCarDetails(59, -55, 16, -34, 34, 15);
       ctx.restore();
       drawSpokedWheel(ctx, -34, 22, 15, wheelAngle, mainStroke, subStroke, isColorFilled, 6);
       drawSpokedWheel(ctx, 34, 22, 15, wheelAngle, mainStroke, subStroke, isColorFilled, 6);
@@ -466,19 +527,30 @@ export function renderVehicleObject(objectId: string, p: RenderParams): boolean 
     case 'auto-rickshaw': {
       ctx.save();
       ctx.translate(0, bounce);
-      // Iconic 3-wheeler canopy (Yellow/Green Tuk-Tuk)
+      // Iconic 3-wheeler green lower cabin + yellow canopy roof (Tuk-Tuk)
       ctx.beginPath();
       ctx.moveTo(-48, 16);
-      ctx.lineTo(-48, -32);
-      ctx.quadraticCurveTo(0, -44, 34, -24);
+      ctx.lineTo(-48, -10);
+      ctx.lineTo(42, -10);
       ctx.lineTo(48, 16);
       ctx.closePath();
-      fillAndStroke(primaryFill, mainStroke);
-      // Open side passenger entry & front windshield
+      fillAndStroke(isColorFilled ? '#16A34A' : primaryFill, mainStroke);
+      // Yellow arched roof canopy
       ctx.beginPath();
-      ctx.rect(-38, -22, 34, 26);
-      ctx.rect(6, -22, 22, 18);
-      fillAndStroke(glassFill, subStroke);
+      ctx.moveTo(-50, -10);
+      ctx.lineTo(-48, -34);
+      ctx.quadraticCurveTo(0, -46, 34, -26);
+      ctx.lineTo(38, -10);
+      ctx.closePath();
+      fillAndStroke(isColorFilled ? '#FACC15' : warmHighlight, mainStroke);
+      // Dark passenger cabin opening & seat
+      ctx.beginPath();
+      ctx.roundRect(-38, -24, 34, 28, 3);
+      fillAndStroke(isColorFilled ? '#1E293B' : 'transparent', mainStroke);
+      // Front glass windshield
+      ctx.beginPath();
+      ctx.roundRect(6, -24, 22, 18, 2);
+      fillAndStroke(glassFill, mainStroke);
       ctx.restore();
       drawSpokedWheel(ctx, -32, 22, 14, wheelAngle, mainStroke, subStroke, isColorFilled, 5);
       drawSpokedWheel(ctx, 38, 22, 14, wheelAngle, mainStroke, subStroke, isColorFilled, 5);
@@ -488,126 +560,216 @@ export function renderVehicleObject(objectId: string, p: RenderParams): boolean 
     case 'delivery-motorcycle': {
       drawSpokedWheel(ctx, -38, 22, 18, wheelAngle, mainStroke, subStroke, isColorFilled, 6);
       drawSpokedWheel(ctx, 38, 22, 18, wheelAngle, mainStroke, subStroke, isColorFilled, 6);
+      ctx.save();
+      ctx.translate(0, bounce * 0.6);
+      // Metallic exhaust pipe & engine block
       ctx.beginPath();
-      ctx.moveTo(-38, 22);
-      ctx.lineTo(-10, -8);
-      ctx.lineTo(22, -8);
-      ctx.lineTo(38, 22);
-      ctx.strokeStyle = mainStroke;
-      ctx.stroke();
-      // Large square insulated food/parcel delivery box on rear rack
+      ctx.roundRect(-42, 14, 36, 7, 3);
+      ctx.roundRect(-10, 2, 20, 16, 3);
+      fillAndStroke(isColorFilled ? '#94A3B8' : softFill, mainStroke);
+      // Motorcycle frame, fuel tank & front mudguard
       ctx.beginPath();
-      ctx.roundRect(-52, -40, 32, 30, 4);
+      ctx.moveTo(-36, 12);
+      ctx.lineTo(-14, -8);
+      ctx.lineTo(20, -14);
+      ctx.lineTo(28, 4);
+      ctx.lineTo(-10, 12);
+      ctx.closePath();
       fillAndStroke(primaryFill, mainStroke);
-      // Handlebars & headlight
+      // Black leather rider saddle
+      ctx.beginPath();
+      ctx.roundRect(-24, -13, 24, 8, 4);
+      fillAndStroke(isColorFilled ? '#1E293B' : softFill, mainStroke);
+      // Large insulated food/parcel delivery box on rear rack
+      ctx.beginPath();
+      ctx.roundRect(-52, -42, 32, 30, 4);
+      fillAndStroke(primaryFill, mainStroke);
+      ctx.beginPath();
+      ctx.roundRect(-44, -34, 16, 14, 2);
+      fillAndStroke(warmHighlight, mainStroke);
+      // Telescopic front fork, handlebars & glowing headlight
+      ctx.strokeStyle = mainStroke;
+      ctx.lineWidth = strokeWidth + 1.5;
       ctx.beginPath();
       ctx.moveTo(38, 22);
-      ctx.lineTo(20, -28);
-      ctx.lineTo(10, -28);
+      ctx.lineTo(18, -28);
+      ctx.lineTo(8, -28);
       ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(27, -14, 6, -Math.PI * 0.5, Math.PI * 0.5);
+      fillAndStroke(isColorFilled ? '#FEF08A' : warmHighlight, mainStroke);
+      ctx.restore();
       return true;
     }
 
     case 'sport-bike': {
       drawSpokedWheel(ctx, -40, 22, 19, wheelAngle * 1.4, mainStroke, subStroke, isColorFilled, 5);
       drawSpokedWheel(ctx, 40, 22, 19, wheelAngle * 1.4, mainStroke, subStroke, isColorFilled, 5);
-      // Aerodynamic racing fairing & high tail
+      ctx.save();
+      ctx.translate(0, bounce * 0.5);
+      // Angled racing exhaust muffler & dark engine casing
+      ctx.beginPath();
+      ctx.moveTo(-12, 16);
+      ctx.lineTo(-42, 4);
+      ctx.lineTo(-38, -2);
+      ctx.lineTo(-6, 10);
+      ctx.closePath();
+      fillAndStroke(isColorFilled ? '#64748B' : softFill, mainStroke);
+      // Sculpted aerodynamic superbike fairing & high tail
       ctx.beginPath();
       ctx.moveTo(-46, -22);
-      ctx.lineTo(-12, -10);
-      ctx.lineTo(18, -26);
-      ctx.lineTo(42, -8);
-      ctx.lineTo(16, 14);
-      ctx.lineTo(-22, 14);
+      ctx.lineTo(-14, -10);
+      ctx.lineTo(16, -26);
+      ctx.lineTo(44, -6);
+      ctx.lineTo(22, 14);
+      ctx.lineTo(-18, 14);
       ctx.closePath();
       fillAndStroke(primaryFill, mainStroke);
-      // Windshield bubble
+      // Black sculpted racing seat
       ctx.beginPath();
-      ctx.moveTo(18, -26);
-      ctx.quadraticCurveTo(32, -34, 38, -14);
-      fillAndStroke(glassFill, subStroke);
+      ctx.moveTo(-26, -16);
+      ctx.quadraticCurveTo(-12, -8, 2, -16);
+      ctx.lineTo(-4, -8);
+      ctx.lineTo(-24, -10);
+      ctx.closePath();
+      fillAndStroke(isColorFilled ? '#0F172A' : softFill, mainStroke);
+      // Gold inverted front racing forks
+      ctx.strokeStyle = isColorFilled ? '#F59E0B' : mainStroke;
+      ctx.lineWidth = strokeWidth + 1.8;
+      ctx.beginPath();
+      ctx.moveTo(40, 22);
+      ctx.lineTo(22, -18);
+      ctx.stroke();
+      // Tinted windshield bubble & LED headlight
+      ctx.beginPath();
+      ctx.moveTo(16, -26);
+      ctx.quadraticCurveTo(32, -34, 40, -12);
+      ctx.closePath();
+      fillAndStroke(glassFill, mainStroke);
+      ctx.beginPath();
+      ctx.ellipse(40, -7, 5, 3, 0.3, 0, Math.PI * 2);
+      fillAndStroke(isColorFilled ? '#FEF08A' : warmHighlight, mainStroke);
+      ctx.restore();
       return true;
     }
 
     case 'scooter': {
       drawSpokedWheel(ctx, -34, 24, 14, wheelAngle, mainStroke, subStroke, isColorFilled, 5);
       drawSpokedWheel(ctx, 34, 24, 14, wheelAngle, mainStroke, subStroke, isColorFilled, 5);
-      // Classic Vespa step-through curved body
+      ctx.save();
+      ctx.translate(0, bounce * 0.6);
+      // Classic Vespa step-through curved body & front leg shield
       ctx.beginPath();
-      ctx.moveTo(-44, 16);
-      ctx.quadraticCurveTo(-44, -14, -14, -14);
+      ctx.moveTo(-46, 16);
+      ctx.quadraticCurveTo(-46, -14, -14, -14);
       ctx.lineTo(-10, 14);
-      ctx.lineTo(22, 14);
+      ctx.lineTo(20, 14);
       ctx.lineTo(28, -28);
-      ctx.lineTo(16, -28);
-      ctx.lineTo(36, 16);
+      ctx.lineTo(18, -28);
+      ctx.lineTo(38, 16);
       ctx.closePath();
       fillAndStroke(primaryFill, mainStroke);
+      // Cushioned leather Vespa saddle
+      ctx.beginPath();
+      ctx.roundRect(-36, -21, 26, 9, 4);
+      fillAndStroke(isColorFilled ? '#1E293B' : softFill, mainStroke);
+      // Chrome round headlight & handlebars
+      ctx.beginPath();
+      ctx.arc(28, -28, 5.5, 0, Math.PI * 2);
+      fillAndStroke(isColorFilled ? '#FEF08A' : warmHighlight, mainStroke);
+      ctx.restore();
       return true;
     }
 
     case 'bicycle': {
       drawSpokedWheel(ctx, -42, 20, 22, wheelAngle, mainStroke, subStroke, isColorFilled, 8);
       drawSpokedWheel(ctx, 42, 20, 22, wheelAngle, mainStroke, subStroke, isColorFilled, 8);
-      ctx.strokeStyle = subStroke;
+      // Realistic painted tubular diamond frame
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = isColorFilled ? primaryFill : mainStroke;
+      ctx.lineWidth = strokeWidth + 2.5;
       ctx.beginPath();
       ctx.moveTo(-42, 20);
       ctx.lineTo(-16, -16);
-      ctx.lineTo(28, -16);
+      ctx.lineTo(26, -16);
       ctx.lineTo(-4, 20);
       ctx.closePath();
-      ctx.stroke();
-      ctx.strokeStyle = mainStroke;
-      ctx.beginPath();
-      ctx.moveTo(-4, 20);
-      ctx.lineTo(-20, -26);
-      ctx.moveTo(-30, -26);
-      ctx.lineTo(-10, -26);
+      ctx.moveTo(-16, -16);
+      ctx.lineTo(-4, 20);
       ctx.moveTo(42, 20);
-      ctx.lineTo(24, -30);
+      ctx.lineTo(22, -28);
+      ctx.stroke();
+      // Seat post, handlebars & crankset chainring
+      ctx.strokeStyle = mainStroke;
+      ctx.lineWidth = strokeWidth + 0.5;
+      ctx.beginPath();
+      ctx.moveTo(-16, -16);
+      ctx.lineTo(-20, -26);
+      ctx.moveTo(22, -28);
       ctx.lineTo(12, -30);
       ctx.stroke();
+      // Contoured black saddle
+      ctx.beginPath();
+      ctx.roundRect(-29, -30, 18, 6, 3);
+      fillAndStroke(isColorFilled ? '#0F172A' : softFill, mainStroke);
+      // Center pedal gear crank
+      ctx.beginPath();
+      ctx.arc(-4, 20, 6.5, 0, Math.PI * 2);
+      fillAndStroke(isColorFilled ? '#CBD5E1' : softFill, mainStroke);
+      ctx.restore();
       return true;
     }
 
     case 'bicycle-basket': {
       drawSpokedWheel(ctx, -42, 20, 22, wheelAngle, mainStroke, subStroke, isColorFilled, 8);
       drawSpokedWheel(ctx, 42, 20, 22, wheelAngle, mainStroke, subStroke, isColorFilled, 8);
-      ctx.strokeStyle = subStroke;
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = isColorFilled ? primaryFill : mainStroke;
+      ctx.lineWidth = strokeWidth + 2.5;
       ctx.beginPath();
       ctx.moveTo(-42, 20);
       ctx.lineTo(-16, -14);
       ctx.lineTo(26, -6);
       ctx.lineTo(-4, 20);
-      ctx.stroke();
-      ctx.strokeStyle = mainStroke;
-      ctx.beginPath();
+      ctx.closePath();
       ctx.moveTo(42, 20);
-      ctx.lineTo(24, -30);
-      ctx.lineTo(12, -30);
+      ctx.lineTo(22, -28);
       ctx.stroke();
-      // Woven front basket with flowers
+      // Saddle & handlebars
       ctx.beginPath();
-      ctx.roundRect(26, -28, 22, 18, 3);
-      fillAndStroke(warmHighlight, mainStroke);
+      ctx.roundRect(-27, -24, 18, 6, 3);
+      fillAndStroke(isColorFilled ? '#1E293B' : softFill, mainStroke);
+      // Woven wicker front basket
+      ctx.beginPath();
+      ctx.roundRect(24, -26, 22, 18, 3);
+      fillAndStroke(isColorFilled ? '#D97706' : warmHighlight, mainStroke);
+      ctx.restore();
       return true;
     }
 
     case 'electric-scooter': {
-      drawSpokedWheel(ctx, -34, 24, 12, wheelAngle * 1.2, mainStroke, subStroke, isColorFilled, 5);
-      drawSpokedWheel(ctx, 34, 24, 12, wheelAngle * 1.2, mainStroke, subStroke, isColorFilled, 5);
-      // Flat deck & tall vertical T-stem
+      drawSpokedWheel(ctx, -34, 24, 13, wheelAngle * 1.2, mainStroke, subStroke, isColorFilled, 5);
+      drawSpokedWheel(ctx, 34, 24, 13, wheelAngle * 1.2, mainStroke, subStroke, isColorFilled, 5);
+      // Battery deck & rear fender
       ctx.beginPath();
-      ctx.roundRect(-30, 18, 60, 8, 4);
+      ctx.roundRect(-32, 17, 64, 9, 4);
       fillAndStroke(primaryFill, mainStroke);
+      // Tall Steering Column, Grip & LED headlight
       ctx.strokeStyle = mainStroke;
-      ctx.lineWidth = strokeWidth + 1.5;
+      ctx.lineWidth = strokeWidth + 2;
       ctx.beginPath();
       ctx.moveTo(30, 20);
-      ctx.lineTo(20, -42);
-      ctx.moveTo(10, -42);
-      ctx.lineTo(28, -42);
+      ctx.lineTo(20, -40);
+      ctx.moveTo(10, -40);
+      ctx.lineTo(28, -40);
       ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(24, -32, 4, 0, Math.PI * 2);
+      fillAndStroke(isColorFilled ? '#FEF08A' : warmHighlight, mainStroke);
       return true;
     }
 

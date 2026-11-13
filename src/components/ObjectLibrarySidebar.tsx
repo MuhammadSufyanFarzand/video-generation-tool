@@ -27,7 +27,7 @@ export const ObjectLibrarySidebar: React.FC<ObjectLibrarySidebarProps> = ({
   defaultSketchStyle,
   onChangeDefaultSketchStyle,
 }) => {
-  const [selectedCategory, setSelectedCategory] = useState<ObjectCategory>('character_poses');
+  const [selectedCategory, setSelectedCategory] = useState<ObjectCategory>('genetics_explainer');
   const [selectedPoseSubgroup, setSelectedPoseSubgroup] = useState<string>('all_poses');
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -72,7 +72,7 @@ export const ObjectLibrarySidebar: React.FC<ObjectLibrarySidebarProps> = ({
           <h2 className="text-xs font-semibold text-slate-200">
             2D Motion Objects & Poses ({MOTION_OBJECTS_CATALOG.length})
           </h2>
-          <span className="text-[11px] text-amber-400 font-medium">320 Poses + 335 Objects</span>
+          <span className="text-[11px] text-amber-400 font-medium">320 Poses + 375 Objects</span>
         </div>
 
         {/* Colored vs Uncolored (Outline-Only) Mode Toggle */}

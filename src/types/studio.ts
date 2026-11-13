@@ -2,6 +2,7 @@ export type AspectRatioPreset = '16:9' | '9:16' | '1:1';
 
 export type ObjectCategory =
   | 'all'
+  | 'genetics_explainer'
   | 'character_poses'
   | 'vehicles'
   | 'nature'
