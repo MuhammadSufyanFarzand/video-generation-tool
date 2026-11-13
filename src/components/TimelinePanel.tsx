@@ -17,11 +17,27 @@ import {
   GripHorizontal,
   ZoomIn,
   ZoomOut,
+  Image as ImageIcon,
+  RefreshCw,
 } from 'lucide-react';
-import { AudioTrackData, CanvasSceneItem } from '../types/studio';
+import {
+  AudioTrackData,
+  BackgroundClipItem,
+  CanvasSceneItem,
+} from '../types/studio';
 
 interface TimelinePanelProps {
   items: CanvasSceneItem[];
+  backgroundClips: BackgroundClipItem[];
+  selectedBgClipId: string | null;
+  onSelectBgClip: (id: string | null) => void;
+  onAddBackgroundFiles: (files: FileList) => void;
+  onReplaceBackgroundFile: (bgId: string, file: File) => void;
+  onUpdateBackgroundClip: (
+    id: string,
+    patch: Partial<BackgroundClipItem>
+  ) => void;
+  onDeleteBackgroundClip: (id: string) => void;
   trackCount: number;
   onAddTrackLine: () => void;
   selectedInstanceId: string | null;
@@ -52,6 +68,13 @@ const TRANSPORT_BAR_HEIGHT = 50; // Play button bar height that always stays vis
 
 export const TimelinePanel: React.FC<TimelinePanelProps> = ({
   items,
+  backgroundClips,
+  selectedBgClipId,
+  onSelectBgClip,
+  onAddBackgroundFiles,
+  onReplaceBackgroundFile,
+  onUpdateBackgroundClip,
+  onDeleteBackgroundClip,
   trackCount,
   onAddTrackLine,
   selectedInstanceId,
@@ -76,12 +99,15 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
   onToggleRecordMic,
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const bgFileInputRef = useRef<HTMLInputElement | null>(null);
+  const bgReplaceInputRef = useRef<HTMLInputElement | null>(null);
+  const [replacingBgId, setReplacingBgId] = useState<string | null>(null);
   const trackAreaRef = useRef<HTMLDivElement | null>(null);
 
   // Panel vertical resize & minimize state
-  const [panelHeight, setPanelHeight] = useState<number>(284);
+  const [panelHeight, setPanelHeight] = useState<number>(308);
   const [isMinimized, setIsMinimized] = useState<boolean>(false);
-  const [lastExpandedHeight, setLastExpandedHeight] = useState<number>(284);
+  const [lastExpandedHeight, setLastExpandedHeight] = useState<number>(308);
   const [isResizingPanel, setIsResizingPanel] = useState<boolean>(false);
   const panelResizeStartRef = useRef<{
     startY: number;
@@ -91,6 +117,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
   // Horizontal zoom (pixels per second) for scrollable large timelines
   const [pxPerSec, setPxPerSec] = useState<number>(85);
 
+  // Object Clip Dragging State
   const [dragState, setDragState] = useState<{
     instanceId: string;
     mode: 'move' | 'trim-start' | 'trim-end';
@@ -99,6 +126,15 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
     initialStart: number;
     initialEnd: number;
     initialTrack: number;
+  } | null>(null);
+
+  // Background Clip Dragging State
+  const [bgDragState, setBgDragState] = useState<{
+    bgId: string;
+    mode: 'move' | 'trim-start' | 'trim-end';
+    initialX: number;
+    initialStart: number;
+    initialEnd: number;
   } | null>(null);
 
   // Ensure enough track lanes to display all items' trackIndex
@@ -115,7 +151,6 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
   // Start dragging the Play Button Bar / Top Handle up or down to Minimize or Maximize
   const handleBarPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     const target = e.target as HTMLElement;
-    // Do not intercept clicks on interactive buttons or inputs inside the Play bar
     if (target.closest('button') || target.closest('input')) {
       return;
     }
@@ -133,12 +168,10 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
 
   const handleBarPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     if (!panelResizeStartRef.current) return;
-    // Pulling UP (clientY decreases) increases height; Pulling DOWN (clientY increases) decreases height
     const deltaY = panelResizeStartRef.current.startY - e.clientY;
     const rawNextHeight = panelResizeStartRef.current.startHeight + deltaY;
 
     if (rawNextHeight <= 105) {
-      // Snap to Minimized: Only the Play Button line stays visible!
       setIsMinimized(true);
     } else {
       const clamped = Math.min(540, Math.max(150, rawNextHeight));
@@ -155,7 +188,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
       try {
         e.currentTarget.releasePointerCapture(e.pointerId);
       } catch {
-        // ignore if already released
+        // ignore
       }
     }
   };
@@ -171,7 +204,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
   };
 
   const handleRulerOrTrackClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (dragState) return;
+    if (dragState || bgDragState) return;
     const container = trackAreaRef.current;
     if (!container) return;
     const rect = container.getBoundingClientRect();
@@ -182,12 +215,14 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
     onSeek(Number((clickRatio * totalDuration).toFixed(2)));
   };
 
+  // Object Clip Pointer Handlers
   const handleClipPointerDown = (
     e: React.PointerEvent<HTMLDivElement>,
     item: CanvasSceneItem,
     mode: 'move' | 'trim-start' | 'trim-end'
   ) => {
     e.stopPropagation();
+    onSelectBgClip(null);
     onSelectInstance(item.instanceId);
     setDragState({
       instanceId: item.instanceId,
@@ -208,12 +243,11 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
 
     if (dragState.mode === 'move') {
       const clipLen = dragState.initialEnd - dragState.initialStart;
-      let nextStart = Math.max(0, dragState.initialStart + deltaSeconds);
+      const nextStart = Math.max(0, dragState.initialStart + deltaSeconds);
       if (nextStart + clipLen > totalDuration) {
         onChangeTotalDuration(Math.ceil(nextStart + clipLen + 4));
       }
 
-      // Also allow dragging vertically between Line 1, Line 2, Line 3...
       const deltaY = e.clientY - dragState.initialY;
       const trackDelta = Math.round(deltaY / TRACK_ROW_HEIGHT);
       const nextTrack = Math.max(
@@ -258,6 +292,72 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
     }
   };
 
+  // Background Clip Pointer Handlers
+  const handleBgClipPointerDown = (
+    e: React.PointerEvent<HTMLDivElement>,
+    bg: BackgroundClipItem,
+    mode: 'move' | 'trim-start' | 'trim-end'
+  ) => {
+    e.stopPropagation();
+    onSelectInstance(null);
+    onSelectBgClip(bg.id);
+    setBgDragState({
+      bgId: bg.id,
+      mode,
+      initialX: e.clientX,
+      initialStart: bg.startTime,
+      initialEnd: bg.endTime,
+    });
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const handleBgClipPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!bgDragState) return;
+    const deltaSeconds =
+      ((e.clientX - bgDragState.initialX) / timelinePixelWidth) * totalDuration;
+
+    if (bgDragState.mode === 'move') {
+      const clipLen = bgDragState.initialEnd - bgDragState.initialStart;
+      const nextStart = Math.max(0, bgDragState.initialStart + deltaSeconds);
+      if (nextStart + clipLen > totalDuration) {
+        onChangeTotalDuration(Math.ceil(nextStart + clipLen + 4));
+      }
+      onUpdateBackgroundClip(bgDragState.bgId, {
+        startTime: Number(nextStart.toFixed(1)),
+        endTime: Number((nextStart + clipLen).toFixed(1)),
+      });
+    } else if (bgDragState.mode === 'trim-start') {
+      const nextStart = Math.max(
+        0,
+        Math.min(
+          bgDragState.initialEnd - 0.5,
+          bgDragState.initialStart + deltaSeconds
+        )
+      );
+      onUpdateBackgroundClip(bgDragState.bgId, {
+        startTime: Number(nextStart.toFixed(1)),
+      });
+    } else if (bgDragState.mode === 'trim-end') {
+      const nextEnd = Math.max(
+        bgDragState.initialStart + 0.5,
+        bgDragState.initialEnd + deltaSeconds
+      );
+      if (nextEnd > totalDuration) {
+        onChangeTotalDuration(Math.ceil(nextEnd + 4));
+      }
+      onUpdateBackgroundClip(bgDragState.bgId, {
+        endTime: Number(nextEnd.toFixed(1)),
+      });
+    }
+  };
+
+  const handleBgClipPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (bgDragState) {
+      setBgDragState(null);
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+  };
+
   const tickStep = totalDuration <= 20 ? 1 : totalDuration <= 45 ? 2 : 5;
   const ticks: number[] = [];
   for (let s = 0; s <= totalDuration; s += tickStep) {
@@ -281,6 +381,38 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
         onChange={(e) => {
           const f = e.target.files?.[0];
           if (f) onImportAudioFile(f);
+          e.target.value = '';
+        }}
+        className="hidden"
+      />
+
+      {/* Hidden Laptop Background Image Input (supports multiple images!) */}
+      <input
+        ref={bgFileInputRef}
+        type="file"
+        accept="image/*,.png,.jpg,.jpeg,.webp,.svg"
+        multiple
+        onChange={(e) => {
+          if (e.target.files && e.target.files.length > 0) {
+            onAddBackgroundFiles(e.target.files);
+            if (isMinimized) setIsMinimized(false);
+          }
+          e.target.value = '';
+        }}
+        className="hidden"
+      />
+
+      {/* Hidden Replace Single Background Image Input */}
+      <input
+        ref={bgReplaceInputRef}
+        type="file"
+        accept="image/*,.png,.jpg,.jpeg,.webp,.svg"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f && replacingBgId) {
+            onReplaceBackgroundFile(replacingBgId, f);
+          }
+          setReplacingBgId(null);
           e.target.value = '';
         }}
         className="hidden"
@@ -366,9 +498,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
             className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <ArrowRightLeft className="w-3.5 h-3.5 text-amber-400" />
-            <span className="hidden sm:inline">
-              Same Line (ایک ہی لائن میں)
-            </span>
+            <span className="hidden sm:inline">Same Line</span>
           </button>
 
           <button
@@ -414,8 +544,18 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
           </div>
         </div>
 
-        {/* Right: Voiceover Import + Minimize/Maximize Toggle Button */}
+        {/* Right: Background Image Upload + Voiceover Import + Minimize/Maximize Toggle */}
         <div className="flex items-center gap-2">
+          {/* Add Background Image to Timeline Button */}
+          <button
+            onClick={() => bgFileInputRef.current?.click()}
+            title="Select Background Image from Computer for Timeline (کمپیوٹر سے بیک گراؤنڈ امیج لگائیں)"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <ImageIcon className="w-3.5 h-3.5" />
+            <span>+ Background · بیک گراؤنڈ</span>
+          </button>
+
           <button
             onClick={() => fileInputRef.current?.click()}
             className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0"
@@ -522,7 +662,155 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
               </div>
             </div>
 
-            {/* Row 2: Voiceover Audio Waveform Row */}
+            {/* Row 2: Dedicated Timeline Background Image Track (بیک گراؤنڈ ٹائم لائن ٹریک) */}
+            <div className="flex h-12 border-b border-slate-800/90 bg-indigo-950/15">
+              {/* Sticky Left Background Track Header */}
+              <div className="sticky left-0 z-20 w-52 px-3 border-r border-slate-800 bg-[#0B1022] flex items-center justify-between gap-2 shrink-0">
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-indigo-300 flex items-center gap-1.5 truncate">
+                    <ImageIcon className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
+                    <span>Background Track</span>
+                  </div>
+                  <div className="text-[10px] text-slate-400 truncate">
+                    {backgroundClips.length > 0
+                      ? `${backgroundClips.length} BG image(s) on timeline`
+                      : 'بیک گراؤنڈ امیج لگائیں'}
+                  </div>
+                </div>
+                <button
+                  onClick={() => bgFileInputRef.current?.click()}
+                  title="Add Background Image from Computer (کمپیوٹر سے امیج منتخب کریں)"
+                  className="px-2 py-1 rounded bg-indigo-600/30 hover:bg-indigo-600 text-indigo-200 hover:text-white border border-indigo-500/40 text-[11px] font-medium flex items-center gap-1 cursor-pointer shrink-0 transition-colors"
+                >
+                  <Plus className="w-3 h-3" />
+                  <span>Add</span>
+                </button>
+              </div>
+
+              {/* Scrollable Background Clips Lane */}
+              <div
+                onClick={handleRulerOrTrackClick}
+                style={{ width: `${timelinePixelWidth}px` }}
+                className="relative h-12 bg-indigo-950/10 flex items-center px-1 shrink-0 cursor-pointer"
+              >
+                {backgroundClips.length > 0 ? (
+                  backgroundClips.map((bg) => {
+                    const isSelectedBg = bg.id === selectedBgClipId;
+                    const leftPx = Math.max(
+                      0,
+                      (bg.startTime / totalDuration) * timelinePixelWidth
+                    );
+                    const widthPx = Math.max(
+                      56,
+                      ((bg.endTime - bg.startTime) / totalDuration) *
+                        timelinePixelWidth
+                    );
+
+                    return (
+                      <div
+                        key={bg.id}
+                        onPointerDown={(e) =>
+                          handleBgClipPointerDown(e, bg, 'move')
+                        }
+                        onPointerMove={handleBgClipPointerMove}
+                        onPointerUp={handleBgClipPointerUp}
+                        style={{
+                          left: `${leftPx}px`,
+                          width: `${widthPx}px`,
+                        }}
+                        className={`absolute h-9 rounded-md flex items-center justify-between px-1.5 cursor-grab active:cursor-grabbing border transition-shadow overflow-hidden ${
+                          isSelectedBg
+                            ? 'bg-indigo-600/40 border-amber-400 text-white shadow-md z-10'
+                            : 'bg-indigo-900/60 border-indigo-500/60 text-indigo-100 hover:border-indigo-300'
+                        }`}
+                      >
+                        {/* Left Trim Handle */}
+                        <div
+                          onPointerDown={(e) =>
+                            handleBgClipPointerDown(e, bg, 'trim-start')
+                          }
+                          title="Drag to change background start time"
+                          className="w-2.5 h-full -ml-1 cursor-ew-resize flex items-center justify-center group shrink-0"
+                        >
+                          <div className="w-1 h-4 rounded-full bg-indigo-300 group-hover:bg-amber-400" />
+                        </div>
+
+                        {/* Background Image Thumbnail + Name + Timestamp */}
+                        <div className="flex items-center gap-2 min-w-0 px-1 flex-1">
+                          <img
+                            src={bg.imageUrl}
+                            alt={bg.name}
+                            className="w-7 h-6 rounded object-cover border border-white/20 shrink-0 pointer-events-none"
+                          />
+                          <span className="text-xs font-medium truncate pointer-events-none">
+                            {bg.name}
+                          </span>
+                          <span className="font-mono text-[10px] text-indigo-200 tabular-nums shrink-0 pointer-events-none">
+                            {bg.startTime.toFixed(1)}s–{bg.endTime.toFixed(1)}s
+                          </span>
+                        </div>
+
+                        {/* Quick Change Image & Delete Buttons inside Clip */}
+                        <div className="flex items-center gap-1 mr-1 shrink-0">
+                          <button
+                            onPointerDown={(e) => e.stopPropagation()}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setReplacingBgId(bg.id);
+                              bgReplaceInputRef.current?.click();
+                            }}
+                            title="Change Background Image from Computer (امیج تبدیل کریں)"
+                            className="p-1 rounded bg-slate-900/70 hover:bg-indigo-500 text-indigo-200 hover:text-white cursor-pointer"
+                          >
+                            <RefreshCw className="w-3 h-3" />
+                          </button>
+                          <button
+                            onPointerDown={(e) => e.stopPropagation()}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onDeleteBackgroundClip(bg.id);
+                            }}
+                            title="Remove Background Clip"
+                            className="p-1 rounded bg-slate-900/70 hover:bg-rose-600 text-slate-300 hover:text-white cursor-pointer"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        </div>
+
+                        {/* Right Trim Handle */}
+                        <div
+                          onPointerDown={(e) =>
+                            handleBgClipPointerDown(e, bg, 'trim-end')
+                          }
+                          title="Drag to change background end time"
+                          className="w-2.5 h-full -mr-1 cursor-ew-resize flex items-center justify-center group shrink-0"
+                        >
+                          <div className="w-1 h-4 rounded-full bg-indigo-300 group-hover:bg-amber-400" />
+                        </div>
+                      </div>
+                    );
+                  })
+                ) : (
+                  <div className="flex items-center gap-4 px-3 text-xs text-slate-400">
+                    <span>
+                      Select one or multiple images from your computer to add
+                      timeline backgrounds (کمپیوٹر سے بیک گراؤنڈ امیجز لگائیں)
+                    </span>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        bgFileInputRef.current?.click();
+                      }}
+                      className="px-2.5 py-1 rounded bg-indigo-600/25 border border-indigo-500/40 text-indigo-300 text-xs hover:bg-indigo-600/40 cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      Select Background Image · امیج منتخب کریں
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Row 3: Voiceover Audio Waveform Row */}
             <div className="flex h-12 border-b border-slate-800/90 bg-[#0B1220]">
               {/* Sticky Left Voiceover Header */}
               <div className="sticky left-0 z-20 w-52 px-3 border-r border-slate-800 bg-[#0B1520] flex items-center justify-between gap-2 shrink-0">
@@ -611,7 +899,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
               </div>
             </div>
 
-            {/* Rows 3..N: Multi-Clip Track Lanes (Line 1, Line 2, Line 3...) */}
+            {/* Rows 4..N: Multi-Clip Track Lanes (Line 1, Line 2, Line 3...) */}
             <div ref={trackAreaRef} className="divide-y divide-slate-800/60">
               {trackIndices.map((tIdx) => {
                 const trackClips = items.filter(
@@ -721,7 +1009,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
               })}
             </div>
 
-            {/* Vertical Playhead Line Spanning Across Ruler + Tracks */}
+            {/* Vertical Playhead Line Spanning Across Ruler + Background + Voiceover + Tracks */}
             <div
               style={{
                 left: `${

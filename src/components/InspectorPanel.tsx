@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   FlipHorizontal,
   Trash2,
@@ -17,9 +17,16 @@ import {
   PanelRightOpen,
   ChevronRight,
   ChevronLeft,
+  Image as ImageIcon,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  RotateCw,
 } from 'lucide-react';
 import {
   AspectRatioPreset,
+  BackgroundClipItem,
+  BackgroundFitMode,
   CanvasBackgroundConfig,
   CanvasSceneItem,
   MotionPreset,
@@ -33,6 +40,16 @@ interface InspectorPanelProps {
   onDuplicateItem: (id: string) => void;
   onSnapAfterPrevious: (id: string) => void;
   onApplyStyleToAll: (style: SketchStyleMode) => void;
+  backgroundClips: BackgroundClipItem[];
+  selectedBgClipId: string | null;
+  onSelectBgClip: (id: string | null) => void;
+  onAddBackgroundFiles: (files: FileList) => void;
+  onReplaceBackgroundFile: (bgId: string, file: File) => void;
+  onUpdateBackgroundClip: (
+    id: string,
+    patch: Partial<BackgroundClipItem>
+  ) => void;
+  onDeleteBackgroundClip: (id: string) => void;
   trackCount: number;
   aspectRatio: AspectRatioPreset;
   onChangeAspectRatio: (ratio: AspectRatioPreset) => void;
@@ -75,6 +92,13 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onDuplicateItem,
   onSnapAfterPrevious,
   onApplyStyleToAll,
+  backgroundClips,
+  selectedBgClipId,
+  onSelectBgClip,
+  onAddBackgroundFiles,
+  onReplaceBackgroundFile,
+  onUpdateBackgroundClip,
+  onDeleteBackgroundClip,
   trackCount,
   aspectRatio,
   onChangeAspectRatio,
@@ -84,6 +108,12 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onLoadStoryPreset,
 }) => {
   const [isMinimized, setIsMinimized] = useState<boolean>(false);
+  const bgUploadInputRef = useRef<HTMLInputElement | null>(null);
+  const bgReplaceInputRef = useRef<HTMLInputElement | null>(null);
+  const [replacingBgId, setReplacingBgId] = useState<string | null>(null);
+
+  const selectedBgClip =
+    backgroundClips.find((b) => b.id === selectedBgClipId) || null;
 
   // Minimized Slim Right Rail
   if (isMinimized) {
@@ -103,6 +133,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           className="flex flex-col items-center gap-2 py-2 px-1 rounded-md hover:bg-slate-800/80 text-slate-300 hover:text-white transition-colors cursor-pointer"
         >
           <Palette className="w-4 h-4 text-emerald-400" />
+          <ImageIcon className="w-4 h-4 text-indigo-400" />
           <Maximize2 className="w-4 h-4 text-amber-400" />
           {selectedItem && (
             <span
@@ -123,11 +154,41 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   }
 
   return (
-    <aside className="w-72 border-l border-slate-800 bg-[#0B0F19] flex flex-col shrink-0 relative z-20">
+    <aside className="w-76 border-l border-slate-800 bg-[#0B0F19] flex flex-col shrink-0 relative z-20">
+      {/* Hidden File Inputs for Background Upload & Replacement */}
+      <input
+        ref={bgUploadInputRef}
+        type="file"
+        accept="image/*,.png,.jpg,.jpeg,.webp,.svg"
+        multiple
+        onChange={(e) => {
+          if (e.target.files && e.target.files.length > 0) {
+            onAddBackgroundFiles(e.target.files);
+          }
+          e.target.value = '';
+        }}
+        className="hidden"
+      />
+
+      <input
+        ref={bgReplaceInputRef}
+        type="file"
+        accept="image/*,.png,.jpg,.jpeg,.webp,.svg"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f && replacingBgId) {
+            onReplaceBackgroundFile(replacingBgId, f);
+          }
+          setReplacingBgId(null);
+          e.target.value = '';
+        }}
+        className="hidden"
+      />
+
       {/* Top Minimize Bar for Right Inspector Panel */}
       <div className="h-10 px-3.5 border-b border-slate-800 bg-[#090D16] flex items-center justify-between gap-2 shrink-0">
         <span className="text-xs font-semibold text-slate-200 truncate">
-          Object & Color Settings · سیٹنگز
+          Object & Background Settings
         </span>
         <button
           onClick={() => setIsMinimized(true)}
@@ -189,6 +250,186 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               <span className="text-[10px] opacity-80">Full HD</span>
             </button>
           </div>
+        </div>
+
+        {/* Dedicated Timeline Background Image Manager (ہمیشہ دستیاب تاکہ کسی بھی وقت بیک گراؤنڈ ایڈ یا چینج ہو سکے) */}
+        <div className="p-4 border-b border-slate-800 bg-indigo-950/10 space-y-3">
+          <div className="flex items-center justify-between">
+            <span className="flex items-center gap-1.5 text-xs font-semibold text-indigo-300">
+              <ImageIcon className="w-3.5 h-3.5 text-indigo-400" />
+              <span>Timeline Backgrounds · بیک گراؤنڈ</span>
+            </span>
+            <span className="font-mono text-[11px] text-slate-400">
+              {backgroundClips.length} clip(s)
+            </span>
+          </div>
+
+          <button
+            onClick={() => bgUploadInputRef.current?.click()}
+            className="w-full py-2 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold flex items-center justify-center gap-1.5 shadow-sm transition-colors cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>Select Background Image · کمپیوٹر سے امیج لگائیں</span>
+          </button>
+
+          {/* List of Timeline Background Clips */}
+          {backgroundClips.length > 0 && (
+            <div className="space-y-2 pt-1">
+              {backgroundClips.map((bg, idx) => {
+                const isSelected = bg.id === selectedBgClipId;
+                return (
+                  <div
+                    key={bg.id}
+                    onClick={() => onSelectBgClip(bg.id)}
+                    className={`p-2.5 rounded-lg border transition-colors cursor-pointer space-y-2 ${
+                      isSelected
+                        ? 'bg-indigo-950/60 border-amber-400'
+                        : 'bg-slate-900/90 border-slate-800 hover:border-indigo-500/50'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <img
+                          src={bg.imageUrl}
+                          alt={bg.name}
+                          className="w-10 h-7 rounded object-cover border border-white/20 shrink-0"
+                        />
+                        <div className="min-w-0">
+                          <div className="text-xs font-medium text-white truncate">
+                            BG #{idx + 1}: {bg.name}
+                          </div>
+                          <div className="font-mono text-[10px] text-indigo-300 tabular-nums">
+                            {bg.startTime.toFixed(1)}s – {bg.endTime.toFixed(1)}s
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setReplacingBgId(bg.id);
+                            bgReplaceInputRef.current?.click();
+                          }}
+                          title="Change Image from Computer (امیج تبدیل کریں)"
+                          className="px-2 py-1 rounded bg-slate-800 hover:bg-indigo-600 text-[10px] text-indigo-200 hover:text-white flex items-center gap-1 cursor-pointer"
+                        >
+                          <RefreshCw className="w-3 h-3" />
+                          <span>Change</span>
+                        </button>
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onDeleteBackgroundClip(bg.id);
+                          }}
+                          title="Delete Background Clip"
+                          className="p-1 rounded bg-rose-950/60 hover:bg-rose-600 text-rose-300 hover:text-white cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Inline Timestamp & Fit Controls when this BG clip is selected */}
+                    {isSelected && selectedBgClip && (
+                      <div className="pt-2 border-t border-slate-800/80 space-y-2">
+                        <div className="grid grid-cols-2 gap-2">
+                          <label className="block">
+                            <span className="text-[10px] text-slate-400 block mb-0.5">
+                              Start Time (شروع)
+                            </span>
+                            <input
+                              type="number"
+                              step={0.5}
+                              min={0}
+                              max={Math.max(0, bg.endTime - 0.5)}
+                              value={bg.startTime}
+                              onChange={(e) =>
+                                onUpdateBackgroundClip(bg.id, {
+                                  startTime: Math.max(
+                                    0,
+                                    Math.min(
+                                      bg.endTime - 0.5,
+                                      Number(e.target.value) || 0
+                                    )
+                                  ),
+                                })
+                              }
+                              className="w-full px-2 py-1 rounded bg-slate-950 border border-slate-700 text-xs font-mono tabular-nums text-white"
+                            />
+                          </label>
+                          <label className="block">
+                            <span className="text-[10px] text-slate-400 block mb-0.5">
+                              End Time (ختم)
+                            </span>
+                            <input
+                              type="number"
+                              step={0.5}
+                              min={bg.startTime + 0.5}
+                              max={totalDuration + 60}
+                              value={bg.endTime}
+                              onChange={(e) =>
+                                onUpdateBackgroundClip(bg.id, {
+                                  endTime: Math.max(
+                                    bg.startTime + 0.5,
+                                    Number(e.target.value) || 1
+                                  ),
+                                })
+                              }
+                              className="w-full px-2 py-1 rounded bg-slate-950 border border-slate-700 text-xs font-mono tabular-nums text-white"
+                            />
+                          </label>
+                        </div>
+
+                        <div className="grid grid-cols-3 gap-1">
+                          {(
+                            [
+                              { id: 'cover', label: 'Fill Screen' },
+                              { id: 'contain', label: 'Fit Inside' },
+                              { id: 'stretch', label: 'Stretch' },
+                            ] as { id: BackgroundFitMode; label: string }[]
+                          ).map((fm) => (
+                            <button
+                              key={fm.id}
+                              onClick={() =>
+                                onUpdateBackgroundClip(bg.id, {
+                                  fitMode: fm.id,
+                                })
+                              }
+                              className={`py-1 rounded text-[10px] font-medium cursor-pointer border ${
+                                bg.fitMode === fm.id
+                                  ? 'bg-indigo-500 text-white border-indigo-400'
+                                  : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white'
+                              }`}
+                            >
+                              {fm.label}
+                            </button>
+                          ))}
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 text-[11px] text-slate-300">
+                          <span>Opacity: {Math.round(bg.opacity * 100)}%</span>
+                          <input
+                            type="range"
+                            min={0.15}
+                            max={1}
+                            step={0.05}
+                            value={bg.opacity}
+                            onChange={(e) =>
+                              onUpdateBackgroundClip(bg.id, {
+                                opacity: Number(e.target.value),
+                              })
+                            }
+                            className="w-28 accent-indigo-400 cursor-pointer"
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
 
         {/* Section 2: Selected 2D Drawing Object Controls */}
@@ -271,6 +512,88 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     {preset.label}
                   </button>
                 ))}
+              </div>
+            </div>
+
+            {/* 1B. Object Rotation Controls (کسی بھی اینگل پر روٹیٹ کرنے کا فیچر) */}
+            <div className="space-y-2 pb-3 border-b border-slate-800">
+              <div className="flex items-center justify-between text-xs">
+                <span className="flex items-center gap-1.5 font-semibold text-slate-200">
+                  <RotateCw className="w-3.5 h-3.5 text-sky-400" />
+                  <span>Rotate Object · روٹیٹ کریں</span>
+                </span>
+                <span className="font-mono text-xs text-sky-300 font-semibold tabular-nums">
+                  {Math.round(((selectedItem.rotation % 360) + 360) % 360)}°
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={() =>
+                    onUpdateItem(selectedItem.instanceId, {
+                      rotation: (((selectedItem.rotation - 15) % 360) + 360) % 360,
+                    })
+                  }
+                  title="Rotate Counter-Clockwise (-15°)"
+                  className="p-1.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-800 text-sky-300 cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                </button>
+
+                <input
+                  type="range"
+                  min={0}
+                  max={360}
+                  step={1}
+                  value={((selectedItem.rotation % 360) + 360) % 360}
+                  onChange={(e) =>
+                    onUpdateItem(selectedItem.instanceId, {
+                      rotation: Number(e.target.value),
+                    })
+                  }
+                  className="flex-1 accent-sky-400 cursor-pointer"
+                />
+
+                <button
+                  onClick={() =>
+                    onUpdateItem(selectedItem.instanceId, {
+                      rotation: (((selectedItem.rotation + 15) % 360) + 360) % 360,
+                    })
+                  }
+                  title="Rotate Clockwise (+15°)"
+                  className="p-1.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-800 text-sky-300 cursor-pointer"
+                >
+                  <RotateCw className="w-3.5 h-3.5" />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-5 gap-1 pt-1">
+                {[
+                  { label: '0°', val: 0 },
+                  { label: '45°', val: 45 },
+                  { label: '90°', val: 90 },
+                  { label: '180°', val: 180 },
+                  { label: '270°', val: 270 },
+                ].map((preset) => {
+                  const normRot = ((selectedItem.rotation % 360) + 360) % 360;
+                  return (
+                    <button
+                      key={preset.label}
+                      onClick={() =>
+                        onUpdateItem(selectedItem.instanceId, {
+                          rotation: preset.val,
+                        })
+                      }
+                      className={`py-1 rounded text-xs font-mono tabular-nums border cursor-pointer transition-colors ${
+                        Math.abs(normRot - preset.val) < 3
+                          ? 'bg-sky-500 text-slate-950 font-semibold border-sky-400'
+                          : 'bg-slate-900 border-slate-800 text-slate-300 hover:bg-slate-800'
+                      }`}
+                    >
+                      {preset.label}
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
@@ -532,11 +855,11 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             </div>
           </div>
         ) : (
-          /* Unselected State: Stage Background & Ready-Made Sequential Story Templates */
+          /* Unselected State: Default Canvas Fill & Ready-Made Sequential Story Templates */
           <div className="p-4 space-y-5 flex-1">
             <div className="space-y-2">
               <h3 className="text-xs font-semibold text-slate-200">
-                Canvas Background · بیک گراؤنڈ
+                Base Canvas Color (جب کوئی بیک گراؤنڈ امیج نہ ہو)
               </h3>
               <div className="grid grid-cols-2 gap-1.5">
                 {(

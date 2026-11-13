@@ -8,6 +8,7 @@ import { renderTimeScienceObject } from './renderers/renderTimeScience';
 import { renderHouseholdObject } from './renderers/renderHousehold';
 import { renderSportsGameObject } from './renderers/renderSportsGames';
 import { renderAbstractShapeObject } from './renderers/renderAbstractShapes';
+import { renderCharacterPoseObject } from './renderers/renderCharacterPoses';
 
 export interface DrawObjectOptions {
   ctx: CanvasRenderingContext2D;
@@ -20,9 +21,8 @@ export interface DrawObjectOptions {
 }
 
 /**
- * Renders 335 100% unique 2D hand-drawn vector objects with transparent background
- * and intrinsic mechanical/organic animation (spinning wheels, ticking hands,
- * flapping wings, rotating gears, oscillating waves, etc.).
+ * Renders 655 100% unique 2D hand-drawn vector objects & character poses with transparent background
+ * and intrinsic mechanical/organic animation (320 realistic character poses + 335 motion objects).
  * Zero duplicate shapes — every single objectId has its own bespoke renderer.
  */
 export function draw2DMotionObject(opts: DrawObjectOptions): void {
@@ -83,8 +83,9 @@ export function draw2DMotionObject(opts: DrawObjectOptions): void {
     fillAndStroke,
   };
 
-  // Delegate to the 8 bespoke category renderers (335 unique objects total)
+  // Delegate to the bespoke category renderers (320 character poses + 335 motion objects = 655 unique objects)
   const handled =
+    renderCharacterPoseObject(objectId, params) ||
     renderVehicleObject(objectId, params) ||
     renderNatureObject(objectId, params) ||
     renderCharacterObject(objectId, params) ||

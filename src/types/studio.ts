@@ -2,6 +2,7 @@ export type AspectRatioPreset = '16:9' | '9:16' | '1:1';
 
 export type ObjectCategory =
   | 'all'
+  | 'character_poses'
   | 'vehicles'
   | 'nature'
   | 'characters'
@@ -28,6 +29,7 @@ export interface MotionObjectDefinition {
   name: string;
   urduName: string;
   category: Exclude<ObjectCategory, 'all'>;
+  poseSubgroup?: string;
   motionDescription: string;
   defaultStrokeColor: string;
   defaultAccentColor: string;
@@ -64,6 +66,18 @@ export interface CanvasSceneItem {
   startTime: number;
   /** Clip end timestamp in seconds */
   endTime: number;
+}
+
+export type BackgroundFitMode = 'cover' | 'contain' | 'stretch';
+
+export interface BackgroundClipItem {
+  id: string;
+  name: string;
+  imageUrl: string;
+  startTime: number;
+  endTime: number;
+  fitMode: BackgroundFitMode;
+  opacity: number;
 }
 
 export interface AudioTrackData {

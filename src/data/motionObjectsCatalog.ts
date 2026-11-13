@@ -1,11 +1,13 @@
 import { MotionObjectDefinition, MotionPreset, ObjectCategory } from '../types/studio';
+import { CHARACTER_POSES_CATALOG } from './characterPosesCatalog';
 
 export const MOTION_OBJECT_CATEGORIES: {
   id: ObjectCategory;
   label: string;
   urduLabel: string;
 }[] = [
-  { id: 'all', label: 'All (335)', urduLabel: 'تمام آبجیکٹس' },
+  { id: 'all', label: 'All (655)', urduLabel: 'تمام آبجیکٹس اور پوزیز' },
+  { id: 'character_poses', label: '★ Character Poses (320)', urduLabel: 'کرداروں کے 320 پوزیز' },
   { id: 'vehicles', label: '1. Vehicles (50)', urduLabel: 'ٹرانسپورٹ اور گاڑیاں' },
   { id: 'nature', label: '2. Nature (40)', urduLabel: 'قدرتی مناظر اور عناصر' },
   { id: 'characters', label: '3. Characters (50)', urduLabel: 'کردار اور جاندار' },
@@ -415,6 +417,7 @@ const ABSTRACT_SHAPES_LIST: CompactItem[] = [
 ];
 
 export const MOTION_OBJECTS_CATALOG: MotionObjectDefinition[] = [
+  ...CHARACTER_POSES_CATALOG,
   ...buildCategory('vehicles', VEHICLES_LIST),
   ...buildCategory('nature', NATURE_LIST),
   ...buildCategory('characters', CHARACTERS_LIST),

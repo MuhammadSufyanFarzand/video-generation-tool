@@ -1,18 +1,21 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ZoomIn, ZoomOut, Palette } from 'lucide-react';
+import { ZoomIn, ZoomOut, Palette, RotateCcw, RotateCw } from 'lucide-react';
 import { draw2DMotionObject } from '../engine/draw2DMotionObject';
 import {
   AspectRatioPreset,
+  BackgroundClipItem,
   CanvasBackgroundConfig,
   CanvasSceneItem,
 } from '../types/studio';
 
 interface StageViewportProps {
   items: CanvasSceneItem[];
+  backgroundClips: BackgroundClipItem[];
   selectedInstanceId: string | null;
   onSelectInstance: (id: string | null) => void;
   onUpdateItem: (id: string, patch: Partial<CanvasSceneItem>) => void;
   onDropNewObject: (objectId: string, normX: number, normY: number) => void;
+  onDropBackgroundFile?: (file: File) => void;
   aspectRatio: AspectRatioPreset;
   currentTime: number;
   isPlaying: boolean;
@@ -74,8 +77,8 @@ export function computeItemStageTransform(
   const clipProgress = isPlaying
     ? Math.max(0, Math.min(1, (currentTime - item.startTime) / duration))
     : isWithinTimestamp
-    ? Math.max(0, Math.min(1, (currentTime - item.startTime) / duration))
-    : 0.35;
+      ? Math.max(0, Math.min(1, (currentTime - item.startTime) / duration))
+      : 0.35;
 
   // Continuous intrinsic animation time so wheels/clocks ALWAYS spin on canvas immediately
   const intrinsicTime =
@@ -149,10 +152,12 @@ export function computeItemStageTransform(
 
 export const StageViewport: React.FC<StageViewportProps> = ({
   items,
+  backgroundClips,
   selectedInstanceId,
   onSelectInstance,
   onUpdateItem,
   onDropNewObject,
+  onDropBackgroundFile,
   aspectRatio,
   currentTime,
   isPlaying,
@@ -166,6 +171,20 @@ export const StageViewport: React.FC<StageViewportProps> = ({
     height: stageHeight,
     hdScale,
   } = getStageDimensions(aspectRatio);
+
+  // Cache HTMLImageElement objects for fast 60fps canvas background drawing
+  const bgImageCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
+
+  useEffect(() => {
+    for (const bg of backgroundClips) {
+      if (!bgImageCacheRef.current.has(bg.imageUrl)) {
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.src = bg.imageUrl;
+        bgImageCacheRef.current.set(bg.imageUrl, img);
+      }
+    }
+  }, [backgroundClips]);
 
   const interactionRef = useRef<
     | {
@@ -181,6 +200,12 @@ export const StageViewport: React.FC<StageViewportProps> = ({
         centerY: number;
         initialDist: number;
         initialScale: number;
+      }
+    | {
+        mode: 'rotate';
+        instanceId: string;
+        centerX: number;
+        centerY: number;
       }
     | null
   >(null);
@@ -206,7 +231,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({
           const liveIntrinsicClock = (now - startWallClock) / 1000;
           ctx.clearRect(0, 0, stageWidth, stageHeight);
 
-          // 1. Stage Background Fill
+          // 1. Base Stage Background Fill
           if (backgroundConfig.mode === 'paper-white') {
             ctx.fillStyle = '#F8FAFC';
             ctx.fillRect(0, 0, stageWidth, stageHeight);
@@ -221,8 +246,52 @@ export const StageViewport: React.FC<StageViewportProps> = ({
             ctx.fillRect(0, 0, stageWidth, stageHeight);
           }
 
-          // Optional Sketch Grid ONLY when editing (never drawn in exported video unless grid-board is chosen)
-          if (backgroundConfig.showSketchGrid && !isExportingVideo && !isPlaying) {
+          // 1B. Render Active Timeline Background Image Clip (if any matches currentTime)
+          let activeBg: BackgroundClipItem | null = null;
+          for (const clip of backgroundClips) {
+            if (currentTime >= clip.startTime && currentTime <= clip.endTime) {
+              activeBg = clip;
+            }
+          }
+
+          if (activeBg) {
+            const img = bgImageCacheRef.current.get(activeBg.imageUrl);
+            if (img && img.complete && img.naturalWidth > 0) {
+              ctx.save();
+              ctx.globalAlpha = Math.max(0.05, Math.min(1, activeBg.opacity));
+
+              const iw = img.naturalWidth;
+              const ih = img.naturalHeight;
+
+              if (activeBg.fitMode === 'stretch') {
+                ctx.drawImage(img, 0, 0, stageWidth, stageHeight);
+              } else if (activeBg.fitMode === 'contain') {
+                const scale = Math.min(stageWidth / iw, stageHeight / ih);
+                const dw = iw * scale;
+                const dh = ih * scale;
+                const dx = (stageWidth - dw) / 2;
+                const dy = (stageHeight - dh) / 2;
+                ctx.drawImage(img, dx, dy, dw, dh);
+              } else {
+                const scale = Math.max(stageWidth / iw, stageHeight / ih);
+                const dw = iw * scale;
+                const dh = ih * scale;
+                const dx = (stageWidth - dw) / 2;
+                const dy = (stageHeight - dh) / 2;
+                ctx.drawImage(img, dx, dy, dw, dh);
+              }
+
+              ctx.restore();
+            }
+          }
+
+          // Optional Sketch Grid ONLY when editing
+          if (
+            backgroundConfig.showSketchGrid &&
+            !isExportingVideo &&
+            !isPlaying &&
+            !activeBg
+          ) {
             ctx.save();
             ctx.strokeStyle =
               backgroundConfig.mode === 'paper-white'
@@ -282,6 +351,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({
 
             const effectiveStroke =
               backgroundConfig.mode === 'paper-white' &&
+              !activeBg &&
               item.strokeColor.toUpperCase() === '#F8FAFC'
                 ? '#0F172A'
                 : item.strokeColor;
@@ -298,8 +368,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({
 
             ctx.restore();
 
-            // 3. Draw Clean Resize Bounding Box & 4 Corner Handles ONLY when paused & not exporting
-            // (NO name badge or timestamp text is drawn on the canvas!)
+            // 3. Draw Clean Resize & Rotate Bounding Box ONLY when paused & not exporting
             if (
               !isPlaying &&
               !isExportingVideo &&
@@ -307,7 +376,9 @@ export const StageViewport: React.FC<StageViewportProps> = ({
             ) {
               ctx.save();
               ctx.translate(tf.drawX, tf.drawY);
+              ctx.rotate((item.rotation * Math.PI) / 180);
               const boxRadius = 72 * item.scale * hdScale;
+              const rotStemLen = 34 * hdScale;
 
               ctx.strokeStyle = '#F59E0B';
               ctx.lineWidth = 2.5;
@@ -319,6 +390,29 @@ export const StageViewport: React.FC<StageViewportProps> = ({
                 boxRadius * 2
               );
               ctx.setLineDash([]);
+
+              // Top Rotation Stem & Circular Drag-to-Rotate Handle
+              ctx.strokeStyle = '#38BDF8';
+              ctx.lineWidth = 2.5;
+              ctx.beginPath();
+              ctx.moveTo(0, -boxRadius);
+              ctx.lineTo(0, -boxRadius - rotStemLen);
+              ctx.stroke();
+
+              ctx.fillStyle = '#0F172A';
+              ctx.strokeStyle = '#38BDF8';
+              ctx.lineWidth = 3;
+              ctx.beginPath();
+              ctx.arc(0, -boxRadius - rotStemLen, 13, 0, Math.PI * 2);
+              ctx.fill();
+              ctx.stroke();
+
+              // Inner curved rotation icon inside the top handle
+              ctx.strokeStyle = '#38BDF8';
+              ctx.lineWidth = 2;
+              ctx.beginPath();
+              ctx.arc(0, -boxRadius - rotStemLen, 6, -Math.PI * 0.75, Math.PI * 0.5);
+              ctx.stroke();
 
               // 4 Interactive Corner Resize Handles
               const corners = [
@@ -349,6 +443,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({
     return () => cancelAnimationFrame(rafId);
   }, [
     items,
+    backgroundClips,
     selectedInstanceId,
     currentTime,
     isPlaying,
@@ -392,18 +487,42 @@ export const StageViewport: React.FC<StageViewportProps> = ({
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const { stageX, stageY } = getStageCoords(e.clientX, e.clientY);
 
-    // 1. First check if user grabbed one of the 4 corner RESIZE handles of the selected object
+    // 1. Check if user grabbed the Top ROTATE Handle or one of the 4 Corner RESIZE handles
     if (selectedItem) {
       const ix = selectedItem.x * stageWidth;
       const iy = selectedItem.y * stageHeight;
       const boxRadius = 72 * selectedItem.scale * hdScale;
-      const corners = [
-        [ix - boxRadius, iy - boxRadius],
-        [ix + boxRadius, iy - boxRadius],
-        [ix - boxRadius, iy + boxRadius],
-        [ix + boxRadius, iy + boxRadius],
+      const rotStemLen = 34 * hdScale;
+      const rad = (selectedItem.rotation * Math.PI) / 180;
+      const cosR = Math.cos(rad);
+      const sinR = Math.sin(rad);
+
+      // Top Rotation Handle in stage coordinates (local: (0, -boxRadius - rotStemLen))
+      const rotDistFromCenter = boxRadius + rotStemLen;
+      const rotHandleX = ix + sinR * rotDistFromCenter;
+      const rotHandleY = iy - cosR * rotDistFromCenter;
+
+      if (Math.hypot(stageX - rotHandleX, stageY - rotHandleY) <= 32) {
+        interactionRef.current = {
+          mode: 'rotate',
+          instanceId: selectedItem.instanceId,
+          centerX: ix,
+          centerY: iy,
+        };
+        e.currentTarget.setPointerCapture(e.pointerId);
+        return;
+      }
+
+      // 4 Rotated Corner Resize Handles
+      const localCorners = [
+        [-boxRadius, -boxRadius],
+        [boxRadius, -boxRadius],
+        [-boxRadius, boxRadius],
+        [boxRadius, boxRadius],
       ];
-      for (const [cx, cy] of corners) {
+      for (const [lx, ly] of localCorners) {
+        const cx = ix + lx * cosR - ly * sinR;
+        const cy = iy + lx * sinR + ly * cosR;
         const distToCorner = Math.hypot(stageX - cx, stageY - cy);
         if (distToCorner <= 28) {
           const initialDist = Math.max(20, Math.hypot(stageX - ix, stageY - iy));
@@ -456,10 +575,21 @@ export const StageViewport: React.FC<StageViewportProps> = ({
     if (!interactionRef.current) return;
     const { stageX, stageY } = getStageCoords(e.clientX, e.clientY);
 
-    if (interactionRef.current.mode === 'resize') {
+    if (interactionRef.current.mode === 'rotate') {
+      const { instanceId, centerX, centerY } = interactionRef.current;
+      const rawDeg =
+        (Math.atan2(stageY - centerY, stageX - centerX) * 180) / Math.PI + 90;
+      const normalizedDeg = ((Math.round(rawDeg) % 360) + 360) % 360;
+      onUpdateItem(instanceId, {
+        rotation: normalizedDeg,
+      });
+    } else if (interactionRef.current.mode === 'resize') {
       const { instanceId, centerX, centerY, initialDist, initialScale } =
         interactionRef.current;
-      const currentDist = Math.max(15, Math.hypot(stageX - centerX, stageY - centerY));
+      const currentDist = Math.max(
+        15,
+        Math.hypot(stageX - centerX, stageY - centerY)
+      );
       const nextScale = Math.max(
         0.25,
         Math.min(3.5, initialScale * (currentDist / initialDist))
@@ -521,6 +651,15 @@ export const StageViewport: React.FC<StageViewportProps> = ({
   const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
     setIsDragOverStage(false);
+
+    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      const file = e.dataTransfer.files[0];
+      if (file.type.startsWith('image/') && onDropBackgroundFile) {
+        onDropBackgroundFile(file);
+        return;
+      }
+    }
+
     const objectId = e.dataTransfer.getData('application/x-sketchmotion-object');
     if (!objectId) return;
     const { normX, normY } = getStageCoords(e.clientX, e.clientY);
@@ -534,54 +673,124 @@ export const StageViewport: React.FC<StageViewportProps> = ({
       onDrop={handleDrop}
       className="relative flex-1 flex flex-col items-center justify-center p-4 bg-[#080C14] overflow-hidden select-none"
     >
-      {/* Floating Quick Size & Color/Outline Bar for Selected Object (HTML overlay — never in exported video!) */}
+      {/* Floating Quick Size, Rotate & Color/Outline Bar for Selected Object */}
       {selectedItem && !isPlaying && !isExportingVideo && (
-        <div className="mb-2.5 px-3 py-1.5 rounded-lg bg-slate-900/95 border border-slate-700/80 flex items-center gap-3 shadow-lg z-10">
-          <span className="text-xs font-medium text-amber-300">
-            Size (سائز چھوٹا بڑا کریں):
-          </span>
+        <div className="mb-2.5 px-3 py-1.5 rounded-lg bg-slate-900/95 border border-slate-700/80 flex items-center flex-wrap gap-2.5 shadow-lg z-10">
+          {/* Size Controls */}
+          <div className="flex items-center gap-1.5">
+            <span className="text-xs font-medium text-amber-300">
+              Size:
+            </span>
+            <button
+              onClick={() =>
+                onUpdateItem(selectedItem.instanceId, {
+                  scale: Math.max(
+                    0.25,
+                    Number((selectedItem.scale - 0.15).toFixed(2))
+                  ),
+                })
+              }
+              title="Smaller (چھوٹا کریں)"
+              className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
+            >
+              <ZoomOut className="w-3.5 h-3.5" />
+            </button>
 
-          <button
-            onClick={() =>
-              onUpdateItem(selectedItem.instanceId, {
-                scale: Math.max(0.25, Number((selectedItem.scale - 0.15).toFixed(2))),
-              })
-            }
-            title="Smaller (چھوٹا کریں)"
-            className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
-          >
-            <ZoomOut className="w-3.5 h-3.5" />
-          </button>
+            <input
+              type="range"
+              min={0.25}
+              max={3.5}
+              step={0.05}
+              value={selectedItem.scale}
+              onChange={(e) =>
+                onUpdateItem(selectedItem.instanceId, {
+                  scale: Number(e.target.value),
+                })
+              }
+              className="w-20 accent-amber-400 cursor-pointer"
+            />
 
-          <input
-            type="range"
-            min={0.25}
-            max={3.5}
-            step={0.05}
-            value={selectedItem.scale}
-            onChange={(e) =>
-              onUpdateItem(selectedItem.instanceId, {
-                scale: Number(e.target.value),
-              })
-            }
-            className="w-24 accent-amber-400 cursor-pointer"
-          />
+            <button
+              onClick={() =>
+                onUpdateItem(selectedItem.instanceId, {
+                  scale: Math.min(
+                    3.5,
+                    Number((selectedItem.scale + 0.15).toFixed(2))
+                  ),
+                })
+              }
+              title="Larger (بڑا کریں)"
+              className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
+            >
+              <ZoomIn className="w-3.5 h-3.5" />
+            </button>
 
-          <button
-            onClick={() =>
-              onUpdateItem(selectedItem.instanceId, {
-                scale: Math.min(3.5, Number((selectedItem.scale + 0.15).toFixed(2))),
-              })
-            }
-            title="Larger (بڑا کریں)"
-            className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
-          >
-            <ZoomIn className="w-3.5 h-3.5" />
-          </button>
+            <span className="font-mono text-xs text-white tabular-nums w-10 text-right">
+              {Math.round(selectedItem.scale * 100)}%
+            </span>
+          </div>
 
-          <span className="font-mono text-xs text-white tabular-nums w-11 text-right">
-            {Math.round(selectedItem.scale * 100)}%
-          </span>
+          <div className="h-4 w-[1px] bg-slate-700" />
+
+          {/* Rotation Controls (روٹیٹ کریں) */}
+          <div className="flex items-center gap-1.5">
+            <span className="text-xs font-medium text-sky-300">
+              Rotate (روٹیٹ):
+            </span>
+            <button
+              onClick={() =>
+                onUpdateItem(selectedItem.instanceId, {
+                  rotation: (((selectedItem.rotation - 15) % 360) + 360) % 360,
+                })
+              }
+              title="Rotate Left -15° (بائیں گھمائیں)"
+              className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-sky-300 cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+            </button>
+
+            <input
+              type="range"
+              min={0}
+              max={360}
+              step={1}
+              value={((selectedItem.rotation % 360) + 360) % 360}
+              onChange={(e) =>
+                onUpdateItem(selectedItem.instanceId, {
+                  rotation: Number(e.target.value),
+                })
+              }
+              className="w-20 accent-sky-400 cursor-pointer"
+            />
+
+            <button
+              onClick={() =>
+                onUpdateItem(selectedItem.instanceId, {
+                  rotation: (((selectedItem.rotation + 15) % 360) + 360) % 360,
+                })
+              }
+              title="Rotate Right +15° (دائیں گھمائیں)"
+              className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-sky-300 cursor-pointer"
+            >
+              <RotateCw className="w-3.5 h-3.5" />
+            </button>
+
+            <span className="font-mono text-xs text-sky-200 tabular-nums w-9 text-right">
+              {Math.round(((selectedItem.rotation % 360) + 360) % 360)}°
+            </span>
+
+            {selectedItem.rotation !== 0 && (
+              <button
+                onClick={() =>
+                  onUpdateItem(selectedItem.instanceId, { rotation: 0 })
+                }
+                title="Reset Rotation to 0°"
+                className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-sky-500 hover:text-slate-950 text-[10px] font-mono text-sky-300 cursor-pointer"
+              >
+                0°
+              </button>
+            )}
+          </div>
 
           <div className="h-4 w-[1px] bg-slate-700" />
 
@@ -625,8 +834,8 @@ export const StageViewport: React.FC<StageViewportProps> = ({
           aspectRatio === '9:16'
             ? 'h-full max-h-[390px] aspect-[9/16]'
             : aspectRatio === '1:1'
-            ? 'h-full max-h-[390px] aspect-square'
-            : 'w-full max-w-[700px] aspect-video'
+              ? 'h-full max-h-[390px] aspect-square'
+              : 'w-full max-w-[700px] aspect-video'
         }`}
       >
         <canvas
@@ -644,22 +853,25 @@ export const StageViewport: React.FC<StageViewportProps> = ({
         {isDragOverStage && (
           <div className="absolute inset-0 bg-amber-500/10 backdrop-blur-[1px] flex items-center justify-center pointer-events-none">
             <div className="px-4 py-2 rounded-md bg-slate-950/90 border border-amber-400/60 text-amber-200 text-xs font-medium">
-              Drop 2D Object Here — اسکرین پر چھوڑیں
+              Drop 2D Object or Background Image Here — اسکرین پر چھوڑیں
             </div>
           </div>
         )}
 
         {/* Empty Canvas Guidance */}
-        {items.length === 0 && !isDragOverStage && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center pointer-events-none">
-            <p className="text-sm font-medium text-slate-300 mb-1">
-              Canvas is empty — Drag or click any 2D Drawing Object from the left panel
-            </p>
-            <p className="text-xs text-slate-400">
-              بائیں جانب سے کوئی بھی گاڑی، گھڑی یا کردار اٹھا کر کینوس پر لائیں
-            </p>
-          </div>
-        )}
+        {items.length === 0 &&
+          backgroundClips.length === 0 &&
+          !isDragOverStage && (
+            <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center pointer-events-none">
+              <p className="text-sm font-medium text-slate-300 mb-1">
+                Canvas is empty — Drag or click any 2D Drawing Object from the
+                left panel
+              </p>
+              <p className="text-xs text-slate-400">
+                بائیں جانب سے کوئی بھی گاڑی، گھڑی یا کردار اٹھا کر کینوس پر لائیں
+              </p>
+            </div>
+          )}
       </div>
     </div>
   );

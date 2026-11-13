@@ -11,6 +11,7 @@ import {
   Trash2,
   CheckCircle2,
   Loader2,
+  Image as ImageIcon,
 } from 'lucide-react';
 import { MOTION_OBJECTS_CATALOG } from './data/motionObjectsCatalog';
 import {
@@ -24,6 +25,7 @@ import { TimelinePanel } from './components/TimelinePanel';
 import {
   AspectRatioPreset,
   AudioTrackData,
+  BackgroundClipItem,
   CanvasBackgroundConfig,
   CanvasSceneItem,
   MotionObjectDefinition,
@@ -98,6 +100,10 @@ const INITIAL_SCENE_ITEMS: CanvasSceneItem[] = [
 
 export default function App() {
   const [items, setItems] = useState<CanvasSceneItem[]>(INITIAL_SCENE_ITEMS);
+  const [backgroundClips, setBackgroundClips] = useState<BackgroundClipItem[]>(
+    []
+  );
+  const [selectedBgClipId, setSelectedBgClipId] = useState<string | null>(null);
   const [trackCount, setTrackCount] = useState<number>(3);
   const [selectedInstanceId, setSelectedInstanceId] = useState<string | null>(
     'init-car-2'
@@ -131,6 +137,7 @@ export default function App() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const audioElementRef = useRef<HTMLAudioElement | null>(null);
   const headerVoiceInputRef = useRef<HTMLInputElement | null>(null);
+  const headerBgInputRef = useRef<HTMLInputElement | null>(null);
   const micRecorderRef = useRef<MediaRecorder | null>(null);
   const micChunksRef = useRef<Blob[]>([]);
 
@@ -193,6 +200,81 @@ export default function App() {
     return () => cancelAnimationFrame(rafId);
   }, [isPlaying, totalDuration, audioTrack]);
 
+  // Add one or multiple Background Images from the user's computer onto the Timeline Background Track
+  const handleAddBackgroundFiles = (files: FileList | File[]) => {
+    const fileArray = Array.from(files).filter((f) =>
+      f.type.startsWith('image/')
+    );
+    if (fileArray.length === 0) return;
+
+    setBackgroundClips((prev) => {
+      let cursor =
+        prev.length > 0 ? Math.max(...prev.map((b) => b.endTime)) : 0;
+      const defaultClipSpan =
+        prev.length === 0 && fileArray.length === 1
+          ? Math.max(4, totalDuration)
+          : 4.0;
+
+      const added: BackgroundClipItem[] = fileArray.map((file, idx) => {
+        const st = Number(cursor.toFixed(1));
+        const et = Number((st + defaultClipSpan).toFixed(1));
+        cursor = et;
+        return {
+          id: `bg-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+          name: file.name.replace(/\.[^/.]+$/, ''),
+          imageUrl: URL.createObjectURL(file),
+          startTime: st,
+          endTime: et,
+          fitMode: 'cover',
+          opacity: 1,
+        };
+      });
+
+      if (cursor > totalDuration) {
+        setTotalDuration(Math.ceil(cursor));
+      }
+
+      if (added.length > 0) {
+        setSelectedBgClipId(added[added.length - 1].id);
+        showToast(
+          `Added ${added.length} Background Image(s) to Timeline (${added[0].startTime.toFixed(1)}s–${added[added.length - 1].endTime.toFixed(1)}s)`
+        );
+      }
+
+      return [...prev, ...added];
+    });
+  };
+
+  // Replace the image of an existing Background Clip on the timeline from the user's computer
+  const handleReplaceBackgroundFile = (bgId: string, file: File) => {
+    if (!file.type.startsWith('image/')) return;
+    const newUrl = URL.createObjectURL(file);
+    const cleanName = file.name.replace(/\.[^/.]+$/, '');
+    setBackgroundClips((prev) =>
+      prev.map((bg) =>
+        bg.id === bgId ? { ...bg, name: cleanName, imageUrl: newUrl } : bg
+      )
+    );
+    showToast(`Changed timeline background image to "${cleanName}"`);
+  };
+
+  const handleUpdateBackgroundClip = (
+    id: string,
+    patch: Partial<BackgroundClipItem>
+  ) => {
+    setBackgroundClips((prev) =>
+      prev.map((bg) => (bg.id === id ? { ...bg, ...patch } : bg))
+    );
+  };
+
+  const handleDeleteBackgroundClip = (id: string) => {
+    setBackgroundClips((prev) => prev.filter((bg) => bg.id !== id));
+    if (selectedBgClipId === id) {
+      setSelectedBgClipId(null);
+    }
+    showToast('Background clip removed from timeline');
+  };
+
   // Add a 2D Motion Drawing Object from library (either onto Same Track Line sequentially or onto a New Track Line)
   const addObjectToScene = (
     obj: MotionObjectDefinition,
@@ -206,7 +288,6 @@ export default function App() {
     let startTime = Number(currentTime.toFixed(1));
 
     if (appendSequentially) {
-      // Place on the same track line right after the last clip on that line
       targetTrackIndex = selectedItem ? selectedItem.trackIndex || 0 : 0;
       const clipsOnSameLine = items.filter(
         (i) => (i.trackIndex || 0) === targetTrackIndex
@@ -218,7 +299,6 @@ export default function App() {
         startTime = 0;
       }
     } else {
-      // Place on a new track line starting at current playhead time
       const maxUsedTrack =
         items.length > 0
           ? Math.max(...items.map((i) => i.trackIndex || 0))
@@ -579,9 +659,9 @@ export default function App() {
       const explainer: CanvasSceneItem[] = [
         {
           instanceId: 'ex-1',
-          objectId: 'speaker-character',
-          label: 'Talking Presenter',
-          urduLabel: 'بولتا ہوا پریزینٹر',
+          objectId: 'walking-man',
+          label: 'Walking Man',
+          urduLabel: 'چلتا ہوا آدمی',
           trackIndex: 0,
           x: 0.28,
           y: 0.56,
@@ -621,9 +701,9 @@ export default function App() {
         },
         {
           instanceId: 'ex-3',
-          objectId: 'growth-chart',
-          label: 'Rising Bar Chart',
-          urduLabel: 'بڑھتا کاروباری گراف',
+          objectId: 'rocket',
+          label: 'Space Rocket',
+          urduLabel: 'خلائی راکٹ',
           trackIndex: 0,
           x: 0.74,
           y: 0.55,
@@ -733,6 +813,21 @@ export default function App() {
         className="hidden"
       />
 
+      {/* Hidden File Input for Top Nav Background Image Import */}
+      <input
+        ref={headerBgInputRef}
+        type="file"
+        accept="image/*,.png,.jpg,.jpeg,.webp,.svg"
+        multiple
+        onChange={(e) => {
+          if (e.target.files && e.target.files.length > 0) {
+            handleAddBackgroundFiles(e.target.files);
+          }
+          e.target.value = '';
+        }}
+        className="hidden"
+      />
+
       {/* Top Navigation Bar (Strict 3-Zone Contract) */}
       <header className="h-14 px-6 border-b border-slate-800 bg-[#0B0F19] flex items-center justify-between gap-8 shrink-0">
         {/* Zone 1: Single Brand Wordmark */}
@@ -767,16 +862,16 @@ export default function App() {
             YouTube Shorts (9:16)
           </button>
           <button
+            onClick={() => headerBgInputRef.current?.click()}
+            className="hover:text-white text-indigo-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            + Add Background Image
+          </button>
+          <button
             onClick={() => headerVoiceInputRef.current?.click()}
             className="hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
             Import Voiceover
-          </button>
-          <button
-            onClick={handleSequenceChainAllSameTrack}
-            className="hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            Same-Line Sequence
           </button>
         </nav>
 
@@ -818,18 +913,24 @@ export default function App() {
 
         {/* Center: Stage Toolbar + Interactive Full HD 2D Motion Canvas */}
         <main className="flex-1 flex flex-col min-w-0 bg-[#080C14]">
-          {/* Sub-Toolbar for Stage Display & Quick Clear */}
+          {/* Sub-Toolbar for Stage Display, Background Image Upload & Quick Clear */}
           <div className="h-10 px-4 border-b border-slate-800/80 bg-[#0A0E19] flex items-center justify-between gap-4 text-xs shrink-0">
             <div className="flex items-center gap-3 text-slate-400">
               <span className="font-medium text-slate-200">
                 {aspectRatio === '9:16'
                   ? '1080×1920 Full HD · YouTube Shorts (9:16)'
                   : aspectRatio === '1:1'
-                  ? '1440×1440 Full HD · Square (1:1)'
-                  : '1920×1080 Full HD · YouTube Long (16:9)'}
+                    ? '1440×1440 Full HD · Square (1:1)'
+                    : '1920×1080 Full HD · YouTube Long (16:9)'}
               </span>
               <span aria-hidden="true">·</span>
-              <span>Drag corner handles or scroll wheel on object to resize</span>
+              <button
+                onClick={() => headerBgInputRef.current?.click()}
+                className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-indigo-600/25 hover:bg-indigo-600/40 border border-indigo-500/40 text-indigo-200 font-medium cursor-pointer transition-colors"
+              >
+                <ImageIcon className="w-3.5 h-3.5 text-indigo-400" />
+                <span>+ Select Background from PC · بیک گراؤنڈ امیج لگائیں</span>
+              </button>
             </div>
 
             <div className="flex items-center gap-2">
@@ -875,10 +976,12 @@ export default function App() {
           {/* Interactive Full HD 2D Motion Canvas */}
           <StageViewport
             items={items}
+            backgroundClips={backgroundClips}
             selectedInstanceId={selectedInstanceId}
             onSelectInstance={setSelectedInstanceId}
             onUpdateItem={handleUpdateItem}
             onDropNewObject={handleDropNewObject}
+            onDropBackgroundFile={(file) => handleAddBackgroundFiles([file])}
             aspectRatio={aspectRatio}
             currentTime={currentTime}
             isPlaying={isPlaying}
@@ -889,7 +992,7 @@ export default function App() {
           />
         </main>
 
-        {/* Right: Screen Size, Object Size, Color/No-Color & Timeline Line Inspector */}
+        {/* Right: Screen Size, Timeline Background Manager, Object Size, Color/No-Color Inspector */}
         <InspectorPanel
           selectedItem={selectedItem}
           onUpdateItem={handleUpdateItem}
@@ -897,6 +1000,13 @@ export default function App() {
           onDuplicateItem={handleDuplicateItem}
           onSnapAfterPrevious={handleSnapAfterPrevious}
           onApplyStyleToAll={handleApplyStyleToAll}
+          backgroundClips={backgroundClips}
+          selectedBgClipId={selectedBgClipId}
+          onSelectBgClip={setSelectedBgClipId}
+          onAddBackgroundFiles={(files) => handleAddBackgroundFiles(files)}
+          onReplaceBackgroundFile={handleReplaceBackgroundFile}
+          onUpdateBackgroundClip={handleUpdateBackgroundClip}
+          onDeleteBackgroundClip={handleDeleteBackgroundClip}
           trackCount={trackCount}
           aspectRatio={aspectRatio}
           onChangeAspectRatio={setAspectRatio}
@@ -909,9 +1019,16 @@ export default function App() {
         />
       </div>
 
-      {/* Bottom: Multi-Lane Sequential & Layered Timeline + Voiceover Waveform Panel */}
+      {/* Bottom: Multi-Lane Sequential & Layered Timeline + Background Track + Voiceover Waveform Panel */}
       <TimelinePanel
         items={items}
+        backgroundClips={backgroundClips}
+        selectedBgClipId={selectedBgClipId}
+        onSelectBgClip={setSelectedBgClipId}
+        onAddBackgroundFiles={(files) => handleAddBackgroundFiles(files)}
+        onReplaceBackgroundFile={handleReplaceBackgroundFile}
+        onUpdateBackgroundClip={handleUpdateBackgroundClip}
+        onDeleteBackgroundClip={handleDeleteBackgroundClip}
         trackCount={trackCount}
         onAddTrackLine={() => {
           setTrackCount((prev) => prev + 1);
