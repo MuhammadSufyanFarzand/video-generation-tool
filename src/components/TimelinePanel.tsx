@@ -19,10 +19,13 @@ import {
   ZoomOut,
   Image as ImageIcon,
   RefreshCw,
+  Video,
 } from 'lucide-react';
 import {
   AudioTrackData,
   BackgroundClipItem,
+  CameraClipItem,
+  CameraMovePreset,
   CanvasSceneItem,
 } from '../types/studio';
 
@@ -38,6 +41,12 @@ interface TimelinePanelProps {
     patch: Partial<BackgroundClipItem>
   ) => void;
   onDeleteBackgroundClip: (id: string) => void;
+  cameraClips: CameraClipItem[];
+  selectedCameraClipId: string | null;
+  onSelectCameraClip: (id: string | null) => void;
+  onAddCameraClip: (preset?: CameraMovePreset) => void;
+  onUpdateCameraClip: (id: string, patch: Partial<CameraClipItem>) => void;
+  onDeleteCameraClip: (id: string) => void;
   trackCount: number;
   onAddTrackLine: () => void;
   selectedInstanceId: string | null;
@@ -75,6 +84,12 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
   onReplaceBackgroundFile,
   onUpdateBackgroundClip,
   onDeleteBackgroundClip,
+  cameraClips,
+  selectedCameraClipId,
+  onSelectCameraClip,
+  onAddCameraClip,
+  onUpdateCameraClip,
+  onDeleteCameraClip,
   trackCount,
   onAddTrackLine,
   selectedInstanceId,
@@ -103,11 +118,16 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
   const bgReplaceInputRef = useRef<HTMLInputElement | null>(null);
   const [replacingBgId, setReplacingBgId] = useState<string | null>(null);
   const trackAreaRef = useRef<HTMLDivElement | null>(null);
+  const rulerLaneRef = useRef<HTMLDivElement | null>(null);
+
+  // Playhead ("Candle") interactive scrubbing state
+  const [isScrubbingPlayhead, setIsScrubbingPlayhead] =
+    useState<boolean>(false);
 
   // Panel vertical resize & minimize state
-  const [panelHeight, setPanelHeight] = useState<number>(308);
+  const [panelHeight, setPanelHeight] = useState<number>(340);
   const [isMinimized, setIsMinimized] = useState<boolean>(false);
-  const [lastExpandedHeight, setLastExpandedHeight] = useState<number>(308);
+  const [lastExpandedHeight, setLastExpandedHeight] = useState<number>(340);
   const [isResizingPanel, setIsResizingPanel] = useState<boolean>(false);
   const panelResizeStartRef = useRef<{
     startY: number;
@@ -131,6 +151,15 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
   // Background Clip Dragging State
   const [bgDragState, setBgDragState] = useState<{
     bgId: string;
+    mode: 'move' | 'trim-start' | 'trim-end';
+    initialX: number;
+    initialStart: number;
+    initialEnd: number;
+  } | null>(null);
+
+  // Camera Clip Dragging State
+  const [camDragState, setCamDragState] = useState<{
+    camId: string;
     mode: 'move' | 'trim-start' | 'trim-end';
     initialX: number;
     initialStart: number;
@@ -203,16 +232,54 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
     }
   };
 
-  const handleRulerOrTrackClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (dragState || bgDragState) return;
+  // Convert any clientX coordinate accurately to timeline seconds (0.0s .. totalDuration)
+  // using rulerLaneRef (which starts right after the 208px left sidebar header!)
+  const clientXToTimelineSeconds = (clientX: number): number => {
+    const rulerEl = rulerLaneRef.current;
+    if (rulerEl) {
+      const rect = rulerEl.getBoundingClientRect();
+      const rawPx = clientX - rect.left;
+      const ratio = Math.max(0, Math.min(1, rawPx / timelinePixelWidth));
+      return Number((ratio * totalDuration).toFixed(2));
+    }
     const container = trackAreaRef.current;
-    if (!container) return;
+    if (!container) return 0;
     const rect = container.getBoundingClientRect();
-    const clickRatio = Math.max(
-      0,
-      Math.min(1, (e.clientX - rect.left) / timelinePixelWidth)
-    );
-    onSeek(Number((clickRatio * totalDuration).toFixed(2)));
+    // Subtract the 208px (w-52) left track header width
+    const rawPx = clientX - (rect.left + 208);
+    const ratio = Math.max(0, Math.min(1, rawPx / timelinePixelWidth));
+    return Number((ratio * totalDuration).toFixed(2));
+  };
+
+  const handleRulerOrTrackClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (dragState || bgDragState || camDragState || isScrubbingPlayhead) return;
+    onSeek(clientXToTimelineSeconds(e.clientX));
+  };
+
+  // Interactive Playhead ("Candle") & Ruler Scrubbing Handlers
+  const handlePlayheadPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.stopPropagation();
+    e.preventDefault();
+    setIsScrubbingPlayhead(true);
+    onSeek(clientXToTimelineSeconds(e.clientX));
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const handlePlayheadPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!isScrubbingPlayhead) return;
+    e.stopPropagation();
+    onSeek(clientXToTimelineSeconds(e.clientX));
+  };
+
+  const handlePlayheadPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!isScrubbingPlayhead) return;
+    e.stopPropagation();
+    setIsScrubbingPlayhead(false);
+    try {
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    } catch {
+      // ignore
+    }
   };
 
   // Object Clip Pointer Handlers
@@ -223,6 +290,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
   ) => {
     e.stopPropagation();
     onSelectBgClip(null);
+    onSelectCameraClip(null);
     onSelectInstance(item.instanceId);
     setDragState({
       instanceId: item.instanceId,
@@ -358,6 +426,74 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
     }
   };
 
+  // Camera Clip Pointer Handlers
+  const handleCamClipPointerDown = (
+    e: React.PointerEvent<HTMLDivElement>,
+    cam: CameraClipItem,
+    mode: 'move' | 'trim-start' | 'trim-end'
+  ) => {
+    e.stopPropagation();
+    onSelectInstance(null);
+    onSelectBgClip(null);
+    onSelectCameraClip(cam.id);
+    setCamDragState({
+      camId: cam.id,
+      mode,
+      initialX: e.clientX,
+      initialStart: cam.startTime,
+      initialEnd: cam.endTime,
+    });
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const handleCamClipPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!camDragState) return;
+    const deltaSeconds =
+      ((e.clientX - camDragState.initialX) / timelinePixelWidth) *
+      totalDuration;
+
+    if (camDragState.mode === 'move') {
+      const clipLen = camDragState.initialEnd - camDragState.initialStart;
+      const nextStart = Math.max(0, camDragState.initialStart + deltaSeconds);
+      if (nextStart + clipLen > totalDuration) {
+        onChangeTotalDuration(Math.ceil(nextStart + clipLen + 4));
+      }
+      onUpdateCameraClip(camDragState.camId, {
+        startTime: Number(nextStart.toFixed(1)),
+        endTime: Number((nextStart + clipLen).toFixed(1)),
+      });
+    } else if (camDragState.mode === 'trim-start') {
+      const nextStart = Math.max(
+        0,
+        Math.min(
+          camDragState.initialEnd - 0.5,
+          camDragState.initialStart + deltaSeconds
+        )
+      );
+      onUpdateCameraClip(camDragState.camId, {
+        startTime: Number(nextStart.toFixed(1)),
+      });
+    } else if (camDragState.mode === 'trim-end') {
+      const nextEnd = Math.max(
+        camDragState.initialStart + 0.5,
+        camDragState.initialEnd + deltaSeconds
+      );
+      if (nextEnd > totalDuration) {
+        onChangeTotalDuration(Math.ceil(nextEnd + 4));
+      }
+      onUpdateCameraClip(camDragState.camId, {
+        endTime: Number(nextEnd.toFixed(1)),
+      });
+    }
+  };
+
+  const handleCamClipPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (camDragState) {
+      setCamDragState(null);
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+  };
+
   const tickStep = totalDuration <= 20 ? 1 : totalDuration <= 45 ? 2 : 5;
   const ticks: number[] = [];
   for (let s = 0; s <= totalDuration; s += tickStep) {
@@ -458,12 +594,25 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
             <RotateCcw className="w-3.5 h-3.5" />
           </button>
 
-          <div className="px-2.5 py-1 rounded bg-slate-900 border border-slate-800 font-mono text-xs tabular-nums text-slate-200">
-            <span className="text-amber-400 font-semibold">
-              {currentTime.toFixed(1)}s
-            </span>
-            <span className="text-slate-500 mx-1">/</span>
-            <span>{totalDuration.toFixed(1)}s</span>
+          <div className="px-2.5 py-1 rounded bg-slate-900 border border-slate-800 font-mono text-xs tabular-nums text-slate-200 flex items-center gap-2">
+            <div>
+              <span className="text-amber-400 font-semibold">
+                {currentTime.toFixed(1)}s
+              </span>
+              <span className="text-slate-500 mx-1">/</span>
+              <span>{totalDuration.toFixed(1)}s</span>
+            </div>
+            {/* Direct Scrubber Slider for instant 0.0s -> end control */}
+            <input
+              type="range"
+              min={0}
+              max={totalDuration}
+              step={0.05}
+              value={Math.min(totalDuration, Math.max(0, currentTime))}
+              onChange={(e) => onSeek(Number(e.target.value))}
+              title="Slide to scrub timeline from 0.0s to end (ٹائم لائن کنٹرول کریں)"
+              className="w-24 sm:w-32 accent-amber-400 cursor-pointer"
+            />
           </div>
 
           <div className="hidden lg:flex items-center gap-1 text-xs text-slate-400 ml-1">
@@ -544,8 +693,21 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
           </div>
         </div>
 
-        {/* Right: Background Image Upload + Voiceover Import + Minimize/Maximize Toggle */}
+        {/* Right: Camera Move + Background Image Upload + Voiceover Import + Minimize/Maximize Toggle */}
         <div className="flex items-center gap-2">
+          {/* Add Camera Movement to Timeline Button */}
+          <button
+            onClick={() => {
+              onAddCameraClip('zoom-in');
+              if (isMinimized) setIsMinimized(false);
+            }}
+            title="Add Camera Movement at Current Time (کیمرہ موومنٹ ایڈ کریں)"
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-rose-600 hover:bg-rose-500 text-white text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <Video className="w-3.5 h-3.5" />
+            <span>+ Camera Move · کیمرہ</span>
+          </button>
+
           {/* Add Background Image to Timeline Button */}
           <button
             onClick={() => bgFileInputRef.current?.click()}
@@ -553,7 +715,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
             className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <ImageIcon className="w-3.5 h-3.5" />
-            <span>+ Background · بیک گراؤنڈ</span>
+            <span className="hidden xl:inline">+ Background</span>
           </button>
 
           <button
@@ -638,11 +800,14 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                 </span>
               </div>
 
-              {/* Scrollable Time Ruler */}
+              {/* Scrollable Time Ruler (Drag anywhere on ruler to scrub smoothly to 0.0s!) */}
               <div
-                onClick={handleRulerOrTrackClick}
+                ref={rulerLaneRef}
+                onPointerDown={handlePlayheadPointerDown}
+                onPointerMove={handlePlayheadPointerMove}
+                onPointerUp={handlePlayheadPointerUp}
                 style={{ width: `${timelinePixelWidth}px` }}
-                className="relative h-7 bg-[#090D16] cursor-pointer shrink-0"
+                className="relative h-7 bg-[#090D16] cursor-ew-resize shrink-0"
               >
                 {ticks.map((sec) => {
                   const leftPx = (sec / totalDuration) * timelinePixelWidth;
@@ -659,6 +824,214 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                     </div>
                   );
                 })}
+              </div>
+            </div>
+
+            {/* Row 1B: Dedicated Scene Camera Movement Track (کیمرہ موومنٹ ٹائم لائن ٹریک) */}
+            <div className="flex h-12 border-b border-slate-800/90 bg-rose-950/15">
+              {/* Sticky Left Camera Track Header */}
+              <div className="sticky left-0 z-20 w-52 px-3 border-r border-slate-800 bg-[#1A0D18] flex items-center justify-between gap-2 shrink-0">
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-rose-300 flex items-center gap-1.5 truncate">
+                    <Video className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                    <span>Camera Movement</span>
+                  </div>
+                  <div className="text-[10px] text-slate-400 truncate">
+                    {cameraClips.length > 0
+                      ? `${cameraClips.length} camera move(s)`
+                      : 'کیمرہ موومنٹ سیٹ کریں'}
+                  </div>
+                </div>
+                <button
+                  onClick={() => onAddCameraClip('zoom-in')}
+                  title="Add Camera Movement at Playhead (کیمرہ موومنٹ ایڈ کریں)"
+                  className="px-2 py-1 rounded bg-rose-600/30 hover:bg-rose-600 text-rose-200 hover:text-white border border-rose-500/40 text-[11px] font-medium flex items-center gap-1 cursor-pointer shrink-0 transition-colors"
+                >
+                  <Plus className="w-3 h-3" />
+                  <span>Add</span>
+                </button>
+              </div>
+
+              {/* Scrollable Camera Movement Clips Lane */}
+              <div
+                onClick={handleRulerOrTrackClick}
+                style={{ width: `${timelinePixelWidth}px` }}
+                className="relative h-12 bg-rose-950/10 flex items-center px-1 shrink-0 cursor-pointer"
+              >
+                {cameraClips.length > 0 ? (
+                  cameraClips.map((cam) => {
+                    const isSelectedCam = cam.id === selectedCameraClipId;
+                    const leftPx = Math.max(
+                      0,
+                      (cam.startTime / totalDuration) * timelinePixelWidth
+                    );
+                    const widthPx = Math.max(
+                      64,
+                      ((cam.endTime - cam.startTime) / totalDuration) *
+                        timelinePixelWidth
+                    );
+
+                    return (
+                      <div
+                        key={cam.id}
+                        onPointerDown={(e) =>
+                          handleCamClipPointerDown(e, cam, 'move')
+                        }
+                        onPointerMove={handleCamClipPointerMove}
+                        onPointerUp={handleCamClipPointerUp}
+                        style={{
+                          left: `${leftPx}px`,
+                          width: `${widthPx}px`,
+                        }}
+                        className={`absolute h-9 rounded-md flex items-center justify-between px-1.5 cursor-grab active:cursor-grabbing border transition-shadow overflow-hidden ${
+                          isSelectedCam
+                            ? 'bg-rose-600/45 border-amber-400 text-white shadow-md z-10'
+                            : 'bg-rose-900/60 border-rose-500/60 text-rose-100 hover:border-rose-300'
+                        }`}
+                      >
+                        {/* Left Trim Handle */}
+                        <div
+                          onPointerDown={(e) =>
+                            handleCamClipPointerDown(e, cam, 'trim-start')
+                          }
+                          title="Drag to change camera start time"
+                          className="w-2.5 h-full -ml-1 cursor-ew-resize flex items-center justify-center group shrink-0"
+                        >
+                          <div className="w-1 h-4 rounded-full bg-rose-300 group-hover:bg-amber-400" />
+                        </div>
+
+                        {/* Camera Preset Selector & Timestamp */}
+                        <div className="flex items-center gap-1.5 min-w-0 px-1 flex-1">
+                          <Video className="w-3.5 h-3.5 text-rose-300 shrink-0 pointer-events-none" />
+                          <select
+                            value={cam.preset}
+                            onPointerDown={(e) => e.stopPropagation()}
+                            onClick={(e) => e.stopPropagation()}
+                            onChange={(e) => {
+                              const nextPreset = e.target
+                                .value as CameraMovePreset;
+                              const labelMap: Record<
+                                CameraMovePreset,
+                                [string, string]
+                              > = {
+                                'zoom-in': ['Zoom In Close-Up', 'زوم ان'],
+                                'zoom-out': ['Wide Zoom Out', 'زوم آؤٹ'],
+                                'pan-right': [
+                                  'Pan Left → Right',
+                                  'بائیں سے دائیں پین',
+                                ],
+                                'pan-left': [
+                                  'Pan Right → Left',
+                                  'دائیں سے بائیں پین',
+                                ],
+                                'pan-up': ['Tilt Down → Up', 'نیچے سے اوپر'],
+                                'pan-down': ['Tilt Up → Down', 'اوپر سے نیچے'],
+                                'focus-left': [
+                                  'Focus Left Side',
+                                  'بائیں حصے پر فوکس',
+                                ],
+                                'focus-right': [
+                                  'Focus Right Side',
+                                  'دائیں حصے پر فوکس',
+                                ],
+                                'focus-object': [
+                                  'Follow Object',
+                                  'آبجیکٹ پر فوکس',
+                                ],
+                                'dutch-tilt': [
+                                  'Cinematic Angle Tilt',
+                                  'سینماٹک ٹلٹ',
+                                ],
+                                'handheld-shake': [
+                                  'Handheld Action',
+                                  'ہینڈ ہیلڈ کیمرہ',
+                                ],
+                              };
+                              const [name, urduName] = labelMap[nextPreset];
+                              onUpdateCameraClip(cam.id, {
+                                preset: nextPreset,
+                                name,
+                                urduName,
+                              });
+                            }}
+                            className="bg-slate-950/80 border border-rose-400/40 rounded px-1 py-0.5 text-[11px] font-medium text-white cursor-pointer max-w-[130px] truncate"
+                          >
+                            <option value="zoom-in">Zoom In (زوم ان)</option>
+                            <option value="zoom-out">Zoom Out (زوم آؤٹ)</option>
+                            <option value="pan-right">
+                              Pan Right → (دائیں پین)
+                            </option>
+                            <option value="pan-left">
+                              ← Pan Left (بائیں پین)
+                            </option>
+                            <option value="pan-up">Pan Up ↑ (اوپر پین)</option>
+                            <option value="pan-down">
+                              Pan Down ↓ (نیچے پین)
+                            </option>
+                            <option value="focus-left">
+                              Focus Left (بائیں فوکس)
+                            </option>
+                            <option value="focus-right">
+                              Focus Right (دائیں فوکس)
+                            </option>
+                            <option value="focus-object">
+                              Follow Object (آبجیکٹ فوکس)
+                            </option>
+                            <option value="dutch-tilt">
+                              Cinematic Tilt (ٹلٹ)
+                            </option>
+                            <option value="handheld-shake">
+                              Handheld Shake (ہینڈ ہیلڈ)
+                            </option>
+                          </select>
+                          <span className="font-mono text-[10px] text-rose-200 tabular-nums shrink-0 pointer-events-none">
+                            {cam.startTime.toFixed(1)}s–{cam.endTime.toFixed(1)}s
+                          </span>
+                        </div>
+
+                        {/* Delete Camera Clip Button */}
+                        <button
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onDeleteCameraClip(cam.id);
+                          }}
+                          title="Remove Camera Movement"
+                          className="p-1 mr-1 rounded bg-slate-900/70 hover:bg-rose-600 text-slate-300 hover:text-white cursor-pointer shrink-0"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+
+                        {/* Right Trim Handle */}
+                        <div
+                          onPointerDown={(e) =>
+                            handleCamClipPointerDown(e, cam, 'trim-end')
+                          }
+                          title="Drag to change camera end time"
+                          className="w-2.5 h-full -mr-1 cursor-ew-resize flex items-center justify-center group shrink-0"
+                        >
+                          <div className="w-1 h-4 rounded-full bg-rose-300 group-hover:bg-amber-400" />
+                        </div>
+                      </div>
+                    );
+                  })
+                ) : (
+                  <div className="flex items-center gap-3 px-3 text-xs text-slate-400">
+                    <span>
+                      Add Camera Movements (Zoom, Pan, Focus) at any point on
+                      the timeline — جس پوائنٹ پر چاہیں کیمرہ موومنٹ لگائیں
+                    </span>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onAddCameraClip('zoom-in');
+                      }}
+                      className="px-2.5 py-1 rounded bg-rose-600/25 border border-rose-500/40 text-rose-300 text-xs hover:bg-rose-600/40 cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      + Add Camera Move · کیمرہ موومنٹ لگائیں
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -1009,20 +1382,34 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
               })}
             </div>
 
-            {/* Vertical Playhead Line Spanning Across Ruler + Background + Voiceover + Tracks */}
+            {/* Interactive Draggable Playhead ("Candle" / Scrubber) Spanning Across Ruler + Camera + Background + Voiceover + Tracks */}
             <div
+              onPointerDown={handlePlayheadPointerDown}
+              onPointerMove={handlePlayheadPointerMove}
+              onPointerUp={handlePlayheadPointerUp}
+              title="Drag Playhead (Candle) left or right to 0.0s or any timestamp (پکڑ کر آگے پیچھے یا اسٹارٹ پر لے جائیں)"
               style={{
                 left: `${
                   208 +
-                  Math.min(
-                    timelinePixelWidth,
-                    (currentTime / totalDuration) * timelinePixelWidth
+                  Math.max(
+                    0,
+                    Math.min(
+                      timelinePixelWidth,
+                      (currentTime / Math.max(0.1, totalDuration)) *
+                        timelinePixelWidth
+                    )
                   )
                 }px`,
               }}
-              className="absolute top-0 bottom-0 w-[2px] bg-amber-400 pointer-events-none z-30"
+              className="absolute top-0 bottom-0 w-6 -translate-x-1/2 cursor-ew-resize z-40 flex flex-col items-center group"
             >
-              <div className="w-3 h-3 rounded-sm bg-amber-400 -translate-x-[5px] rotate-45" />
+              {/* Top Easy-Grip Scrubber Candle Head */}
+              <div className="px-1.5 py-0.5 rounded bg-amber-400 group-hover:bg-amber-300 text-slate-950 font-mono text-[10px] font-bold shadow-md border border-white/60 whitespace-nowrap select-none">
+                {currentTime.toFixed(1)}s
+              </div>
+              <div className="w-3 h-3 bg-amber-400 group-hover:bg-amber-300 rotate-45 -mt-1.5 shadow" />
+              {/* Vertical Playhead Line */}
+              <div className="w-[2.5px] flex-1 bg-amber-400 group-hover:bg-amber-300 shadow-[0_0_8px_rgba(251,191,36,0.8)]" />
             </div>
           </div>
         </div>

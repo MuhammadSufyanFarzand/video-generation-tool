@@ -9,11 +9,13 @@ import {
   CopyPlus,
   Trash2,
   MoveRight,
+  Video,
 } from 'lucide-react';
 import { draw2DMotionObject } from '../engine/draw2DMotionObject';
 import {
   AspectRatioPreset,
   BackgroundClipItem,
+  CameraClipItem,
   CanvasBackgroundConfig,
   CanvasSceneItem,
   MotionPreset,
@@ -22,6 +24,7 @@ import {
 interface StageViewportProps {
   items: CanvasSceneItem[];
   backgroundClips: BackgroundClipItem[];
+  cameraClips: CameraClipItem[];
   selectedInstanceId: string | null;
   onSelectInstance: (id: string | null) => void;
   onUpdateItem: (id: string, patch: Partial<CanvasSceneItem>) => void;
@@ -43,7 +46,7 @@ interface StageViewportProps {
 }
 
 /**
- * Full HD 1080p Internal Canvas Dimensions for Ultra-Crisp Vector Resolution
+ * Ultra-High Resolution 4K UHD Internal Canvas Dimensions for Razor-Sharp Vector Rendering
  */
 export function getStageDimensions(aspectRatio: AspectRatioPreset): {
   width: number;
@@ -53,25 +56,25 @@ export function getStageDimensions(aspectRatio: AspectRatioPreset): {
 } {
   if (aspectRatio === '9:16') {
     return {
-      width: 1080,
-      height: 1920,
-      hdScale: 1.5,
-      label: '1080×1920 · Full HD YouTube Shorts (9:16)',
+      width: 2160,
+      height: 3840,
+      hdScale: 3.0,
+      label: '2160×3840 · Ultra-HD 4K Shorts (9:16)',
     };
   }
   if (aspectRatio === '1:1') {
     return {
-      width: 1440,
-      height: 1440,
-      hdScale: 1.5,
-      label: '1440×1440 · Full HD Square (1:1)',
+      width: 2880,
+      height: 2880,
+      hdScale: 3.0,
+      label: '2880×2880 · Ultra-HD 4K Square (1:1)',
     };
   }
   return {
-    width: 1920,
-    height: 1080,
-    hdScale: 1.5,
-    label: '1920×1080 · Full HD YouTube Long Video (16:9)',
+    width: 3840,
+    height: 2160,
+    hdScale: 3.0,
+    label: '3840×2160 · Ultra-HD 4K Video (16:9)',
   };
 }
 
@@ -167,9 +170,147 @@ export function computeItemStageTransform(
   };
 }
 
+/**
+ * Computes the real-time virtual Camera Zoom, Pan, Focus, and Tilt at currentTime
+ */
+function computeCameraStageTransform(
+  cam: CameraClipItem,
+  currentTime: number,
+  liveIntrinsicClock: number,
+  items: CanvasSceneItem[],
+  isPlaying: boolean,
+  stageWidth: number,
+  stageHeight: number,
+  hdScale: number
+) {
+  const dur = Math.max(0.2, cam.endTime - cam.startTime);
+  const rawProgress = Math.max(
+    0,
+    Math.min(1, (currentTime - cam.startTime) / dur)
+  );
+  // Smooth ease-in-out cubic curve for cinematic camera movement
+  const ease =
+    rawProgress < 0.5
+      ? 4 * rawProgress * rawProgress * rawProgress
+      : 1 - Math.pow(-2 * rawProgress + 2, 3) / 2;
+
+  const intensity = Math.max(0.4, Math.min(2.5, cam.intensity || 1.2));
+  const centerX = stageWidth / 2;
+  const centerY = stageHeight / 2;
+
+  let zoom = 1;
+  let focusX = centerX;
+  let focusY = centerY;
+  let panX = 0;
+  let panY = 0;
+  let angleRad = 0;
+
+  const targetPxX = (cam.targetX ?? 0.5) * stageWidth;
+  const targetPxY = (cam.targetY ?? 0.5) * stageHeight;
+
+  switch (cam.preset) {
+    case 'zoom-in': {
+      zoom = 1 + ease * (0.65 * intensity);
+      focusX = centerX + (targetPxX - centerX) * ease;
+      focusY = centerY + (targetPxY - centerY) * ease;
+      break;
+    }
+    case 'zoom-out': {
+      const rev = 1 - ease;
+      zoom = 1 + rev * (0.65 * intensity);
+      focusX = centerX + (targetPxX - centerX) * rev;
+      focusY = centerY + (targetPxY - centerY) * rev;
+      break;
+    }
+    case 'pan-right': {
+      zoom = 1 + 0.28 * intensity;
+      const span = stageWidth * 0.22 * Math.min(1.4, intensity);
+      focusX = centerX + (ease - 0.5) * 2 * span;
+      break;
+    }
+    case 'pan-left': {
+      zoom = 1 + 0.28 * intensity;
+      const span = stageWidth * 0.22 * Math.min(1.4, intensity);
+      focusX = centerX + (0.5 - ease) * 2 * span;
+      break;
+    }
+    case 'pan-up': {
+      zoom = 1 + 0.28 * intensity;
+      const span = stageHeight * 0.22 * Math.min(1.4, intensity);
+      focusY = centerY + (0.5 - ease) * 2 * span;
+      break;
+    }
+    case 'pan-down': {
+      zoom = 1 + 0.28 * intensity;
+      const span = stageHeight * 0.22 * Math.min(1.4, intensity);
+      focusY = centerY + (ease - 0.5) * 2 * span;
+      break;
+    }
+    case 'focus-left': {
+      // Smoothly ramp in during first 25%, hold focus on left scene
+      const ramp = Math.min(1, rawProgress * 3);
+      zoom = 1 + ramp * (0.55 * intensity);
+      focusX = centerX + (stageWidth * 0.28 - centerX) * ramp;
+      focusY = centerY + (targetPxY - centerY) * ramp;
+      break;
+    }
+    case 'focus-right': {
+      const ramp = Math.min(1, rawProgress * 3);
+      zoom = 1 + ramp * (0.55 * intensity);
+      focusX = centerX + (stageWidth * 0.72 - centerX) * ramp;
+      focusY = centerY + (targetPxY - centerY) * ramp;
+      break;
+    }
+    case 'focus-object': {
+      const ramp = Math.min(1, rawProgress * 3);
+      zoom = 1 + ramp * (0.6 * intensity);
+      const trackedItem =
+        items.find((i) => i.instanceId === cam.targetInstanceId) ||
+        items.find(
+          (i) => currentTime >= i.startTime && currentTime <= i.endTime
+        ) ||
+        items[0];
+      if (trackedItem) {
+        const tf = computeItemStageTransform(
+          trackedItem,
+          currentTime,
+          isPlaying,
+          liveIntrinsicClock,
+          stageWidth,
+          stageHeight,
+          hdScale
+        );
+        focusX = centerX + (tf.drawX - centerX) * ramp;
+        focusY = centerY + (tf.drawY - centerY) * ramp;
+      } else {
+        focusX = centerX + (targetPxX - centerX) * ramp;
+        focusY = centerY + (targetPxY - centerY) * ramp;
+      }
+      break;
+    }
+    case 'dutch-tilt': {
+      const wave = Math.sin(rawProgress * Math.PI);
+      zoom = 1 + wave * (0.32 * intensity);
+      angleRad = ((wave * 9 * intensity) * Math.PI) / 180;
+      break;
+    }
+    case 'handheld-shake': {
+      const tClock = isPlaying ? currentTime * 10 : liveIntrinsicClock * 8;
+      zoom = 1 + 0.18 * intensity;
+      panX = Math.sin(tClock * 1.7) * 16 * intensity * hdScale;
+      panY = Math.cos(tClock * 2.3) * 12 * intensity * hdScale;
+      angleRad = Math.sin(tClock * 1.3) * 0.022 * intensity;
+      break;
+    }
+  }
+
+  return { zoom, focusX, focusY, panX, panY, angleRad };
+}
+
 export const StageViewport: React.FC<StageViewportProps> = ({
   items,
   backgroundClips,
+  cameraClips,
   selectedInstanceId,
   onSelectInstance,
   onUpdateItem,
@@ -230,9 +371,16 @@ export const StageViewport: React.FC<StageViewportProps> = ({
   >(null);
 
   const [isDragOverStage, setIsDragOverStage] = useState(false);
+  const [hoveredInstanceId, setHoveredInstanceId] = useState<string | null>(null);
 
   const selectedItem =
     items.find((i) => i.instanceId === selectedInstanceId) || null;
+
+  // Find active camera movement at currentTime
+  const activeCameraClip =
+    cameraClips.find(
+      (c) => currentTime >= c.startTime && currentTime <= c.endTime
+    ) || null;
 
   // Main 60fps Full-HD HTML5 Canvas Render Loop
   useEffect(() => {
@@ -263,6 +411,35 @@ export const StageViewport: React.FC<StageViewportProps> = ({
           } else if (backgroundConfig.mode === 'grid-board') {
             ctx.fillStyle = '#0B1120';
             ctx.fillRect(0, 0, stageWidth, stageHeight);
+          }
+
+          // Apply Active Scene Camera Movement Transform (Zoom, Pan, Focus, Tilt)
+          let activeCam: CameraClipItem | null = null;
+          for (const cam of cameraClips) {
+            if (currentTime >= cam.startTime && currentTime <= cam.endTime) {
+              activeCam = cam;
+            }
+          }
+
+          ctx.save();
+          if (activeCam) {
+            const camTf = computeCameraStageTransform(
+              activeCam,
+              currentTime,
+              liveIntrinsicClock,
+              items,
+              isPlaying,
+              stageWidth,
+              stageHeight,
+              hdScale
+            );
+            ctx.translate(
+              stageWidth / 2 + camTf.panX,
+              stageHeight / 2 + camTf.panY
+            );
+            ctx.rotate(camTf.angleRad);
+            ctx.scale(camTf.zoom, camTf.zoom);
+            ctx.translate(-camTf.focusX, -camTf.focusY);
           }
 
           // 1B. Render Active Timeline Background Image Clip (if any matches currentTime)
@@ -391,17 +568,21 @@ export const StageViewport: React.FC<StageViewportProps> = ({
             if (
               !isPlaying &&
               !isExportingVideo &&
-              item.instanceId === selectedInstanceId
+              (item.instanceId === selectedInstanceId ||
+                item.instanceId === hoveredInstanceId)
             ) {
+              const isHoverOnly =
+                item.instanceId === hoveredInstanceId &&
+                item.instanceId !== selectedInstanceId;
               ctx.save();
               ctx.translate(tf.drawX, tf.drawY);
               ctx.rotate((item.rotation * Math.PI) / 180);
               const boxRadius = 72 * item.scale * hdScale;
               const rotStemLen = 34 * hdScale;
 
-              ctx.strokeStyle = '#F59E0B';
-              ctx.lineWidth = 2.5;
-              ctx.setLineDash([8, 6]);
+              ctx.strokeStyle = isHoverOnly ? '#38BDF8' : '#F59E0B';
+              ctx.lineWidth = isHoverOnly ? 2 * hdScale : 2 * hdScale;
+              ctx.setLineDash([8 * hdScale * 0.6, 6 * hdScale * 0.6]);
               ctx.strokeRect(
                 -boxRadius,
                 -boxRadius,
@@ -410,49 +591,61 @@ export const StageViewport: React.FC<StageViewportProps> = ({
               );
               ctx.setLineDash([]);
 
-              // Top Rotation Stem & Circular Drag-to-Rotate Handle
-              ctx.strokeStyle = '#38BDF8';
-              ctx.lineWidth = 2.5;
-              ctx.beginPath();
-              ctx.moveTo(0, -boxRadius);
-              ctx.lineTo(0, -boxRadius - rotStemLen);
-              ctx.stroke();
-
-              ctx.fillStyle = '#0F172A';
-              ctx.strokeStyle = '#38BDF8';
-              ctx.lineWidth = 3;
-              ctx.beginPath();
-              ctx.arc(0, -boxRadius - rotStemLen, 13, 0, Math.PI * 2);
-              ctx.fill();
-              ctx.stroke();
-
-              // Inner curved rotation icon inside the top handle
-              ctx.strokeStyle = '#38BDF8';
-              ctx.lineWidth = 2;
-              ctx.beginPath();
-              ctx.arc(0, -boxRadius - rotStemLen, 6, -Math.PI * 0.75, Math.PI * 0.5);
-              ctx.stroke();
-
-              // 4 Interactive Corner Resize Handles
-              const corners = [
-                [-boxRadius, -boxRadius],
-                [boxRadius, -boxRadius],
-                [-boxRadius, boxRadius],
-                [boxRadius, boxRadius],
-              ];
-              for (const [cx, cy] of corners) {
-                ctx.fillStyle = '#0F172A';
-                ctx.strokeStyle = '#F59E0B';
-                ctx.lineWidth = 3;
+              if (!isHoverOnly) {
+                // Top Rotation Stem & Circular Drag-to-Rotate Handle
+                ctx.strokeStyle = '#38BDF8';
+                ctx.lineWidth = 2 * hdScale;
                 ctx.beginPath();
-                ctx.arc(cx, cy, 10, 0, Math.PI * 2);
+                ctx.moveTo(0, -boxRadius);
+                ctx.lineTo(0, -boxRadius - rotStemLen);
+                ctx.stroke();
+
+                const rotRadius = 9 * hdScale;
+                ctx.fillStyle = '#0F172A';
+                ctx.strokeStyle = '#38BDF8';
+                ctx.lineWidth = 2.2 * hdScale;
+                ctx.beginPath();
+                ctx.arc(0, -boxRadius - rotStemLen, rotRadius, 0, Math.PI * 2);
                 ctx.fill();
                 ctx.stroke();
+
+                // Inner curved rotation icon inside the top handle
+                ctx.strokeStyle = '#38BDF8';
+                ctx.lineWidth = 1.6 * hdScale;
+                ctx.beginPath();
+                ctx.arc(
+                  0,
+                  -boxRadius - rotStemLen,
+                  4.5 * hdScale,
+                  -Math.PI * 0.75,
+                  Math.PI * 0.5
+                );
+                ctx.stroke();
+
+                // 4 Interactive Corner Resize Handles
+                const cornerRadius = 7 * hdScale;
+                const corners = [
+                  [-boxRadius, -boxRadius],
+                  [boxRadius, -boxRadius],
+                  [-boxRadius, boxRadius],
+                  [boxRadius, boxRadius],
+                ];
+                for (const [cx, cy] of corners) {
+                  ctx.fillStyle = '#0F172A';
+                  ctx.strokeStyle = '#F59E0B';
+                  ctx.lineWidth = 2.2 * hdScale;
+                  ctx.beginPath();
+                  ctx.arc(cx, cy, cornerRadius, 0, Math.PI * 2);
+                  ctx.fill();
+                  ctx.stroke();
+                }
               }
 
               ctx.restore();
             }
           }
+
+          ctx.restore();
         }
       }
       rafId = requestAnimationFrame(renderFrame);
@@ -463,7 +656,9 @@ export const StageViewport: React.FC<StageViewportProps> = ({
   }, [
     items,
     backgroundClips,
+    cameraClips,
     selectedInstanceId,
+    hoveredInstanceId,
     currentTime,
     isPlaying,
     isExportingVideo,
@@ -521,7 +716,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({
       const rotHandleX = ix + sinR * rotDistFromCenter;
       const rotHandleY = iy - cosR * rotDistFromCenter;
 
-      if (Math.hypot(stageX - rotHandleX, stageY - rotHandleY) <= 32) {
+      if (Math.hypot(stageX - rotHandleX, stageY - rotHandleY) <= 24 * hdScale) {
         interactionRef.current = {
           mode: 'rotate',
           instanceId: selectedItem.instanceId,
@@ -543,8 +738,8 @@ export const StageViewport: React.FC<StageViewportProps> = ({
         const cx = ix + lx * cosR - ly * sinR;
         const cy = iy + lx * sinR + ly * cosR;
         const distToCorner = Math.hypot(stageX - cx, stageY - cy);
-        if (distToCorner <= 28) {
-          const initialDist = Math.max(20, Math.hypot(stageX - ix, stageY - iy));
+        if (distToCorner <= 22 * hdScale) {
+          const initialDist = Math.max(20 * hdScale, Math.hypot(stageX - ix, stageY - iy));
           interactionRef.current = {
             mode: 'resize',
             instanceId: selectedItem.instanceId,
@@ -596,8 +791,34 @@ export const StageViewport: React.FC<StageViewportProps> = ({
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    if (!interactionRef.current) return;
     const { stageX, stageY } = getStageCoords(e.clientX, e.clientY);
+
+    if (!interactionRef.current) {
+      if (!isPlaying) {
+        let foundHover: string | null = null;
+        for (let i = items.length - 1; i >= 0; i--) {
+          const item = items[i];
+          const isVisible =
+            showAllWhenPaused ||
+            (currentTime >= item.startTime && currentTime <= item.endTime);
+          if (!isVisible) continue;
+          const ix = item.x * stageWidth;
+          const iy = item.y * stageHeight;
+          const hitRadius = 72 * item.scale * hdScale;
+          if (
+            Math.abs(stageX - ix) <= hitRadius &&
+            Math.abs(stageY - iy) <= hitRadius
+          ) {
+            foundHover = item.instanceId;
+            break;
+          }
+        }
+        if (foundHover !== hoveredInstanceId) {
+          setHoveredInstanceId(foundHover);
+        }
+      }
+      return;
+    }
 
     if (interactionRef.current.mode === 'rotate') {
       const { instanceId, centerX, centerY } = interactionRef.current;
@@ -930,9 +1151,20 @@ export const StageViewport: React.FC<StageViewportProps> = ({
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
+          onPointerLeave={() => setHoveredInstanceId(null)}
           onWheel={handleWheel}
           className="w-full h-full cursor-grab active:cursor-grabbing touch-none"
         />
+
+        {/* Active Camera Movement Status Badge (Editor-Only, Never Exported) */}
+        {activeCameraClip && !isExportingVideo && (
+          <div className="absolute top-2.5 left-2.5 px-2.5 py-1 rounded-md bg-slate-950/85 border border-rose-500/50 text-rose-200 text-[11px] font-medium flex items-center gap-1.5 pointer-events-none shadow-lg">
+            <Video className="w-3.5 h-3.5 text-rose-400 animate-pulse" />
+            <span>
+              Camera: {activeCameraClip.name} ({activeCameraClip.urduName})
+            </span>
+          </div>
+        )}
 
         {/* Drop Overlay Feedback */}
         {isDragOverStage && (

@@ -44,11 +44,13 @@ export const ObjectThumbnailCanvas: React.FC<ObjectThumbnailCanvasProps> = ({
 
     const render = (now: number) => {
       const elapsed = ((now - startTime) / 1000) * (isHovered ? 1.55 : 0.9);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
       ctx.clearRect(0, 0, canvas.width, canvas.height);
 
       ctx.save();
-      ctx.translate(canvas.width / 2, canvas.height / 2 + 8);
-      ctx.scale(1.15, 1.15);
+      ctx.translate(canvas.width / 2, canvas.height / 2 + 10);
+      ctx.scale(1.65, 1.65);
 
       draw2DMotionObject({
         ctx,
@@ -77,8 +79,8 @@ export const ObjectThumbnailCanvas: React.FC<ObjectThumbnailCanvasProps> = ({
     >
       <canvas
         ref={canvasRef}
-        width={280}
-        height={200}
+        width={390}
+        height={280}
         className="w-[140px] h-[100px] pointer-events-none"
       />
     </div>

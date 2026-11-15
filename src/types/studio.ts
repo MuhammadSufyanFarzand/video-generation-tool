@@ -2,6 +2,9 @@ export type AspectRatioPreset = '16:9' | '9:16' | '1:1';
 
 export type ObjectCategory =
   | 'all'
+  | 'virology_anatomy'
+  | 'clinical_symptoms'
+  | 'public_health_world'
   | 'genetics_explainer'
   | 'character_poses'
   | 'vehicles'
@@ -79,6 +82,36 @@ export interface BackgroundClipItem {
   endTime: number;
   fitMode: BackgroundFitMode;
   opacity: number;
+}
+
+export type CameraMovePreset =
+  | 'zoom-in'
+  | 'zoom-out'
+  | 'pan-right'
+  | 'pan-left'
+  | 'pan-up'
+  | 'pan-down'
+  | 'focus-left'
+  | 'focus-right'
+  | 'focus-object'
+  | 'dutch-tilt'
+  | 'handheld-shake';
+
+export interface CameraClipItem {
+  id: string;
+  name: string;
+  urduName: string;
+  preset: CameraMovePreset;
+  startTime: number;
+  endTime: number;
+  /** Intensity multiplier (0.5 to 2.5, default 1.2) */
+  intensity: number;
+  /** Normalized focus target X (0.0 to 1.0) */
+  targetX: number;
+  /** Normalized focus target Y (0.0 to 1.0) */
+  targetY: number;
+  /** Optional object instanceId to automatically track/follow */
+  targetInstanceId?: string;
 }
 
 export interface AudioTrackData {

@@ -12,6 +12,7 @@ import {
   CheckCircle2,
   Loader2,
   Image as ImageIcon,
+  Camera,
 } from 'lucide-react';
 import { MOTION_OBJECTS_CATALOG } from './data/motionObjectsCatalog';
 import {
@@ -26,11 +27,30 @@ import {
   AspectRatioPreset,
   AudioTrackData,
   BackgroundClipItem,
+  CameraClipItem,
+  CameraMovePreset,
   CanvasBackgroundConfig,
   CanvasSceneItem,
   MotionObjectDefinition,
   SketchStyleMode,
 } from './types/studio';
+
+const CAMERA_PRESET_LABELS: Record<
+  CameraMovePreset,
+  { name: string; urduName: string }
+> = {
+  'zoom-in': { name: 'Zoom In', urduName: 'کیمرہ زوم ان' },
+  'zoom-out': { name: 'Zoom Out', urduName: 'کیمرہ زوم آؤٹ' },
+  'pan-right': { name: 'Pan Right →', urduName: 'دائیں پین' },
+  'pan-left': { name: '← Pan Left', urduName: 'بائیں پین' },
+  'pan-up': { name: 'Pan Up ↑', urduName: 'اوپر پین' },
+  'pan-down': { name: 'Pan Down ↓', urduName: 'نیچے پین' },
+  'focus-left': { name: 'Focus Left', urduName: 'بائیں فوکس' },
+  'focus-right': { name: 'Focus Right', urduName: 'دائیں فوکس' },
+  'focus-object': { name: 'Follow Object', urduName: 'آبجیکٹ فوکس' },
+  'dutch-tilt': { name: 'Cinematic Tilt', urduName: 'فلمی زاویہ' },
+  'handheld-shake': { name: 'Handheld Shake', urduName: 'کیمرہ شیک' },
+};
 
 const INITIAL_SCENE_ITEMS: CanvasSceneItem[] = [
   {
@@ -104,6 +124,10 @@ export default function App() {
     []
   );
   const [selectedBgClipId, setSelectedBgClipId] = useState<string | null>(null);
+  const [cameraClips, setCameraClips] = useState<CameraClipItem[]>([]);
+  const [selectedCameraClipId, setSelectedCameraClipId] = useState<
+    string | null
+  >(null);
   const [trackCount, setTrackCount] = useState<number>(3);
   const [selectedInstanceId, setSelectedInstanceId] = useState<string | null>(
     'init-car-2'
@@ -273,6 +297,64 @@ export default function App() {
       setSelectedBgClipId(null);
     }
     showToast('Background clip removed from timeline');
+  };
+
+  // Add a Scene Camera Movement clip to the Timeline Camera Track
+  const handleAddCameraClip = (preset: CameraMovePreset = 'zoom-in') => {
+    const meta = CAMERA_PRESET_LABELS[preset] || CAMERA_PRESET_LABELS['zoom-in'];
+    setCameraClips((prev) => {
+      // Place at current playhead time if free, or right after the last camera clip
+      let startTime = Number(currentTime.toFixed(1));
+      const overlapsAtPlayhead = prev.some(
+        (c) => startTime >= c.startTime && startTime < c.endTime - 0.2
+      );
+      if (overlapsAtPlayhead && prev.length > 0) {
+        startTime = Number(
+          Math.max(...prev.map((c) => c.endTime)).toFixed(1)
+        );
+      }
+      const clipSpan = 3.5;
+      const endTime = Number((startTime + clipSpan).toFixed(1));
+      if (endTime > totalDuration) {
+        setTotalDuration(Math.ceil(endTime + 1));
+      }
+
+      const newCam: CameraClipItem = {
+        id: `cam-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        name: meta.name,
+        urduName: meta.urduName,
+        preset,
+        startTime,
+        endTime,
+        intensity: 1.0,
+        targetX: 0.5,
+        targetY: 0.5,
+        targetInstanceId: selectedInstanceId || undefined,
+      };
+
+      setSelectedCameraClipId(newCam.id);
+      showToast(
+        `Added Camera Movement "${meta.name} (${meta.urduName})" at ${startTime.toFixed(1)}s–${endTime.toFixed(1)}s`
+      );
+      return [...prev, newCam];
+    });
+  };
+
+  const handleUpdateCameraClip = (
+    id: string,
+    patch: Partial<CameraClipItem>
+  ) => {
+    setCameraClips((prev) =>
+      prev.map((c) => (c.id === id ? { ...c, ...patch } : c))
+    );
+  };
+
+  const handleDeleteCameraClip = (id: string) => {
+    setCameraClips((prev) => prev.filter((c) => c.id !== id));
+    if (selectedCameraClipId === id) {
+      setSelectedCameraClipId(null);
+    }
+    showToast('Camera movement clip removed from timeline');
   };
 
   // Add a 2D Motion Drawing Object from library (either onto Same Track Line sequentially or onto a New Track Line)
@@ -1015,10 +1097,10 @@ export default function App() {
             <div className="flex items-center gap-3 text-slate-400">
               <span className="font-medium text-slate-200">
                 {aspectRatio === '9:16'
-                  ? '1080×1920 Full HD · YouTube Shorts (9:16)'
+                  ? '2160×3840 Ultra-HD 4K · YouTube Shorts (9:16)'
                   : aspectRatio === '1:1'
-                    ? '1440×1440 Full HD · Square (1:1)'
-                    : '1920×1080 Full HD · YouTube Long (16:9)'}
+                    ? '2880×2880 Ultra-HD 4K · Square (1:1)'
+                    : '3840×2160 Ultra-HD 4K · YouTube Long (16:9)'}
               </span>
               <span aria-hidden="true">·</span>
               <button
@@ -1027,6 +1109,13 @@ export default function App() {
               >
                 <ImageIcon className="w-3.5 h-3.5 text-indigo-400" />
                 <span>+ Select Background from PC · بیک گراؤنڈ امیج لگائیں</span>
+              </button>
+              <button
+                onClick={() => handleAddCameraClip('zoom-in')}
+                className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-cyan-600/25 hover:bg-cyan-600/40 border border-cyan-500/40 text-cyan-200 font-medium cursor-pointer transition-colors"
+              >
+                <Camera className="w-3.5 h-3.5 text-cyan-400" />
+                <span>+ Add Camera Move · کیمرہ موومنٹ لگائیں</span>
               </button>
             </div>
 
@@ -1074,6 +1163,7 @@ export default function App() {
           <StageViewport
             items={items}
             backgroundClips={backgroundClips}
+            cameraClips={cameraClips}
             selectedInstanceId={selectedInstanceId}
             onSelectInstance={setSelectedInstanceId}
             onUpdateItem={handleUpdateItem}
@@ -1091,7 +1181,7 @@ export default function App() {
           />
         </main>
 
-        {/* Right: Screen Size, Timeline Background Manager, Object Size, Color/No-Color & Multi-Copy Inspector */}
+        {/* Right: Screen Size, Camera Movement Manager, Timeline Background Manager, Object Size, Color/No-Color & Multi-Copy Inspector */}
         <InspectorPanel
           selectedItem={selectedItem}
           allItems={items}
@@ -1109,6 +1199,12 @@ export default function App() {
           onReplaceBackgroundFile={handleReplaceBackgroundFile}
           onUpdateBackgroundClip={handleUpdateBackgroundClip}
           onDeleteBackgroundClip={handleDeleteBackgroundClip}
+          cameraClips={cameraClips}
+          selectedCameraClipId={selectedCameraClipId}
+          onSelectCameraClip={setSelectedCameraClipId}
+          onAddCameraClip={handleAddCameraClip}
+          onUpdateCameraClip={handleUpdateCameraClip}
+          onDeleteCameraClip={handleDeleteCameraClip}
           trackCount={trackCount}
           aspectRatio={aspectRatio}
           onChangeAspectRatio={setAspectRatio}
@@ -1121,7 +1217,7 @@ export default function App() {
         />
       </div>
 
-      {/* Bottom: Multi-Lane Sequential & Layered Timeline + Background Track + Voiceover Waveform Panel */}
+      {/* Bottom: Multi-Lane Sequential & Layered Timeline + Camera Track + Background Track + Voiceover Waveform Panel */}
       <TimelinePanel
         items={items}
         backgroundClips={backgroundClips}
@@ -1131,6 +1227,12 @@ export default function App() {
         onReplaceBackgroundFile={handleReplaceBackgroundFile}
         onUpdateBackgroundClip={handleUpdateBackgroundClip}
         onDeleteBackgroundClip={handleDeleteBackgroundClip}
+        cameraClips={cameraClips}
+        selectedCameraClipId={selectedCameraClipId}
+        onSelectCameraClip={setSelectedCameraClipId}
+        onAddCameraClip={handleAddCameraClip}
+        onUpdateCameraClip={handleUpdateCameraClip}
+        onDeleteCameraClip={handleDeleteCameraClip}
         trackCount={trackCount}
         onAddTrackLine={() => {
           setTrackCount((prev) => prev + 1);

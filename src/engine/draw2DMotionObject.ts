@@ -10,6 +10,9 @@ import { renderSportsGameObject } from './renderers/renderSportsGames';
 import { renderAbstractShapeObject } from './renderers/renderAbstractShapes';
 import { renderCharacterPoseObject } from './renderers/renderCharacterPoses';
 import { renderGeneticsExplainerObject } from './renderers/renderGeneticsExplainer';
+import { renderVirologyAnatomyObject } from './renderers/renderVirologyAnatomy';
+import { renderClinicalSymptomsObject } from './renderers/renderClinicalSymptoms';
+import { renderPublicHealthWorldObject } from './renderers/renderPublicHealthWorld';
 
 export interface DrawObjectOptions {
   ctx: CanvasRenderingContext2D;
@@ -22,8 +25,8 @@ export interface DrawObjectOptions {
 }
 
 /**
- * Renders 695 100% unique 2D vector graphics & character poses with transparent background
- * and intrinsic mechanical/organic animation (40 Genetics & Explainer + 320 Character Poses + 335 Motion Objects).
+ * Renders 836 100% unique ultra-high-resolution 2D vector graphics & character poses with transparent background
+ * and intrinsic mechanical/organic animation (141 Virology/Clinical/Public Health + 40 Genetics/Explainer + 320 Character Poses + 335 Motion Objects).
  * In Colored mode, renders full-opacity multi-tone shaded graphics with studio lighting and
  * dark vector contours (zero white scratch lines).
  */
@@ -112,8 +115,11 @@ export function draw2DMotionObject(opts: DrawObjectOptions): void {
     fillAndStroke,
   };
 
-  // Delegate to the bespoke category renderers (40 genetics & explainer + 320 character poses + 335 motion objects = 695 unique objects)
+  // Delegate to the bespoke category renderers (836 unique ultra-high-res objects)
   const handled =
+    renderVirologyAnatomyObject(objectId, params) ||
+    renderClinicalSymptomsObject(objectId, params) ||
+    renderPublicHealthWorldObject(objectId, params) ||
     renderGeneticsExplainerObject(objectId, params) ||
     renderCharacterPoseObject(objectId, params) ||
     renderVehicleObject(objectId, params) ||
