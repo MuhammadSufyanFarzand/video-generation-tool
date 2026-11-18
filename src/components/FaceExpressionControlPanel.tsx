@@ -1,0 +1,1353 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Activity,
+  Clock,
+  Eye,
+  GitBranch,
+  MoveRight,
+  Plus,
+  RotateCcw,
+  Shirt,
+  Smile,
+  Sparkles,
+  Trash2,
+  UserPlus,
+} from 'lucide-react';
+import { draw2DMotionObject } from '../engine/draw2DMotionObject';
+import {
+  isStickmanObjectId,
+  STICKMAN_BODY_ACTIONS,
+} from '../engine/renderers/renderStickmen';
+import {
+  CLOTH_COLOR_PRESETS,
+  HAIR_COLOR_PRESETS,
+  SHOE_COLOR_PRESETS,
+  STICKMAN_CLOTH_OPTIONS,
+  STICKMAN_HAIR_OPTIONS,
+  STICKMAN_SHOE_OPTIONS,
+  WARDROBE_QUICK_LOOKS,
+} from '../data/stickmanWardrobeCatalog';
+import {
+  CanvasSceneItem,
+  CharacterRenderStyle,
+  MotionPreset,
+  StickmanAction,
+  StickmanBodyCue,
+  StickmanClothStyle,
+  StickmanExpression,
+  StickmanExpressionCue,
+  StickmanFaceControls,
+  StickmanHairStyle,
+  StickmanShoeStyle,
+  StickmanThickness,
+  StickmanWardrobe,
+} from '../types/studio';
+
+export const FACE_EXPRESSION_LIST: {
+  id: StickmanExpression;
+  emoji: string;
+  label: string;
+  urdu: string;
+}[] = [
+  { id: 'smile', emoji: '🙂', label: 'Smile', urdu: 'مسکراہٹ' },
+  { id: 'happy', emoji: '😄', label: 'Happy', urdu: 'خوش / ہنسی' },
+  { id: 'serious', emoji: '😐', label: 'Serious', urdu: 'سنجیدہ' },
+  { id: 'thinking', emoji: '🤔', label: 'Thinking', urdu: 'سوچتا ہوا' },
+  { id: 'sad', emoji: '😟', label: 'Sad', urdu: 'اداس / پریشان' },
+  { id: 'angry', emoji: '😠', label: 'Angry', urdu: 'غصہ' },
+  { id: 'surprised', emoji: '😮', label: 'Surprised', urdu: 'حیران' },
+  { id: 'tired', emoji: '😓', label: 'Tired', urdu: 'تھکا / پسینہ' },
+  { id: 'rich', emoji: '🤑', label: 'Money $', urdu: 'پیسوں والا' },
+  { id: 'wink', emoji: '😉', label: 'Wink', urdu: 'پراعتماد' },
+];
+
+interface FaceExpressionControlPanelProps {
+  allItems: CanvasSceneItem[];
+  selectedItem: CanvasSceneItem | null;
+  currentTime: number;
+  totalDuration: number;
+  onSelectInstance: (id: string | null) => void;
+  onUpdateItem: (id: string, patch: Partial<CanvasSceneItem>) => void;
+  onQuickAddStickman: () => void;
+  onOpenSubCanvasForItem?: (item: CanvasSceneItem) => void;
+  openWardrobeSignal?: number;
+}
+
+export const FaceExpressionControlPanel: React.FC<
+  FaceExpressionControlPanelProps
+> = ({
+  allItems,
+  selectedItem,
+  currentTime,
+  totalDuration,
+  onSelectInstance,
+  onUpdateItem,
+  onQuickAddStickman,
+  onOpenSubCanvasForItem,
+  openWardrobeSignal,
+}) => {
+  const [studioMode, setStudioMode] = useState<'body' | 'face' | 'wardrobe'>('body');
+  const [wardrobeVariety, setWardrobeVariety] = useState<
+    'all' | 'gents' | 'ladies' | 'child'
+  >('all');
+  const [actionGroupFilter, setActionGroupFilter] = useState<
+    'all' | 'basic' | 'exercise' | 'finance'
+  >('basic');
+  const [cueExprToAdd, setCueExprToAdd] = useState<StickmanExpression>('happy');
+  const [cueActionToAdd, setCueActionToAdd] =
+    useState<StickmanAction>('running');
+  const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  useEffect(() => {
+    if (openWardrobeSignal && openWardrobeSignal > 0) {
+      setStudioMode('wardrobe');
+    }
+  }, [openWardrobeSignal]);
+
+  const stickmenOnStage = allItems.filter((item) =>
+    isStickmanObjectId(item.objectId)
+  );
+
+  // Target ONLY the selected Stickman (or first stickman if none selected)
+  const isSelectedItemStickman = Boolean(
+    selectedItem && isStickmanObjectId(selectedItem.objectId)
+  );
+  const activeStickman: CanvasSceneItem | null = isSelectedItemStickman
+    ? selectedItem
+    : stickmenOnStage[0] || null;
+
+  // Determine currently active expression at playhead (considering timed cues)
+  let liveExpression: StickmanExpression =
+    activeStickman?.faceExpression || 'smile';
+  const cues = activeStickman?.faceControls?.cues || [];
+  if (cues.length > 0) {
+    const sorted = [...cues].sort((a, b) => a.time - b.time);
+    for (const cue of sorted) {
+      if (currentTime >= cue.time - 0.001) {
+        liveExpression = cue.expression;
+      }
+    }
+  }
+
+  // Determine currently active body action & 2-in-1 secondary combo at playhead
+  let liveBodyAction: StickmanAction | undefined = activeStickman?.bodyAction;
+  let liveSecondaryAction: StickmanAction | undefined =
+    activeStickman?.secondaryBodyAction;
+  const bodyCues = activeStickman?.bodyActionCues || [];
+  if (bodyCues.length > 0) {
+    const sortedBody = [...bodyCues].sort((a, b) => a.time - b.time);
+    for (const cue of sortedBody) {
+      if (currentTime >= cue.time - 0.001) {
+        liveBodyAction = cue.action;
+        liveSecondaryAction = cue.secondaryAction;
+      }
+    }
+  }
+
+  const liveStyle: CharacterRenderStyle =
+    activeStickman?.characterRenderStyle || 'stickman';
+
+  // Live animated full-body or face close-up preview
+  useEffect(() => {
+    const canvas = previewCanvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    let rafId = 0;
+    const start = performance.now();
+
+    const renderLoop = (now: number) => {
+      const elapsed = (now - start) / 1000;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      ctx.save();
+      if (studioMode === 'face') {
+        ctx.translate(canvas.width / 2, canvas.height / 2 + 78);
+        ctx.scale(2.1, 2.1);
+      } else {
+        ctx.translate(canvas.width / 2, canvas.height / 2 + 6);
+        ctx.scale(1.18, 1.18);
+      }
+
+      draw2DMotionObject({
+        ctx,
+        objectId: activeStickman?.objectId || 'stickman-med-standing',
+        t: elapsed,
+        strokeColor: activeStickman?.strokeColor || '#F8FAFC',
+        accentColor: activeStickman?.accentColor || '#FFFFFF',
+        strokeWidth: activeStickman?.strokeWidth || 3,
+        sketchStyle: activeStickman?.sketchStyle || 'color-filled',
+        faceExpression: liveExpression,
+        faceControls: activeStickman?.faceControls,
+        stickmanBuild: activeStickman?.stickmanBuild,
+        bodyAction: liveBodyAction,
+        secondaryBodyAction: liveSecondaryAction,
+        characterRenderStyle: liveStyle,
+        stickmanWardrobe: activeStickman?.stickmanWardrobe,
+      });
+
+      ctx.restore();
+      rafId = requestAnimationFrame(renderLoop);
+    };
+
+    rafId = requestAnimationFrame(renderLoop);
+    return () => cancelAnimationFrame(rafId);
+  }, [
+    studioMode,
+    activeStickman?.objectId,
+    activeStickman?.strokeColor,
+    activeStickman?.accentColor,
+    activeStickman?.strokeWidth,
+    activeStickman?.sketchStyle,
+    activeStickman?.faceControls,
+    activeStickman?.stickmanBuild,
+    activeStickman?.stickmanWardrobe,
+    liveExpression,
+    liveBodyAction,
+    liveSecondaryAction,
+    liveStyle,
+  ]);
+
+  // Strictly update ONLY the currently active/selected Stickman instance
+  const applyPatch = (patch: Partial<CanvasSceneItem>) => {
+    if (!activeStickman) return;
+    onUpdateItem(activeStickman.instanceId, patch);
+  };
+
+  const updateFaceControls = (patch: Partial<StickmanFaceControls>) => {
+    if (!activeStickman) return;
+    onUpdateItem(activeStickman.instanceId, {
+      faceControls: { ...(activeStickman.faceControls || {}), ...patch },
+    });
+  };
+
+  const updateWardrobe = (patch: Partial<StickmanWardrobe>) => {
+    if (!activeStickman) return;
+    onUpdateItem(activeStickman.instanceId, {
+      stickmanWardrobe: { ...(activeStickman.stickmanWardrobe || {}), ...patch },
+    });
+  };
+
+  const handleAddExpressionCue = (expr: StickmanExpression) => {
+    if (!activeStickman) return;
+    const tRounded = Number(
+      Math.max(0, Math.min(totalDuration, currentTime)).toFixed(1)
+    );
+    const existing = activeStickman.faceControls?.cues || [];
+    const newCue: StickmanExpressionCue = {
+      id: `fcue-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      time: tRounded,
+      expression: expr,
+    };
+    const nextCues = [...existing, newCue].sort((a, b) => a.time - b.time);
+    updateFaceControls({ cues: nextCues });
+  };
+
+  const handleUpdateCue = (
+    cueId: string,
+    patch: Partial<StickmanExpressionCue>
+  ) => {
+    if (!activeStickman) return;
+    const existing = activeStickman.faceControls?.cues || [];
+    const nextCues = existing
+      .map((c) => (c.id === cueId ? { ...c, ...patch } : c))
+      .sort((a, b) => a.time - b.time);
+    updateFaceControls({ cues: nextCues });
+  };
+
+  const handleDeleteCue = (cueId: string) => {
+    if (!activeStickman) return;
+    const existing = activeStickman.faceControls?.cues || [];
+    updateFaceControls({ cues: existing.filter((c) => c.id !== cueId) });
+  };
+
+  const handleAddBodyCue = (action: StickmanAction) => {
+    if (!activeStickman) return;
+    const tRounded = Number(
+      Math.max(0, Math.min(totalDuration, currentTime)).toFixed(1)
+    );
+    const existing = activeStickman.bodyActionCues || [];
+    const newCue: StickmanBodyCue = {
+      id: `bcue-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
+      time: tRounded,
+      action,
+    };
+    const nextCues = [...existing, newCue].sort((a, b) => a.time - b.time);
+    applyPatch({ bodyActionCues: nextCues });
+  };
+
+  const handleUpdateBodyCue = (
+    cueId: string,
+    patch: Partial<StickmanBodyCue>
+  ) => {
+    if (!activeStickman) return;
+    const existing = activeStickman.bodyActionCues || [];
+    const nextCues = existing
+      .map((c) => (c.id === cueId ? { ...c, ...patch } : c))
+      .sort((a, b) => a.time - b.time);
+    applyPatch({ bodyActionCues: nextCues });
+  };
+
+  const handleDeleteBodyCue = (cueId: string) => {
+    if (!activeStickman) return;
+    const existing = activeStickman.bodyActionCues || [];
+    applyPatch({ bodyActionCues: existing.filter((c) => c.id !== cueId) });
+  };
+
+  const handleResetAll = () => {
+    if (!activeStickman) return;
+    applyPatch({
+      faceExpression: undefined,
+      faceControls: undefined,
+      bodyAction: undefined,
+      secondaryBodyAction: undefined,
+      bodyActionCues: undefined,
+      characterRenderStyle: undefined,
+      stickmanWardrobe: undefined,
+    });
+  };
+
+  if (stickmenOnStage.length === 0) {
+    return (
+      <div className="p-4 space-y-4">
+        <div className="rounded-xl bg-slate-900/90 border border-sky-500/30 p-4 text-center space-y-3">
+          <div className="w-16 h-16 mx-auto rounded-full bg-sky-500/15 border border-sky-400/40 flex items-center justify-center">
+            <Activity className="w-8 h-8 text-sky-400" />
+          </div>
+          <div>
+            <h3 className="text-xs font-semibold text-white">
+              Face & Body Motion Studio · فیس اور باڈی موشن
+            </h3>
+            <p className="text-[11px] text-slate-400 mt-1 leading-relaxed">
+              کینوس پر کوئی بھی اسٹک مین ایڈ کریں اور پھر اسے دوڑنا (Run)، چلنا (Walk)، بیٹھنا (Sit)، ناچنا، ورزش، یا کوئی بھی فیس ایکسپریشن اور حقیقی (Realistic) روپ دیں۔
+            </p>
+          </div>
+          <button
+            onClick={onQuickAddStickman}
+            className="w-full py-2 px-3 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+          >
+            <UserPlus className="w-4 h-4" />
+            <span>+ Add White Stickman to Stage</span>
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const fc = activeStickman?.faceControls || {};
+  const eyeScale = fc.eyeScale ?? 1;
+  const mouthScale = fc.mouthScale ?? 1;
+  const headTiltDeg = fc.headTiltDeg ?? 0;
+  const autoBlink = fc.autoBlink !== false;
+  const cheekBlush = Boolean(fc.cheekBlush);
+  const sweatDrop = Boolean(fc.sweatDrop);
+
+  const visibleActions = STICKMAN_BODY_ACTIONS.filter(
+    (a) => actionGroupFilter === 'all' || a.group === actionGroupFilter
+  );
+
+  return (
+    <div className="p-3.5 space-y-3.5">
+      {/* 1. Target Stickman Picker + Live Preview + Stickman/Realistic Switch */}
+      <div className="rounded-xl bg-sky-950/25 border border-sky-500/30 p-3 space-y-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <span className="flex items-center gap-1.5 text-xs font-semibold text-sky-200">
+            <Activity className="w-3.5 h-3.5 text-sky-400" />
+            <span>Face & Body Studio</span>
+          </span>
+          <button
+            onClick={handleResetAll}
+            title="Reset face & body motion settings to default"
+            className="flex items-center gap-1 px-2 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10px] text-slate-300 cursor-pointer"
+          >
+            <RotateCcw className="w-2.5 h-2.5" />
+            <span>Reset</span>
+          </button>
+        </div>
+
+        {/* Live Animated Preview + Selector */}
+        <div className="flex items-center gap-3">
+          <div className="w-20 h-20 rounded-lg canvas-checkerboard-dark border border-slate-700 overflow-hidden shrink-0 flex items-center justify-center">
+            <canvas
+              ref={previewCanvasRef}
+              width={160}
+              height={160}
+              className="w-20 h-20 pointer-events-none"
+            />
+          </div>
+
+          <div className="flex-1 min-w-0 space-y-1.5">
+            <div className="flex items-center justify-between gap-1">
+              <label className="text-[10px] text-sky-300 font-semibold block">
+                Selected Only · صرف منتخب اسٹک مین ({stickmenOnStage.length})
+              </label>
+            </div>
+            <select
+              value={activeStickman?.instanceId || ''}
+              onChange={(e) => onSelectInstance(e.target.value)}
+              className="w-full px-2 py-1.5 rounded bg-slate-900 border border-sky-500/40 text-[11px] text-white font-medium cursor-pointer focus:outline-none focus:border-sky-400"
+            >
+              {stickmenOnStage.map((st, idx) => (
+                <option key={st.instanceId} value={st.instanceId}>
+                  #{idx + 1} · {st.label}
+                </option>
+              ))}
+            </select>
+            <div className="text-[10px] text-emerald-300/90 leading-tight">
+              صرف سلیکٹڈ اسٹک مین کی باڈی اور فیس تبدیل ہوگا، باقی سب علیحدہ رہیں گے۔
+            </div>
+          </div>
+        </div>
+
+        {/* Quick Per-Character Switcher Cards when multiple stickmen exist */}
+        {stickmenOnStage.length > 1 && (
+          <div className="flex flex-wrap gap-1 pt-0.5">
+            {stickmenOnStage.map((st, idx) => {
+              const isTarget = st.instanceId === activeStickman?.instanceId;
+              const exprEmoji =
+                FACE_EXPRESSION_LIST.find(
+                  (e) => e.id === (st.faceExpression || 'smile')
+                )?.emoji || '🙂';
+              const actLabel =
+                STICKMAN_BODY_ACTIONS.find((a) => a.id === st.bodyAction)
+                  ?.label || 'Default';
+              return (
+                <button
+                  key={st.instanceId}
+                  onClick={() => onSelectInstance(st.instanceId)}
+                  className={`px-2 py-1 rounded text-[10px] font-medium border cursor-pointer flex items-center gap-1 transition-colors ${
+                    isTarget
+                      ? 'bg-sky-500 text-slate-950 font-semibold border-sky-300 shadow-sm'
+                      : 'bg-slate-900/90 text-slate-300 border-slate-700 hover:border-sky-400 hover:text-white'
+                  }`}
+                >
+                  <span>#{idx + 1}</span>
+                  <span>{exprEmoji}</span>
+                  <span className="truncate max-w-[74px]">{actLabel}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+        {/* Stickman vs Realistic Character Render Style + Body Size */}
+        <div className="grid grid-cols-2 gap-1.5 pt-1">
+          <button
+            onClick={() => applyPatch({ characterRenderStyle: 'stickman' })}
+            className={`py-1.5 px-2 rounded text-[11px] font-semibold border cursor-pointer transition-colors ${
+              liveStyle === 'stickman'
+                ? 'bg-white text-slate-950 border-white shadow-sm'
+                : 'bg-slate-900 text-slate-300 border-slate-700 hover:text-white'
+            }`}
+          >
+            🤍 Stickman · اسٹک مین
+          </button>
+          <button
+            onClick={() => applyPatch({ characterRenderStyle: 'realistic' })}
+            className={`py-1.5 px-2 rounded text-[11px] font-semibold border cursor-pointer transition-colors ${
+              liveStyle === 'realistic'
+                ? 'bg-amber-500 text-slate-950 border-amber-300 shadow-sm'
+                : 'bg-slate-900 text-slate-300 border-slate-700 hover:text-white'
+            }`}
+          >
+            🧑 Realistic · حقیقی
+          </button>
+        </div>
+
+        {/* Open Dedicated Sub-Canvas Flow Graph Workshop */}
+        {activeStickman && onOpenSubCanvasForItem && (
+          <button
+            onClick={() => onOpenSubCanvasForItem(activeStickman)}
+            className="w-full py-1.5 px-2.5 rounded-lg bg-gradient-to-r from-sky-500/25 to-emerald-500/25 hover:from-sky-500/40 hover:to-emerald-500/40 border border-sky-400/50 text-sky-100 text-[11px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+          >
+            <GitBranch className="w-3.5 h-3.5 text-sky-300" />
+            <span>Open Sub-Canvas Flow Graph · سب-کینوس گراف</span>
+          </button>
+        )}
+
+        {/* Studio Inner Sub-Tabs: Body Motion vs Wardrobe (Hair/Clothes/Shoes) vs Face Control */}
+        <div className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-slate-950 border border-slate-800">
+          <button
+            onClick={() => setStudioMode('body')}
+            className={`py-1.5 px-1 rounded text-[10px] font-semibold transition-colors cursor-pointer flex items-center justify-center gap-1 ${
+              studioMode === 'body'
+                ? 'bg-emerald-500 text-slate-950 shadow-sm'
+                : 'text-slate-300 hover:text-white'
+            }`}
+          >
+            <Activity className="w-3 h-3 shrink-0" />
+            <span>Body</span>
+          </button>
+          <button
+            onClick={() => setStudioMode('wardrobe')}
+            className={`py-1.5 px-1 rounded text-[10px] font-semibold transition-colors cursor-pointer flex items-center justify-center gap-1 ${
+              studioMode === 'wardrobe'
+                ? 'bg-amber-500 text-slate-950 shadow-sm'
+                : 'text-amber-300 hover:text-white'
+            }`}
+          >
+            <Shirt className="w-3 h-3 shrink-0" />
+            <span>Hair/Cloth</span>
+          </button>
+          <button
+            onClick={() => setStudioMode('face')}
+            className={`py-1.5 px-1 rounded text-[10px] font-semibold transition-colors cursor-pointer flex items-center justify-center gap-1 ${
+              studioMode === 'face'
+                ? 'bg-sky-500 text-slate-950 shadow-sm'
+                : 'text-slate-300 hover:text-white'
+            }`}
+          >
+            <Smile className="w-3 h-3 shrink-0" />
+            <span>Face</span>
+          </button>
+        </div>
+      </div>
+
+      {studioMode === 'body' ? (
+        <>
+          {/* BODY MOTION CONTROL SECTION */}
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between text-xs font-semibold text-slate-200">
+              <span>1. Select Body Motion · جسم کی حرکت</span>
+              <span className="text-[10px] font-mono text-emerald-400 uppercase">
+                {liveBodyAction || 'default'}
+              </span>
+            </div>
+
+            {/* Action Category Pills */}
+            <div className="grid grid-cols-4 gap-1">
+              {(
+                [
+                  { id: 'basic', label: 'Basic (20)' },
+                  { id: 'exercise', label: 'Gym (14)' },
+                  { id: 'finance', label: 'Money (16)' },
+                  { id: 'all', label: 'All (50)' },
+                ] as const
+              ).map((grp) => (
+                <button
+                  key={grp.id}
+                  onClick={() => setActionGroupFilter(grp.id)}
+                  className={`py-1 px-1 rounded text-[10px] font-medium border cursor-pointer truncate ${
+                    actionGroupFilter === grp.id
+                      ? 'bg-emerald-500 text-slate-950 font-semibold border-emerald-400'
+                      : 'bg-slate-900 text-slate-300 border-slate-800 hover:text-white'
+                  }`}
+                >
+                  {grp.label}
+                </button>
+              ))}
+            </div>
+
+            {/* Body Action Buttons Grid */}
+            <div className="grid grid-cols-2 gap-1.5 max-h-56 overflow-y-auto pr-0.5">
+              {visibleActions.map((act) => {
+                const isSelected = activeStickman?.bodyAction === act.id;
+                const isLive = liveBodyAction === act.id;
+                return (
+                  <button
+                    key={act.id}
+                    onClick={() => applyPatch({ bodyAction: act.id })}
+                    className={`px-2 py-1.5 rounded text-left border transition-colors cursor-pointer flex items-center gap-1.5 ${
+                      isSelected || isLive
+                        ? 'bg-emerald-500 text-slate-950 font-semibold border-emerald-300 shadow-sm'
+                        : 'bg-slate-900 border-slate-800 text-slate-200 hover:bg-slate-800'
+                    }`}
+                  >
+                    <span className="text-sm leading-none">{act.emoji}</span>
+                    <div className="min-w-0 leading-tight">
+                      <div className="text-[11px] truncate">{act.label}</div>
+                      <div
+                        className={`text-[10px] truncate ${
+                          isSelected || isLive
+                            ? 'text-slate-900'
+                            : 'text-slate-400'
+                        }`}
+                      >
+                        {act.urdu}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* 2-in-1 Simultaneous Combined Motion Picker */}
+            <div className="p-2.5 rounded-lg bg-sky-950/25 border border-sky-500/30 space-y-1.5">
+              <div className="flex items-center justify-between text-[11px] font-semibold text-sky-300">
+                <span>1B. 2-in-1 Combo Action · دوہری موشن ساتھ</span>
+                {liveSecondaryAction && (
+                  <span className="text-[10px] text-emerald-300 font-mono">
+                    +{liveSecondaryAction}
+                  </span>
+                )}
+              </div>
+              <select
+                value={activeStickman?.secondaryBodyAction || ''}
+                onChange={(e) =>
+                  applyPatch({
+                    secondaryBodyAction:
+                      (e.target.value as StickmanAction) || undefined,
+                  })
+                }
+                className="w-full px-2 py-1.5 rounded bg-slate-950 border border-slate-700 text-[11px] text-white cursor-pointer"
+              >
+                <option value="">None (Single Action Only)</option>
+                {(
+                  [
+                    'thinking',
+                    'talking',
+                    'reading',
+                    'fin_thinking',
+                    'waving',
+                    'pointing',
+                    'carrying',
+                    'fin_counting',
+                    'fin_moneybag',
+                    'laughing',
+                    'celebrating',
+                  ] as StickmanAction[]
+                ).map((sid) => {
+                  const meta = STICKMAN_BODY_ACTIONS.find((a) => a.id === sid);
+                  if (!meta) return null;
+                  return (
+                    <option key={sid} value={sid}>
+                      + {meta.emoji} {meta.label} ({meta.urdu})
+                    </option>
+                  );
+                })}
+              </select>
+            </div>
+
+            {/* Optional Screen Travel Path paired with Walk / Run */}
+            <div className="p-2.5 rounded-lg bg-slate-900/90 border border-slate-800 space-y-1.5">
+              <div className="flex items-center gap-1.5 text-[11px] font-semibold text-emerald-300">
+                <MoveRight className="w-3.5 h-3.5" />
+                <span>2. Screen Path · اسکرین پر چلنا یا دوڑنا</span>
+              </div>
+              <div className="grid grid-cols-3 gap-1">
+                {(
+                  [
+                    { id: 'stationary', label: 'In-Place' },
+                    { id: 'move-right', label: 'Walk/Run →' },
+                    { id: 'move-left', label: '← Walk/Run' },
+                  ] as { id: MotionPreset; label: string }[]
+                ).map((mp) => {
+                  const active = activeStickman?.motionPreset === mp.id;
+                  return (
+                    <button
+                      key={mp.id}
+                      onClick={() => applyPatch({ motionPreset: mp.id })}
+                      className={`py-1 px-1.5 rounded text-[10px] font-medium border cursor-pointer truncate ${
+                        active
+                          ? 'bg-emerald-500 text-slate-950 font-semibold border-emerald-300'
+                          : 'bg-slate-950 text-slate-300 border-slate-800 hover:text-white'
+                      }`}
+                    >
+                      {mp.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Body Size Quick Toggle */}
+            <div className="p-2.5 rounded-lg bg-slate-900/90 border border-slate-800 space-y-1.5">
+              <span className="text-[11px] font-semibold text-slate-200 block">
+                3. Body Thickness · جسم پتلا یا موٹا کریں
+              </span>
+              <div className="grid grid-cols-4 gap-1">
+                {(
+                  [
+                    { id: undefined, label: 'Auto' },
+                    { id: 'thin', label: 'Thin' },
+                    { id: 'med', label: 'Med' },
+                    { id: 'thick', label: 'Thick' },
+                  ] as { id: StickmanThickness | undefined; label: string }[]
+                ).map((bld) => {
+                  const active = activeStickman?.stickmanBuild === bld.id;
+                  return (
+                    <button
+                      key={bld.label}
+                      onClick={() => applyPatch({ stickmanBuild: bld.id })}
+                      className={`py-1 px-1 rounded text-[10px] font-medium border cursor-pointer ${
+                        active
+                          ? 'bg-white text-slate-950 font-semibold border-white'
+                          : 'bg-slate-950 border-slate-800 text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      {bld.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Timeline Keyframes for Body Motion Changes */}
+            <div className="p-3 rounded-lg bg-emerald-950/20 border border-emerald-500/30 space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="flex items-center gap-1.5 text-xs font-semibold text-emerald-200">
+                  <Clock className="w-3.5 h-3.5 text-emerald-400" />
+                  <span>4. Timeline Motions · وقت پر موشن بدلیں</span>
+                </span>
+                <span className="font-mono text-[10px] text-emerald-300 tabular-nums">
+                  @{currentTime.toFixed(1)}s
+                </span>
+              </div>
+
+              <p className="text-[10px] text-slate-400 leading-snug">
+                مختلف وقت پر جسم کی موشن سیٹ کریں (جیسے 0s پر چلنا، 2s پر دوڑنا اور 5s پر بیٹھنا — فیس ایکسپریشن وہی رہے گا)۔
+              </p>
+
+              <div className="flex items-center gap-1.5">
+                <select
+                  value={cueActionToAdd}
+                  onChange={(e) =>
+                    setCueActionToAdd(e.target.value as StickmanAction)
+                  }
+                  className="flex-1 px-2 py-1.5 rounded bg-slate-900 border border-slate-700 text-[11px] text-white cursor-pointer"
+                >
+                  {STICKMAN_BODY_ACTIONS.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.emoji} {a.label} ({a.urdu})
+                    </option>
+                  ))}
+                </select>
+
+                <button
+                  onClick={() => handleAddBodyCue(cueActionToAdd)}
+                  className="px-2.5 py-1.5 rounded bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-[11px] flex items-center gap-1 cursor-pointer shrink-0"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>At {currentTime.toFixed(1)}s</span>
+                </button>
+              </div>
+
+              {bodyCues.length > 0 && (
+                <div className="space-y-1.5 pt-1 max-h-40 overflow-y-auto">
+                  {bodyCues.map((cue) => (
+                    <div
+                      key={cue.id}
+                      className="flex items-center gap-1.5 p-1.5 rounded bg-slate-900/90 border border-slate-800"
+                    >
+                      <input
+                        type="number"
+                        step={0.5}
+                        min={0}
+                        max={totalDuration}
+                        value={cue.time}
+                        onChange={(e) =>
+                          handleUpdateBodyCue(cue.id, {
+                            time: Math.max(
+                              0,
+                              Math.min(
+                                totalDuration,
+                                Number(e.target.value) || 0
+                              )
+                            ),
+                          })
+                        }
+                        className="w-14 px-1.5 py-1 rounded bg-slate-950 border border-slate-700 text-[11px] font-mono text-emerald-300"
+                      />
+                      <span className="text-[10px] text-slate-500">s</span>
+                      <select
+                        value={cue.action}
+                        onChange={(e) =>
+                          handleUpdateBodyCue(cue.id, {
+                            action: e.target.value as StickmanAction,
+                          })
+                        }
+                        className="flex-1 px-1.5 py-1 rounded bg-slate-950 border border-slate-700 text-[11px] text-slate-100"
+                      >
+                        {STICKMAN_BODY_ACTIONS.map((a) => (
+                          <option key={a.id} value={a.id}>
+                            {a.emoji} {a.label}
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        onClick={() => handleDeleteBodyCue(cue.id)}
+                        title="Remove body motion cue"
+                        className="p-1 rounded bg-rose-950/60 hover:bg-rose-600 text-rose-300 hover:text-white cursor-pointer"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        </>
+      ) : studioMode === 'wardrobe' ? (
+        <>
+          {/* WARDROBE STUDIO: SEPARATE HAIR, CLOTHES & SHOES (GENTS, LADIES, CHILD VARIETIES) */}
+          {(() => {
+            const wd = activeStickman?.stickmanWardrobe || {};
+            const activeHair: StickmanHairStyle = wd.hairStyle || 'none';
+            const activeCloth: StickmanClothStyle = wd.clothStyle || 'none';
+            const activeShoe: StickmanShoeStyle = wd.shoeStyle || 'none';
+            const filterOpt = <T extends string>(opt: {
+              id: T;
+              group: 'none' | 'gents' | 'ladies' | 'child';
+            }) =>
+              wardrobeVariety === 'all' ||
+              opt.group === 'none' ||
+              opt.group === wardrobeVariety;
+
+            const filteredHair = STICKMAN_HAIR_OPTIONS.filter(filterOpt);
+            const filteredCloth = STICKMAN_CLOTH_OPTIONS.filter(filterOpt);
+            const filteredShoes = STICKMAN_SHOE_OPTIONS.filter(filterOpt);
+
+            return (
+              <div className="space-y-3.5">
+                {/* Variety Filter: All | Gents | Ladies | Child */}
+                <div className="space-y-1.5">
+                  <div className="text-[11px] font-semibold text-amber-300">
+                    Category Variety · مردانہ / زنانہ / بچوں کی ورائٹیز
+                  </div>
+                  <div className="grid grid-cols-4 gap-1">
+                    {(
+                      [
+                        { id: 'all', label: 'All' },
+                        { id: 'gents', label: 'Gents' },
+                        { id: 'ladies', label: 'Ladies' },
+                        { id: 'child', label: 'Child' },
+                      ] as const
+                    ).map((vf) => (
+                      <button
+                        key={vf.id}
+                        onClick={() => setWardrobeVariety(vf.id)}
+                        className={`py-1 px-1 rounded text-[10px] font-semibold border cursor-pointer ${
+                          wardrobeVariety === vf.id
+                            ? 'bg-amber-500 text-slate-950 border-amber-300'
+                            : 'bg-slate-900 border-slate-800 text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        {vf.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Quick Full Outfit Presets */}
+                <div className="p-2.5 rounded-lg bg-slate-900/90 border border-slate-800 space-y-1.5">
+                  <span className="text-[10px] font-semibold text-slate-300 block">
+                    Quick Full Looks · مکمل لک ایک کلک میں
+                  </span>
+                  <div className="grid grid-cols-2 gap-1">
+                    {WARDROBE_QUICK_LOOKS.filter(
+                      (ql) =>
+                        wardrobeVariety === 'all' ||
+                        ql.group === 'none' ||
+                        ql.group === wardrobeVariety
+                    ).map((ql) => (
+                      <button
+                        key={ql.id}
+                        onClick={() =>
+                          applyPatch({
+                            stickmanWardrobe: { ...ql.wardrobe },
+                          })
+                        }
+                        className="px-2 py-1 rounded bg-slate-950 hover:bg-slate-800 border border-slate-700 text-left flex items-center gap-1.5 cursor-pointer"
+                      >
+                        <span className="text-xs">{ql.emoji}</span>
+                        <div className="min-w-0 leading-tight">
+                          <div className="text-[10px] font-medium text-slate-200 truncate">
+                            {ql.label}
+                          </div>
+                          <div className="text-[9px] text-slate-400 truncate">
+                            {ql.urdu}
+                          </div>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* 1. HAIRSTYLE SELECTOR + COLOR */}
+                <div className="p-2.5 rounded-lg bg-slate-900/80 border border-slate-800 space-y-2">
+                  <div className="flex items-center justify-between text-xs font-semibold text-sky-200">
+                    <span>1. Hairstyle · ہیئر اسٹائل</span>
+                    <span className="text-[10px] font-mono text-sky-400">
+                      {STICKMAN_HAIR_OPTIONS.find((h) => h.id === activeHair)?.label}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-1 max-h-40 overflow-y-auto pr-0.5">
+                    {filteredHair.map((h) => {
+                      const active = activeHair === h.id;
+                      return (
+                        <button
+                          key={h.id}
+                          onClick={() =>
+                            updateWardrobe({
+                              hairStyle: h.id,
+                              hairColor: wd.hairColor || h.defaultColor,
+                            })
+                          }
+                          className={`px-2 py-1.5 rounded text-left border cursor-pointer flex items-center gap-1.5 ${
+                            active
+                              ? 'bg-sky-500 text-slate-950 font-semibold border-sky-300'
+                              : 'bg-slate-950 border-slate-800 text-slate-200 hover:bg-slate-800'
+                          }`}
+                        >
+                          <span className="text-xs leading-none">{h.emoji}</span>
+                          <div className="min-w-0 leading-tight">
+                            <div className="text-[10px] truncate">{h.label}</div>
+                            <div
+                              className={`text-[9px] truncate ${
+                                active ? 'text-slate-900' : 'text-slate-400'
+                              }`}
+                            >
+                              {h.urdu}
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Hair Color Swatches */}
+                  <div className="flex items-center gap-1 flex-wrap pt-1">
+                    <span className="text-[10px] text-slate-400 mr-1">Color:</span>
+                    {HAIR_COLOR_PRESETS.map((c) => (
+                      <button
+                        key={c}
+                        onClick={() => updateWardrobe({ hairColor: c })}
+                        style={{ backgroundColor: c }}
+                        className={`w-4 h-4 rounded-full border cursor-pointer ${
+                          wd.hairColor === c
+                            ? 'border-amber-400 scale-110'
+                            : 'border-slate-600'
+                        }`}
+                      />
+                    ))}
+                    <input
+                      type="color"
+                      value={wd.hairColor || '#1E293B'}
+                      onChange={(e) => updateWardrobe({ hairColor: e.target.value })}
+                      title="Custom Hair Color"
+                      className="w-5 h-5 rounded bg-transparent border-0 cursor-pointer"
+                    />
+                  </div>
+                </div>
+
+                {/* 2. CLOTHES / OUTFIT SELECTOR + COLORS */}
+                <div className="p-2.5 rounded-lg bg-slate-900/80 border border-slate-800 space-y-2">
+                  <div className="flex items-center justify-between text-xs font-semibold text-emerald-200">
+                    <span>2. Clothes · کپڑے / کلاتھ</span>
+                    <span className="text-[10px] font-mono text-emerald-400">
+                      {STICKMAN_CLOTH_OPTIONS.find((c) => c.id === activeCloth)?.label}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-1 max-h-44 overflow-y-auto pr-0.5">
+                    {filteredCloth.map((cl) => {
+                      const active = activeCloth === cl.id;
+                      return (
+                        <button
+                          key={cl.id}
+                          onClick={() =>
+                            updateWardrobe({
+                              clothStyle: cl.id,
+                              clothColor: cl.defaultColor,
+                              clothSecondaryColor:
+                                cl.defaultSecondaryColor || wd.clothSecondaryColor,
+                            })
+                          }
+                          className={`px-2 py-1.5 rounded text-left border cursor-pointer flex items-center gap-1.5 ${
+                            active
+                              ? 'bg-emerald-500 text-slate-950 font-semibold border-emerald-300'
+                              : 'bg-slate-950 border-slate-800 text-slate-200 hover:bg-slate-800'
+                          }`}
+                        >
+                          <span className="text-xs leading-none">{cl.emoji}</span>
+                          <div className="min-w-0 leading-tight">
+                            <div className="text-[10px] truncate">{cl.label}</div>
+                            <div
+                              className={`text-[9px] truncate ${
+                                active ? 'text-slate-900' : 'text-slate-400'
+                              }`}
+                            >
+                              {cl.urdu}
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Outfit Colors (Top/Dress & Pants/Skirt) */}
+                  <div className="space-y-1.5 pt-1">
+                    <div className="flex items-center gap-1 flex-wrap">
+                      <span className="text-[10px] text-slate-400 mr-1">Top:</span>
+                      {CLOTH_COLOR_PRESETS.map((c) => (
+                        <button
+                          key={c}
+                          onClick={() => updateWardrobe({ clothColor: c })}
+                          style={{ backgroundColor: c }}
+                          className={`w-4 h-4 rounded-full border cursor-pointer ${
+                            wd.clothColor === c
+                              ? 'border-amber-400 scale-110'
+                              : 'border-slate-600'
+                          }`}
+                        />
+                      ))}
+                      <input
+                        type="color"
+                        value={wd.clothColor || '#2563EB'}
+                        onChange={(e) =>
+                          updateWardrobe({ clothColor: e.target.value })
+                        }
+                        title="Custom Shirt/Dress Color"
+                        className="w-5 h-5 rounded bg-transparent border-0 cursor-pointer"
+                      />
+                    </div>
+                    <div className="flex items-center gap-1 flex-wrap">
+                      <span className="text-[10px] text-slate-400 mr-1">Pants:</span>
+                      {CLOTH_COLOR_PRESETS.map((c) => (
+                        <button
+                          key={c}
+                          onClick={() => updateWardrobe({ clothSecondaryColor: c })}
+                          style={{ backgroundColor: c }}
+                          className={`w-4 h-4 rounded-full border cursor-pointer ${
+                            wd.clothSecondaryColor === c
+                              ? 'border-amber-400 scale-110'
+                              : 'border-slate-600'
+                          }`}
+                        />
+                      ))}
+                      <input
+                        type="color"
+                        value={wd.clothSecondaryColor || '#1E293B'}
+                        onChange={(e) =>
+                          updateWardrobe({ clothSecondaryColor: e.target.value })
+                        }
+                        title="Custom Pants/Skirt/Trim Color"
+                        className="w-5 h-5 rounded bg-transparent border-0 cursor-pointer"
+                      />
+                    </div>
+                  </div>
+                </div>
+
+                {/* 3. SHOES SELECTOR + COLOR */}
+                <div className="p-2.5 rounded-lg bg-slate-900/80 border border-slate-800 space-y-2">
+                  <div className="flex items-center justify-between text-xs font-semibold text-rose-200">
+                    <span>3. Shoes · شوز / جوتے</span>
+                    <span className="text-[10px] font-mono text-rose-400">
+                      {STICKMAN_SHOE_OPTIONS.find((s) => s.id === activeShoe)?.label}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-1 max-h-36 overflow-y-auto pr-0.5">
+                    {filteredShoes.map((sh) => {
+                      const active = activeShoe === sh.id;
+                      return (
+                        <button
+                          key={sh.id}
+                          onClick={() =>
+                            updateWardrobe({
+                              shoeStyle: sh.id,
+                              shoeColor: sh.defaultColor,
+                            })
+                          }
+                          className={`px-2 py-1.5 rounded text-left border cursor-pointer flex items-center gap-1.5 ${
+                            active
+                              ? 'bg-rose-500 text-slate-950 font-semibold border-rose-300'
+                              : 'bg-slate-950 border-slate-800 text-slate-200 hover:bg-slate-800'
+                          }`}
+                        >
+                          <span className="text-xs leading-none">{sh.emoji}</span>
+                          <div className="min-w-0 leading-tight">
+                            <div className="text-[10px] truncate">{sh.label}</div>
+                            <div
+                              className={`text-[9px] truncate ${
+                                active ? 'text-slate-900' : 'text-slate-400'
+                              }`}
+                            >
+                              {sh.urdu}
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Shoe Color Swatches */}
+                  <div className="flex items-center gap-1 flex-wrap pt-1">
+                    <span className="text-[10px] text-slate-400 mr-1">Color:</span>
+                    {SHOE_COLOR_PRESETS.map((c) => (
+                      <button
+                        key={c}
+                        onClick={() => updateWardrobe({ shoeColor: c })}
+                        style={{ backgroundColor: c }}
+                        className={`w-4 h-4 rounded-full border cursor-pointer ${
+                          wd.shoeColor === c
+                            ? 'border-amber-400 scale-110'
+                            : 'border-slate-600'
+                        }`}
+                      />
+                    ))}
+                    <input
+                      type="color"
+                      value={wd.shoeColor || '#0F172A'}
+                      onChange={(e) => updateWardrobe({ shoeColor: e.target.value })}
+                      title="Custom Shoe Color"
+                      className="w-5 h-5 rounded bg-transparent border-0 cursor-pointer"
+                    />
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+        </>
+      ) : (
+        <>
+          {/* FACE EXPRESSION CONTROL SECTION */}
+          <div className="space-y-2">
+            <div className="flex items-center justify-between text-xs font-semibold text-slate-200">
+              <span>1. Choose Expression · تاثرات منتخب کریں</span>
+              <span className="text-[10px] font-mono text-sky-400 uppercase">
+                {liveExpression}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 gap-1.5">
+              {FACE_EXPRESSION_LIST.map((exp) => {
+                const isSelected = activeStickman?.faceExpression === exp.id;
+                const isLive = liveExpression === exp.id;
+                return (
+                  <button
+                    key={exp.id}
+                    onClick={() => applyPatch({ faceExpression: exp.id })}
+                    className={`px-2 py-1.5 rounded text-left border transition-colors cursor-pointer flex items-center gap-1.5 ${
+                      isSelected || isLive
+                        ? 'bg-sky-500 text-slate-950 font-semibold border-sky-300 shadow-sm'
+                        : 'bg-slate-900 border-slate-800 text-slate-200 hover:bg-slate-800'
+                    }`}
+                  >
+                    <span className="text-sm leading-none">{exp.emoji}</span>
+                    <div className="min-w-0 leading-tight">
+                      <div className="text-[11px] truncate">{exp.label}</div>
+                      <div
+                        className={`text-[10px] truncate ${
+                          isSelected || isLive
+                            ? 'text-slate-900'
+                            : 'text-slate-400'
+                        }`}
+                      >
+                        {exp.urdu}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Fine Facial Feature Sliders & Toggles */}
+          <div className="p-3 rounded-lg bg-slate-900/90 border border-slate-800 space-y-3">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
+              <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+              <span>2. Customize Eyes, Mouth & Tilt · چہرے کی سیٹنگ</span>
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between text-[11px] mb-1">
+                <span className="text-slate-300">
+                  Eye Size · آنکھوں کا سائز
+                </span>
+                <span className="font-mono text-sky-300 tabular-nums">
+                  {Math.round(eyeScale * 100)}%
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0.6}
+                max={1.6}
+                step={0.05}
+                value={eyeScale}
+                onChange={(e) =>
+                  updateFaceControls({ eyeScale: Number(e.target.value) })
+                }
+                className="w-full accent-sky-400 cursor-pointer"
+              />
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between text-[11px] mb-1">
+                <span className="text-slate-300">Mouth Size · منہ کا سائز</span>
+                <span className="font-mono text-sky-300 tabular-nums">
+                  {Math.round(mouthScale * 100)}%
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0.6}
+                max={1.6}
+                step={0.05}
+                value={mouthScale}
+                onChange={(e) =>
+                  updateFaceControls({ mouthScale: Number(e.target.value) })
+                }
+                className="w-full accent-sky-400 cursor-pointer"
+              />
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between text-[11px] mb-1">
+                <span className="text-slate-300">
+                  Head Tilt · سر کا جھکاؤ
+                </span>
+                <span className="font-mono text-amber-300 tabular-nums">
+                  {headTiltDeg > 0 ? `+${headTiltDeg}°` : `${headTiltDeg}°`}
+                </span>
+              </div>
+              <input
+                type="range"
+                min={-25}
+                max={25}
+                step={1}
+                value={headTiltDeg}
+                onChange={(e) =>
+                  updateFaceControls({ headTiltDeg: Number(e.target.value) })
+                }
+                className="w-full accent-amber-400 cursor-pointer"
+              />
+            </div>
+
+            <div className="grid grid-cols-3 gap-1.5 pt-1">
+              <button
+                onClick={() => updateFaceControls({ autoBlink: !autoBlink })}
+                className={`py-1.5 px-1.5 rounded text-[10px] font-medium border cursor-pointer flex items-center justify-center gap-1 ${
+                  autoBlink
+                    ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
+                    : 'bg-slate-950 border-slate-800 text-slate-400'
+                }`}
+              >
+                <Eye className="w-3 h-3" />
+                <span>Blink {autoBlink ? 'ON' : 'OFF'}</span>
+              </button>
+
+              <button
+                onClick={() =>
+                  updateFaceControls({ cheekBlush: !cheekBlush })
+                }
+                className={`py-1.5 px-1.5 rounded text-[10px] font-medium border cursor-pointer truncate ${
+                  cheekBlush
+                    ? 'bg-pink-500/25 border-pink-400 text-pink-200'
+                    : 'bg-slate-950 border-slate-800 text-slate-400'
+                }`}
+              >
+                😊 Blush
+              </button>
+
+              <button
+                onClick={() => updateFaceControls({ sweatDrop: !sweatDrop })}
+                className={`py-1.5 px-1.5 rounded text-[10px] font-medium border cursor-pointer truncate ${
+                  sweatDrop
+                    ? 'bg-sky-500/25 border-sky-400 text-sky-200'
+                    : 'bg-slate-950 border-slate-800 text-slate-400'
+                }`}
+              >
+                💧 Sweat
+              </button>
+            </div>
+          </div>
+
+          {/* Timeline Keyframes: Change Expression Over Time */}
+          <div className="p-3 rounded-lg bg-indigo-950/20 border border-indigo-500/30 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="flex items-center gap-1.5 text-xs font-semibold text-indigo-200">
+                <Clock className="w-3.5 h-3.5 text-indigo-400" />
+                <span>3. Timeline Expressions · وقت پر فیس بدلیں</span>
+              </span>
+              <span className="font-mono text-[10px] text-indigo-300 tabular-nums">
+                @{currentTime.toFixed(1)}s
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <select
+                value={cueExprToAdd}
+                onChange={(e) =>
+                  setCueExprToAdd(e.target.value as StickmanExpression)
+                }
+                className="flex-1 px-2 py-1.5 rounded bg-slate-900 border border-slate-700 text-[11px] text-white cursor-pointer"
+              >
+                {FACE_EXPRESSION_LIST.map((exp) => (
+                  <option key={exp.id} value={exp.id}>
+                    {exp.emoji} {exp.label} ({exp.urdu})
+                  </option>
+                ))}
+              </select>
+
+              <button
+                onClick={() => handleAddExpressionCue(cueExprToAdd)}
+                className="px-2.5 py-1.5 rounded bg-indigo-500 hover:bg-indigo-400 text-slate-950 font-semibold text-[11px] flex items-center gap-1 cursor-pointer shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>At {currentTime.toFixed(1)}s</span>
+              </button>
+            </div>
+
+            {cues.length > 0 && (
+              <div className="space-y-1.5 pt-1 max-h-40 overflow-y-auto">
+                {cues.map((cue) => (
+                  <div
+                    key={cue.id}
+                    className="flex items-center gap-1.5 p-1.5 rounded bg-slate-900/90 border border-slate-800"
+                  >
+                    <input
+                      type="number"
+                      step={0.5}
+                      min={0}
+                      max={totalDuration}
+                      value={cue.time}
+                      onChange={(e) =>
+                        handleUpdateCue(cue.id, {
+                          time: Math.max(
+                            0,
+                            Math.min(
+                              totalDuration,
+                              Number(e.target.value) || 0
+                            )
+                          ),
+                        })
+                      }
+                      className="w-14 px-1.5 py-1 rounded bg-slate-950 border border-slate-700 text-[11px] font-mono text-indigo-300"
+                    />
+                    <span className="text-[10px] text-slate-500">s</span>
+                    <select
+                      value={cue.expression}
+                      onChange={(e) =>
+                        handleUpdateCue(cue.id, {
+                          expression: e.target.value as StickmanExpression,
+                        })
+                      }
+                      className="flex-1 px-1.5 py-1 rounded bg-slate-950 border border-slate-700 text-[11px] text-slate-100"
+                    >
+                      {FACE_EXPRESSION_LIST.map((exp) => (
+                        <option key={exp.id} value={exp.id}>
+                          {exp.emoji} {exp.label}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      onClick={() => handleDeleteCue(cue.id)}
+                      title="Remove expression cue"
+                      className="p-1 rounded bg-rose-950/60 hover:bg-rose-600 text-rose-300 hover:text-white cursor-pointer"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </>
+      )}
+    </div>
+  );
+};

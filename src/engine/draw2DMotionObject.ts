@@ -1,4 +1,12 @@
-import { SketchStyleMode } from '../types/studio';
+import {
+  CharacterRenderStyle,
+  SketchStyleMode,
+  StickmanAction,
+  StickmanExpression,
+  StickmanFaceControls,
+  StickmanThickness,
+  StickmanWardrobe,
+} from '../types/studio';
 import { RenderParams, shadeHexColor } from './renderers/helpers';
 import { renderVehicleObject } from './renderers/renderVehicles';
 import { renderNatureObject } from './renderers/renderNature';
@@ -13,6 +21,12 @@ import { renderGeneticsExplainerObject } from './renderers/renderGeneticsExplain
 import { renderVirologyAnatomyObject } from './renderers/renderVirologyAnatomy';
 import { renderClinicalSymptomsObject } from './renderers/renderClinicalSymptoms';
 import { renderPublicHealthWorldObject } from './renderers/renderPublicHealthWorld';
+import { renderStickmanObject } from './renderers/renderStickmen';
+import { renderFinanceBusinessObject } from './renderers/renderFinanceBusiness';
+import { renderTechHistoryPeopleLocs } from './renderers/renderTechHistoryPeopleLocs';
+import { renderTechHistoryHardwareProducts } from './renderers/renderTechHistoryHardwareProducts';
+import { renderTechHistorySoftwareFinanceLogos } from './renderers/renderTechHistorySoftwareFinanceLogos';
+import { renderTechHistoryMediaTimelinesConceptsBg } from './renderers/renderTechHistoryMediaTimelinesConceptsBg';
 
 export interface DrawObjectOptions {
   ctx: CanvasRenderingContext2D;
@@ -22,11 +36,18 @@ export interface DrawObjectOptions {
   accentColor: string;
   strokeWidth?: number;
   sketchStyle?: SketchStyleMode;
+  faceExpression?: StickmanExpression;
+  faceControls?: StickmanFaceControls;
+  stickmanBuild?: StickmanThickness;
+  bodyAction?: StickmanAction;
+  secondaryBodyAction?: StickmanAction;
+  characterRenderStyle?: CharacterRenderStyle;
+  stickmanWardrobe?: StickmanWardrobe;
 }
 
 /**
- * Renders 836 100% unique ultra-high-resolution 2D vector graphics & character poses with transparent background
- * and intrinsic mechanical/organic animation (141 Virology/Clinical/Public Health + 40 Genetics/Explainer + 320 Character Poses + 335 Motion Objects).
+ * Renders 1,160 100% unique ultra-high-resolution 2D vector graphics, stickmen & character poses with transparent background
+ * and intrinsic mechanical/organic animation (242 Apple & Tech History + 60 Stickmen + 20 Finance + 141 Virology/Clinical/Public Health + 40 Genetics/Explainer + 320 Character Poses + 337 Motion Objects).
  * In Colored mode, renders full-opacity multi-tone shaded graphics with studio lighting and
  * dark vector contours (zero white scratch lines).
  */
@@ -39,6 +60,13 @@ export function draw2DMotionObject(opts: DrawObjectOptions): void {
     accentColor,
     strokeWidth = 3,
     sketchStyle = 'color-filled',
+    faceExpression,
+    faceControls,
+    stickmanBuild,
+    bodyAction,
+    secondaryBodyAction,
+    characterRenderStyle,
+    stickmanWardrobe,
   } = opts;
 
   const t = Number.isFinite(rawTime) ? Math.max(0, rawTime) : 0;
@@ -112,11 +140,24 @@ export function draw2DMotionObject(opts: DrawObjectOptions): void {
     isColorFilled,
     isOutlineOnly,
     sketchStyle,
+    faceExpression,
+    faceControls,
+    stickmanBuild,
+    bodyAction,
+    secondaryBodyAction,
+    characterRenderStyle,
+    stickmanWardrobe,
     fillAndStroke,
   };
 
-  // Delegate to the bespoke category renderers (836 unique ultra-high-res objects)
+  // Delegate to the bespoke category renderers (1,160 unique ultra-high-res objects)
   const handled =
+    renderTechHistoryPeopleLocs(objectId, params) ||
+    renderTechHistoryHardwareProducts(objectId, params) ||
+    renderTechHistorySoftwareFinanceLogos(objectId, params) ||
+    renderTechHistoryMediaTimelinesConceptsBg(objectId, params) ||
+    renderStickmanObject(objectId, params) ||
+    renderFinanceBusinessObject(objectId, params) ||
     renderVirologyAnatomyObject(objectId, params) ||
     renderClinicalSymptomsObject(objectId, params) ||
     renderPublicHealthWorldObject(objectId, params) ||

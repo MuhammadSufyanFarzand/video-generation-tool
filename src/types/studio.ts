@@ -2,6 +2,9 @@ export type AspectRatioPreset = '16:9' | '9:16' | '1:1';
 
 export type ObjectCategory =
   | 'all'
+  | 'stickman_studio'
+  | 'tech_history_pack'
+  | 'finance_business'
   | 'virology_anatomy'
   | 'clinical_symptoms'
   | 'public_health_world'
@@ -15,6 +18,175 @@ export type ObjectCategory =
   | 'household'
   | 'sports_games'
   | 'abstract_shapes';
+
+export type StickmanThickness = 'thin' | 'med' | 'thick';
+
+export type CharacterRenderStyle = 'stickman' | 'realistic';
+
+export type StickmanAction =
+  | 'standing'
+  | 'walking'
+  | 'running'
+  | 'waving'
+  | 'sitting'
+  | 'thinking'
+  | 'pointing'
+  | 'jumping'
+  | 'sad'
+  | 'celebrating'
+  | 'talking'
+  | 'working'
+  | 'fighting'
+  | 'dancing'
+  | 'sleeping'
+  | 'carrying'
+  | 'presenting'
+  | 'reading'
+  | 'laughing'
+  | 'strong'
+  | 'ex_pushups'
+  | 'ex_squats'
+  | 'ex_situps'
+  | 'ex_jumpingjacks'
+  | 'ex_plank'
+  | 'ex_pullups'
+  | 'ex_dumbbells'
+  | 'ex_barbell'
+  | 'ex_treadmill'
+  | 'ex_jumprope'
+  | 'ex_yoga'
+  | 'ex_lunges'
+  | 'ex_boxing'
+  | 'ex_cycling'
+  | 'fin_saving'
+  | 'fin_counting'
+  | 'fin_thinking'
+  | 'fin_earning'
+  | 'fin_investing'
+  | 'fin_paying'
+  | 'fin_moneybag'
+  | 'fin_broke'
+  | 'fin_rich'
+  | 'fin_budgeting'
+  | 'fin_vault'
+  | 'fin_deal'
+  | 'fin_bills'
+  | 'fin_trading'
+  | 'fin_debt'
+  | 'fin_goal';
+
+export interface StickmanBodyCue {
+  id: string;
+  time: number;
+  duration?: number;
+  action: StickmanAction;
+  secondaryAction?: StickmanAction;
+  expression?: StickmanExpression;
+}
+
+export type StickmanExpression =
+  | 'smile'
+  | 'happy'
+  | 'serious'
+  | 'thinking'
+  | 'sad'
+  | 'angry'
+  | 'surprised'
+  | 'tired'
+  | 'rich'
+  | 'wink';
+
+export interface StickmanExpressionCue {
+  id: string;
+  time: number;
+  expression: StickmanExpression;
+}
+
+export interface StickmanFaceControls {
+  eyeScale?: number;
+  mouthScale?: number;
+  headTiltDeg?: number;
+  autoBlink?: boolean;
+  cheekBlush?: boolean;
+  sweatDrop?: boolean;
+  cues?: StickmanExpressionCue[];
+}
+
+export type StickmanVarietyGroup = 'none' | 'gents' | 'ladies' | 'child';
+
+export type StickmanHairStyle =
+  | 'none'
+  // Gents
+  | 'gents-short'
+  | 'gents-spiky'
+  | 'gents-pompadour'
+  | 'gents-curly'
+  | 'gents-cap'
+  | 'gents-beard'
+  // Ladies
+  | 'ladies-long'
+  | 'ladies-ponytail'
+  | 'ladies-bob'
+  | 'ladies-bun'
+  | 'ladies-braids'
+  | 'ladies-hijab'
+  // Child
+  | 'child-boy-messy'
+  | 'child-boy-cap'
+  | 'child-girl-pigtails'
+  | 'child-girl-headband'
+  | 'child-curl';
+
+export type StickmanClothStyle =
+  | 'none'
+  // Gents
+  | 'gents-tshirt'
+  | 'gents-suit'
+  | 'gents-kurta'
+  | 'gents-hoodie'
+  | 'gents-gym'
+  | 'gents-jacket'
+  // Ladies
+  | 'ladies-dress'
+  | 'ladies-gown'
+  | 'ladies-kurti'
+  | 'ladies-abaya'
+  | 'ladies-blazer'
+  | 'ladies-top-skirt'
+  // Child
+  | 'child-overalls'
+  | 'child-frock'
+  | 'child-school'
+  | 'child-romper'
+  | 'child-superhero';
+
+export type StickmanShoeStyle =
+  | 'none'
+  // Gents
+  | 'gents-sneakers'
+  | 'gents-formal'
+  | 'gents-boots'
+  | 'gents-loafers'
+  // Ladies
+  | 'ladies-heels'
+  | 'ladies-flats'
+  | 'ladies-sandals'
+  | 'ladies-wedge-boots'
+  // Child
+  | 'child-velcro'
+  | 'child-maryjane'
+  | 'child-rainboots'
+  | 'child-lightup';
+
+export interface StickmanWardrobe {
+  hairStyle?: StickmanHairStyle;
+  hairColor?: string;
+  clothStyle?: StickmanClothStyle;
+  clothColor?: string;
+  clothSecondaryColor?: string;
+  shoeStyle?: StickmanShoeStyle;
+  shoeColor?: string;
+}
 
 export type MotionPreset =
   | 'stationary'
@@ -61,6 +233,22 @@ export interface CanvasSceneItem {
   strokeWidth: number;
   /** 'color-filled' (کلر والے) | 'outline-only' (بغیر کلر ڈرائنگ) | 'duotone-ink' */
   sketchStyle: SketchStyleMode;
+  /** Optional custom face expression for Stickmen */
+  faceExpression?: StickmanExpression;
+  /** Fine facial controls & timed expression cues for Stickmen */
+  faceControls?: StickmanFaceControls;
+  /** Optional body thickness override for Stickmen */
+  stickmanBuild?: StickmanThickness;
+  /** Dynamic body motion / pose override for any Stickman (Run, Walk, Sit, Jump, etc.) */
+  bodyAction?: StickmanAction;
+  /** Simultaneous 2nd body action combined with primary (e.g. Read+Think, Walk+Talk) */
+  secondaryBodyAction?: StickmanAction;
+  /** Timeline keyframes to switch Stickman body motions at specific timestamps */
+  bodyActionCues?: StickmanBodyCue[];
+  /** Switch any Stickman between classic Stickman look and Realistic Human figure */
+  characterRenderStyle?: CharacterRenderStyle;
+  /** Independent per-stickman Hairstyle, Clothes, and Shoes (Gents, Ladies, Child varieties) */
+  stickmanWardrobe?: StickmanWardrobe;
   /** Intrinsic animation speed multiplier (e.g. tire spin, clock hands) */
   animSpeed: number;
   /** Stage translation path over clip duration */

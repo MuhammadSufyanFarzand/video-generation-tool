@@ -13,12 +13,17 @@ import {
 } from 'lucide-react';
 import { draw2DMotionObject } from '../engine/draw2DMotionObject';
 import {
+  isStickmanObjectId,
+  STICKMAN_BODY_ACTIONS,
+} from '../engine/renderers/renderStickmen';
+import {
   AspectRatioPreset,
   BackgroundClipItem,
   CameraClipItem,
   CanvasBackgroundConfig,
   CanvasSceneItem,
   MotionPreset,
+  StickmanAction,
 } from '../types/studio';
 
 interface StageViewportProps {
@@ -110,32 +115,24 @@ export function computeItemStageTransform(
   let extraScale = 1;
   let alpha = 1;
 
-  const activeMotionProgress = isPlaying
-    ? clipProgress
-    : (liveIntrinsicClock * 0.18) % 1;
+  // Objects stay 100% static in place unless explicitly given a non-stationary movement path AND playing/scrubbing.
+  // Never oscillate idle/paused objects back-and-forth on liveIntrinsicClock!
+  const shouldApplyPathOffset =
+    isPlaying || (isWithinTimestamp && currentTime > item.startTime + 0.01);
 
-  if (item.motionPreset === 'move-right') {
+  if (item.motionPreset === 'move-right' && shouldApplyPathOffset) {
     const travelSpan = stageWidth * 0.38;
-    const offset = (activeMotionProgress - 0.5) * travelSpan;
-    drawX =
-      item.x * stageWidth +
-      (isPlaying ? offset : Math.sin(liveIntrinsicClock * 1.6) * 28 * hdScale);
-  } else if (item.motionPreset === 'move-left') {
+    drawX = item.x * stageWidth + (clipProgress - 0.5) * travelSpan;
+  } else if (item.motionPreset === 'move-left' && shouldApplyPathOffset) {
     const travelSpan = stageWidth * 0.38;
-    const offset = (0.5 - activeMotionProgress) * travelSpan;
-    drawX =
-      item.x * stageWidth +
-      (isPlaying ? offset : -Math.sin(liveIntrinsicClock * 1.6) * 28 * hdScale);
-  } else if (item.motionPreset === 'float-up') {
+    drawX = item.x * stageWidth + (0.5 - clipProgress) * travelSpan;
+  } else if (item.motionPreset === 'float-up' && shouldApplyPathOffset) {
     const travelSpan = stageHeight * 0.34;
-    const offset = (0.5 - activeMotionProgress) * travelSpan;
-    drawY =
-      item.y * stageHeight +
-      (isPlaying ? offset : -Math.sin(liveIntrinsicClock * 2.0) * 18 * hdScale);
-  } else if (item.motionPreset === 'bounce-in') {
+    drawY = item.y * stageHeight + (0.5 - clipProgress) * travelSpan;
+  } else if (item.motionPreset === 'bounce-in' && isPlaying) {
     const bounceOffset = Math.abs(Math.sin(intrinsicTime * 3.5)) * 26 * hdScale;
     drawY = item.y * stageHeight - bounceOffset;
-  } else if (item.motionPreset === 'orbit-pulse') {
+  } else if (item.motionPreset === 'orbit-pulse' && isPlaying) {
     drawX = item.x * stageWidth + Math.cos(intrinsicTime * 2.2) * 22 * hdScale;
     drawY = item.y * stageHeight + Math.sin(intrinsicTime * 2.2) * 16 * hdScale;
     extraScale = 1 + Math.sin(intrinsicTime * 3.2) * 0.08;
@@ -295,11 +292,13 @@ function computeCameraStageTransform(
       break;
     }
     case 'handheld-shake': {
-      const tClock = isPlaying ? currentTime * 10 : liveIntrinsicClock * 8;
-      zoom = 1 + 0.18 * intensity;
-      panX = Math.sin(tClock * 1.7) * 16 * intensity * hdScale;
-      panY = Math.cos(tClock * 2.3) * 12 * intensity * hdScale;
-      angleRad = Math.sin(tClock * 1.3) * 0.022 * intensity;
+      if (isPlaying || currentTime > cam.startTime + 0.01) {
+        const tClock = currentTime * 10;
+        zoom = 1 + 0.18 * intensity;
+        panX = Math.sin(tClock * 1.7) * 16 * intensity * hdScale;
+        panY = Math.cos(tClock * 2.3) * 12 * intensity * hdScale;
+        angleRad = Math.sin(tClock * 1.3) * 0.022 * intensity;
+      }
       break;
     }
   }
@@ -552,6 +551,45 @@ export const StageViewport: React.FC<StageViewportProps> = ({
                 ? '#0F172A'
                 : item.strokeColor;
 
+            // Resolve timeline body action cue (supporting 2-in-1 secondary action & step expression)
+            let resolvedBodyAction = item.bodyAction;
+            let resolvedSecondaryAction = item.secondaryBodyAction;
+            let latestBodyCueExprTime = -1;
+            let bodyCueExpr = undefined;
+            const bodyCues = item.bodyActionCues;
+            if (bodyCues && bodyCues.length > 0) {
+              const sortedBodyCues = [...bodyCues].sort(
+                (a, b) => a.time - b.time
+              );
+              for (const cue of sortedBodyCues) {
+                if (currentTime >= cue.time - 0.001) {
+                  resolvedBodyAction = cue.action;
+                  resolvedSecondaryAction = cue.secondaryAction;
+                  if (cue.expression) {
+                    latestBodyCueExprTime = cue.time;
+                    bodyCueExpr = cue.expression;
+                  }
+                }
+              }
+            }
+
+            // Resolve timeline expression cue if defined for this timestamp
+            let resolvedFaceExpression = item.faceExpression;
+            let latestFaceCueTime = -1;
+            const cues = item.faceControls?.cues;
+            if (cues && cues.length > 0) {
+              const sortedCues = [...cues].sort((a, b) => a.time - b.time);
+              for (const cue of sortedCues) {
+                if (currentTime >= cue.time - 0.001) {
+                  resolvedFaceExpression = cue.expression;
+                  latestFaceCueTime = cue.time;
+                }
+              }
+            }
+            if (bodyCueExpr && latestBodyCueExprTime >= latestFaceCueTime) {
+              resolvedFaceExpression = bodyCueExpr;
+            }
+
             draw2DMotionObject({
               ctx,
               objectId: item.objectId,
@@ -560,6 +598,13 @@ export const StageViewport: React.FC<StageViewportProps> = ({
               accentColor: item.accentColor,
               strokeWidth: item.strokeWidth,
               sketchStyle: item.sketchStyle,
+              faceExpression: resolvedFaceExpression,
+              faceControls: item.faceControls,
+              stickmanBuild: item.stickmanBuild,
+              bodyAction: resolvedBodyAction,
+              secondaryBodyAction: resolvedSecondaryAction,
+              characterRenderStyle: item.characterRenderStyle,
+              stickmanWardrobe: item.stickmanWardrobe,
             });
 
             ctx.restore();
@@ -670,8 +715,8 @@ export const StageViewport: React.FC<StageViewportProps> = ({
     canvasRef,
   ]);
 
-  // Convert client mouse position to normalized (0..1) and stage pixel coordinates
-  const getStageCoords = (clientX: number, clientY: number) => {
+  // Convert client mouse position to normalized and stage pixel coordinates (unclamped for free resize/move)
+  const getRawStageCoords = (clientX: number, clientY: number) => {
     const canvas = canvasRef.current;
     if (!canvas) {
       return {
@@ -682,14 +727,21 @@ export const StageViewport: React.FC<StageViewportProps> = ({
       };
     }
     const rect = canvas.getBoundingClientRect();
-    const normX = Math.max(
-      0.04,
-      Math.min(0.96, (clientX - rect.left) / rect.width)
-    );
-    const normY = Math.max(
-      0.04,
-      Math.min(0.96, (clientY - rect.top) / rect.height)
-    );
+    const normX = (clientX - rect.left) / rect.width;
+    const normY = (clientY - rect.top) / rect.height;
+    return {
+      normX,
+      normY,
+      stageX: normX * stageWidth,
+      stageY: normY * stageHeight,
+    };
+  };
+
+  // Clamped drop coordinates so newly dragged objects always land inside the visible stage
+  const getDropStageCoords = (clientX: number, clientY: number) => {
+    const raw = getRawStageCoords(clientX, clientY);
+    const normX = Math.max(0.04, Math.min(0.96, raw.normX));
+    const normY = Math.max(0.04, Math.min(0.96, raw.normY));
     return {
       normX,
       normY,
@@ -699,7 +751,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const { stageX, stageY } = getStageCoords(e.clientX, e.clientY);
+    const { stageX, stageY } = getRawStageCoords(e.clientX, e.clientY);
 
     // 1. Check if user grabbed the Top ROTATE Handle or one of the 4 Corner RESIZE handles
     if (selectedItem) {
@@ -764,7 +816,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({
 
       const ix = item.x * stageWidth;
       const iy = item.y * stageHeight;
-      const hitRadius = 72 * item.scale * hdScale;
+      const hitRadius = Math.max(28 * hdScale, 72 * item.scale * hdScale);
 
       if (
         Math.abs(stageX - ix) <= hitRadius &&
@@ -791,7 +843,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
-    const { stageX, stageY } = getStageCoords(e.clientX, e.clientY);
+    const { stageX, stageY } = getRawStageCoords(e.clientX, e.clientY);
 
     if (!interactionRef.current) {
       if (!isPlaying) {
@@ -804,7 +856,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({
           if (!isVisible) continue;
           const ix = item.x * stageWidth;
           const iy = item.y * stageHeight;
-          const hitRadius = 72 * item.scale * hdScale;
+          const hitRadius = Math.max(28 * hdScale, 72 * item.scale * hdScale);
           if (
             Math.abs(stageX - ix) <= hitRadius &&
             Math.abs(stageY - iy) <= hitRadius
@@ -832,28 +884,28 @@ export const StageViewport: React.FC<StageViewportProps> = ({
       const { instanceId, centerX, centerY, initialDist, initialScale } =
         interactionRef.current;
       const currentDist = Math.max(
-        15,
+        10,
         Math.hypot(stageX - centerX, stageY - centerY)
       );
       const nextScale = Math.max(
-        0.25,
-        Math.min(3.5, initialScale * (currentDist / initialDist))
+        0.05,
+        Math.min(25.0, initialScale * (currentDist / initialDist))
       );
       onUpdateItem(instanceId, {
         scale: Number(nextScale.toFixed(2)),
       });
     } else {
       const newNormX = Math.max(
-        0.05,
+        -0.4,
         Math.min(
-          0.95,
+          1.4,
           (stageX - interactionRef.current.offsetX) / stageWidth
         )
       );
       const newNormY = Math.max(
-        0.05,
+        -0.4,
         Math.min(
-          0.95,
+          1.4,
           (stageY - interactionRef.current.offsetY) / stageHeight
         )
       );
@@ -871,14 +923,14 @@ export const StageViewport: React.FC<StageViewportProps> = ({
     }
   };
 
-  // Mouse wheel over canvas scales the currently selected object
+  // Mouse wheel over canvas scales the currently selected object proportionally (5% to 2500%)
   const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
     if (!selectedItem || isPlaying) return;
     e.preventDefault();
-    const delta = e.deltaY < 0 ? 0.1 : -0.1;
+    const factor = e.deltaY < 0 ? 1.1 : 0.9;
     const nextScale = Math.max(
-      0.25,
-      Math.min(3.5, Number((selectedItem.scale + delta).toFixed(2)))
+      0.05,
+      Math.min(25.0, Number((selectedItem.scale * factor).toFixed(2)))
     );
     onUpdateItem(selectedItem.instanceId, { scale: nextScale });
   };
@@ -907,7 +959,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({
 
     const objectId = e.dataTransfer.getData('application/x-sketchmotion-object');
     if (!objectId) return;
-    const { normX, normY } = getStageCoords(e.clientX, e.clientY);
+    const { normX, normY } = getDropStageCoords(e.clientX, e.clientY);
     onDropNewObject(objectId, Number(normX.toFixed(3)), Number(normY.toFixed(3)));
   };
 
@@ -921,7 +973,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({
       {/* Floating Quick Size, Rotate & Color/Outline Bar for Selected Object */}
       {selectedItem && !isPlaying && !isExportingVideo && (
         <div className="mb-2.5 px-3 py-1.5 rounded-lg bg-slate-900/95 border border-slate-700/80 flex items-center flex-wrap gap-2.5 shadow-lg z-10">
-          {/* Size Controls */}
+          {/* Size Controls (5% – 2500%) */}
           <div className="flex items-center gap-1.5">
             <span className="text-xs font-medium text-amber-300">
               Size:
@@ -930,8 +982,8 @@ export const StageViewport: React.FC<StageViewportProps> = ({
               onClick={() =>
                 onUpdateItem(selectedItem.instanceId, {
                   scale: Math.max(
-                    0.25,
-                    Number((selectedItem.scale - 0.15).toFixed(2))
+                    0.05,
+                    Number((selectedItem.scale / 1.15).toFixed(2))
                   ),
                 })
               }
@@ -943,10 +995,10 @@ export const StageViewport: React.FC<StageViewportProps> = ({
 
             <input
               type="range"
-              min={0.25}
-              max={3.5}
+              min={0.05}
+              max={12.0}
               step={0.05}
-              value={selectedItem.scale}
+              value={Math.min(12.0, selectedItem.scale)}
               onChange={(e) =>
                 onUpdateItem(selectedItem.instanceId, {
                   scale: Number(e.target.value),
@@ -959,8 +1011,8 @@ export const StageViewport: React.FC<StageViewportProps> = ({
               onClick={() =>
                 onUpdateItem(selectedItem.instanceId, {
                   scale: Math.min(
-                    3.5,
-                    Number((selectedItem.scale + 0.15).toFixed(2))
+                    25.0,
+                    Number((selectedItem.scale * 1.15).toFixed(2))
                   ),
                 })
               }
@@ -970,9 +1022,24 @@ export const StageViewport: React.FC<StageViewportProps> = ({
               <ZoomIn className="w-3.5 h-3.5" />
             </button>
 
-            <span className="font-mono text-xs text-white tabular-nums w-10 text-right">
-              {Math.round(selectedItem.scale * 100)}%
-            </span>
+            <input
+              type="number"
+              min={5}
+              max={2500}
+              step={10}
+              value={Math.round(selectedItem.scale * 100)}
+              onChange={(e) => {
+                const pct = Math.max(
+                  5,
+                  Math.min(2500, Number(e.target.value) || 100)
+                );
+                onUpdateItem(selectedItem.instanceId, {
+                  scale: Number((pct / 100).toFixed(2)),
+                });
+              }}
+              className="w-14 px-1 py-0.5 rounded bg-slate-800 border border-amber-500/40 font-mono text-xs text-white tabular-nums text-right focus:outline-none focus:border-amber-400"
+            />
+            <span className="text-[11px] font-mono text-slate-400">%</span>
           </div>
 
           <div className="h-4 w-[1px] bg-slate-700" />
@@ -1038,6 +1105,57 @@ export const StageViewport: React.FC<StageViewportProps> = ({
           </div>
 
           <div className="h-4 w-[1px] bg-slate-700" />
+
+          {/* Quick Body Action + Realistic/Stickman Switch for Stickmen */}
+          {isStickmanObjectId(selectedItem.objectId) && (
+            <>
+              <div className="flex items-center gap-1.5">
+                <span className="text-xs font-medium text-sky-300">
+                  Pose/Motion:
+                </span>
+                <select
+                  value={selectedItem.bodyAction || ''}
+                  onChange={(e) =>
+                    onUpdateItem(selectedItem.instanceId, {
+                      bodyAction: (e.target.value || undefined) as
+                        | StickmanAction
+                        | undefined,
+                    })
+                  }
+                  className="px-2 py-1 rounded bg-slate-800 border border-sky-500/40 text-xs text-sky-100 font-medium cursor-pointer focus:outline-none focus:border-sky-400"
+                >
+                  <option value="">Default Pose</option>
+                  {STICKMAN_BODY_ACTIONS.map((actMeta) => (
+                    <option key={actMeta.id} value={actMeta.id}>
+                      {actMeta.emoji} {actMeta.label} ({actMeta.urdu})
+                    </option>
+                  ))}
+                </select>
+
+                <button
+                  onClick={() =>
+                    onUpdateItem(selectedItem.instanceId, {
+                      characterRenderStyle:
+                        selectedItem.characterRenderStyle === 'realistic'
+                          ? 'stickman'
+                          : 'realistic',
+                    })
+                  }
+                  title="Switch between Stickman and Realistic look"
+                  className={`px-2 py-1 rounded text-xs font-semibold border cursor-pointer transition-colors ${
+                    selectedItem.characterRenderStyle === 'realistic'
+                      ? 'bg-amber-500 text-slate-950 border-amber-300'
+                      : 'bg-slate-800 text-slate-200 border-slate-700 hover:border-amber-400'
+                  }`}
+                >
+                  {selectedItem.characterRenderStyle === 'realistic'
+                    ? '🧑 Realistic'
+                    : '🤍 Stickman'}
+                </button>
+              </div>
+              <div className="h-4 w-[1px] bg-slate-700" />
+            </>
+          )}
 
           {/* Quick Per-Copy Movement Selector (ہر کاپی کی الگ موومنٹ) */}
           <div className="flex items-center gap-1.5">

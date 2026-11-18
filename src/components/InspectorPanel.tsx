@@ -25,6 +25,8 @@ import {
   RotateCw,
   Shuffle,
   Camera,
+  Shirt,
+  Smile,
 } from 'lucide-react';
 import {
   AspectRatioPreset,
@@ -36,13 +38,47 @@ import {
   CanvasSceneItem,
   MotionPreset,
   SketchStyleMode,
+  StickmanAction,
+  StickmanClothStyle,
+  StickmanExpression,
+  StickmanHairStyle,
+  StickmanShoeStyle,
+  StickmanThickness,
 } from '../types/studio';
+import { STICKMAN_BODY_ACTIONS } from '../engine/renderers/renderStickmen';
+import {
+  STICKMAN_CLOTH_OPTIONS,
+  STICKMAN_HAIR_OPTIONS,
+  STICKMAN_SHOE_OPTIONS,
+} from '../data/stickmanWardrobeCatalog';
+
+import { FaceExpressionControlPanel } from './FaceExpressionControlPanel';
+
+const STICKMAN_EXPRESSION_OPTIONS: {
+  id: StickmanExpression;
+  emoji: string;
+  label: string;
+  urdu: string;
+}[] = [
+  { id: 'smile', emoji: '🙂', label: 'Smile', urdu: 'مسکراہٹ' },
+  { id: 'happy', emoji: '😄', label: 'Happy', urdu: 'خوش / ہنسی' },
+  { id: 'serious', emoji: '😐', label: 'Serious', urdu: 'سنجیدہ' },
+  { id: 'thinking', emoji: '🤔', label: 'Thinking', urdu: 'سوچتا ہوا' },
+  { id: 'sad', emoji: '😟', label: 'Sad', urdu: 'اداس / پریشان' },
+  { id: 'angry', emoji: '😠', label: 'Angry', urdu: 'غصہ' },
+  { id: 'surprised', emoji: '😮', label: 'Surprised', urdu: 'حیران' },
+  { id: 'tired', emoji: '😓', label: 'Tired', urdu: 'تھکا / پسینہ' },
+  { id: 'rich', emoji: '🤑', label: 'Money $', urdu: 'پیسوں والا' },
+  { id: 'wink', emoji: '😉', label: 'Wink', urdu: 'پراعتماد' },
+];
 
 interface InspectorPanelProps {
   selectedItem: CanvasSceneItem | null;
   allItems: CanvasSceneItem[];
   onSelectInstance: (id: string | null) => void;
   onUpdateItem: (id: string, patch: Partial<CanvasSceneItem>) => void;
+  onQuickAddStickman: () => void;
+  onOpenSubCanvasForItem?: (item: CanvasSceneItem) => void;
   onDeleteItem: (id: string) => void;
   onDuplicateItem: (
     id: string,
@@ -73,7 +109,11 @@ interface InspectorPanelProps {
   onChangeAspectRatio: (ratio: AspectRatioPreset) => void;
   backgroundConfig: CanvasBackgroundConfig;
   onChangeBackgroundConfig: (patch: Partial<CanvasBackgroundConfig>) => void;
+  currentTime: number;
   totalDuration: number;
+  activeTab: 'inspector' | 'face-control';
+  onChangeTab: (tab: 'inspector' | 'face-control') => void;
+  openFaceSignal: number;
   onLoadStoryPreset: (
     presetId: 'city-drive' | 'time-story' | 'voice-explainer'
   ) => void;
@@ -111,6 +151,8 @@ const MOTION_PRESET_OPTIONS: {
 ];
 
 const ACCENT_SWATCHES = [
+  '#FFFFFF',
+  '#EF4444',
   '#38BDF8',
   '#F59E0B',
   '#10B981',
@@ -126,6 +168,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   allItems,
   onSelectInstance,
   onUpdateItem,
+  onQuickAddStickman,
+  onOpenSubCanvasForItem,
   onDeleteItem,
   onDuplicateItem,
   onDiversifyCopiesMovement,
@@ -149,13 +193,24 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onChangeAspectRatio,
   backgroundConfig,
   onChangeBackgroundConfig,
+  currentTime,
   totalDuration,
+  activeTab,
+  onChangeTab,
+  openFaceSignal,
   onLoadStoryPreset,
 }) => {
   const [isMinimized, setIsMinimized] = useState<boolean>(false);
   const bgUploadInputRef = useRef<HTMLInputElement | null>(null);
   const bgReplaceInputRef = useRef<HTMLInputElement | null>(null);
   const [replacingBgId, setReplacingBgId] = useState<string | null>(null);
+  const [openWardrobeSignal, setOpenWardrobeSignal] = useState<number>(0);
+
+  React.useEffect(() => {
+    if (openFaceSignal > 0) {
+      setIsMinimized(false);
+    }
+  }, [openFaceSignal]);
 
   const selectedBgClip =
     backgroundClips.find((b) => b.id === selectedBgClipId) || null;
@@ -177,6 +232,17 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           className="w-9 h-9 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 flex items-center justify-center shadow-md transition-colors cursor-pointer"
         >
           <PanelRightOpen className="w-4 h-4" />
+        </button>
+
+        <button
+          onClick={() => {
+            onChangeTab('face-control');
+            setIsMinimized(false);
+          }}
+          title="Open Face Expression Studio (فیس ایکسپریشن کنٹرول)"
+          className="w-9 h-9 rounded-lg bg-sky-500/20 hover:bg-sky-500 border border-sky-400/50 text-sky-300 hover:text-slate-950 flex items-center justify-center transition-colors cursor-pointer"
+        >
+          <Smile className="w-4 h-4" />
         </button>
 
         <button
@@ -238,24 +304,66 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         className="hidden"
       />
 
-      {/* Top Minimize Bar for Right Inspector Panel */}
-      <div className="h-10 px-3.5 border-b border-slate-800 bg-[#090D16] flex items-center justify-between gap-2 shrink-0">
-        <span className="text-xs font-semibold text-slate-200 truncate">
-          Object, Camera & Background
-        </span>
-        <button
-          onClick={() => setIsMinimized(true)}
-          title="Minimize Right Box (سیٹ کرنے کے بعد منیمائز کریں)"
-          className="flex items-center gap-1 px-2.5 py-1 rounded bg-slate-800 hover:bg-amber-500 hover:text-slate-950 text-slate-200 text-[11px] font-medium transition-colors cursor-pointer shrink-0"
-        >
-          <span>Minimize · چھپائیں</span>
-          <PanelRightClose className="w-3.5 h-3.5" />
-        </button>
+      {/* Top Minimize Bar + Dedicated Mode Tabs (Object/Camera vs Face Expression Studio) */}
+      <div className="border-b border-slate-800 bg-[#090D16] shrink-0">
+        <div className="h-10 px-3.5 flex items-center justify-between gap-2">
+          <span className="text-xs font-semibold text-slate-200 truncate">
+            {activeTab === 'face-control'
+              ? 'Face & Body Studio'
+              : 'Object, Camera & BG'}
+          </span>
+          <button
+            onClick={() => setIsMinimized(true)}
+            title="Minimize Right Box (سیٹ کرنے کے بعد منیمائز کریں)"
+            className="flex items-center gap-1 px-2.5 py-1 rounded bg-slate-800 hover:bg-amber-500 hover:text-slate-950 text-slate-200 text-[11px] font-medium transition-colors cursor-pointer shrink-0"
+          >
+            <span>Minimize · چھپائیں</span>
+            <PanelRightClose className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        <div className="px-2.5 pb-2 grid grid-cols-2 gap-1.5">
+          <button
+            onClick={() => onChangeTab('inspector')}
+            className={`py-1.5 px-2 rounded-md text-[11px] font-semibold transition-colors cursor-pointer truncate border ${
+              activeTab === 'inspector'
+                ? 'bg-amber-500 text-slate-950 border-amber-400 shadow-sm'
+                : 'bg-slate-900 text-slate-300 border-slate-800 hover:text-white'
+            }`}
+          >
+            Object & Camera
+          </button>
+          <button
+            onClick={() => onChangeTab('face-control')}
+            className={`py-1.5 px-2 rounded-md text-[11px] font-semibold transition-colors cursor-pointer truncate border flex items-center justify-center gap-1 ${
+              activeTab === 'face-control'
+                ? 'bg-sky-500 text-slate-950 border-sky-300 shadow-sm'
+                : 'bg-slate-900 text-sky-300 border-slate-800 hover:border-sky-500/40 hover:text-white'
+            }`}
+          >
+            <Smile className="w-3.5 h-3.5 shrink-0" />
+            <span>Face & Body</span>
+          </button>
+        </div>
       </div>
 
       {/* Scrollable Inspector Body */}
       <div className="flex-1 overflow-y-auto">
-        {/* Section 1: Screen Size / Aspect Ratio (YouTube Long 16:9 vs YouTube Shorts 9:16) */}
+        {activeTab === 'face-control' ? (
+          <FaceExpressionControlPanel
+            allItems={allItems}
+            selectedItem={selectedItem}
+            currentTime={currentTime}
+            totalDuration={totalDuration}
+            onSelectInstance={onSelectInstance}
+            onUpdateItem={onUpdateItem}
+            onQuickAddStickman={onQuickAddStickman}
+            onOpenSubCanvasForItem={onOpenSubCanvasForItem}
+            openWardrobeSignal={openWardrobeSignal}
+          />
+        ) : (
+          <>
+            {/* Section 1: Screen Size / Aspect Ratio (YouTube Long 16:9 vs YouTube Shorts 9:16) */}
         <div className="p-4 border-b border-slate-800">
           <div className="flex items-center justify-between mb-2.5">
             <h2 className="text-xs font-semibold text-slate-200">
@@ -731,6 +839,300 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               </div>
             </div>
 
+            {/* Stickman Face Expression & Body Build Switcher (فیس ایکسپریشن اور باڈی سائز تبدیل کریں) */}
+            {(selectedItem.objectId.startsWith('stickman-') ||
+              selectedItem.objectId === 'thick-white-stickman') && (
+              <div className="p-3 rounded-lg bg-sky-500/10 border border-sky-500/30 space-y-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="flex items-center gap-1.5 text-xs font-semibold text-sky-200">
+                    <Smile className="w-3.5 h-3.5 text-sky-400" />
+                    <span>Face Expression · فیس ایکسپریشن بدلیں</span>
+                  </span>
+                  {selectedItem.faceExpression && (
+                    <button
+                      onClick={() =>
+                        onUpdateItem(selectedItem.instanceId, {
+                          faceExpression: undefined,
+                        })
+                      }
+                      className="text-[10px] text-slate-400 hover:text-white underline cursor-pointer"
+                    >
+                      Auto
+                    </button>
+                  )}
+                </div>
+
+                <div className="grid grid-cols-2 gap-1.5">
+                  {STICKMAN_EXPRESSION_OPTIONS.map((exp) => {
+                    const isActive = selectedItem.faceExpression === exp.id;
+                    return (
+                      <button
+                        key={exp.id}
+                        onClick={() =>
+                          onUpdateItem(selectedItem.instanceId, {
+                            faceExpression: exp.id,
+                          })
+                        }
+                        className={`px-2 py-1.5 rounded text-left border transition-colors cursor-pointer flex items-center gap-1.5 ${
+                          isActive
+                            ? 'bg-sky-500 text-slate-950 font-semibold border-sky-300 shadow-sm'
+                            : 'bg-slate-900 border-slate-800 text-slate-200 hover:bg-slate-800'
+                        }`}
+                      >
+                        <span className="text-sm leading-none">{exp.emoji}</span>
+                        <div className="min-w-0 leading-tight">
+                          <div className="text-[11px] truncate">{exp.label}</div>
+                          <div
+                            className={`text-[10px] truncate ${
+                              isActive ? 'text-slate-900' : 'text-slate-400'
+                            }`}
+                          >
+                            {exp.urdu}
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Body Motion Switcher (Run, Walk, Sit, Jump, All 49 Actions) + Stickman vs Realistic */}
+                <div className="pt-2 border-t border-sky-500/20 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-semibold text-emerald-300">
+                      Body Motion · جسم کی حرکت بدلیں
+                    </span>
+                    <button
+                      onClick={() => onChangeTab('face-control')}
+                      className="text-[10px] text-sky-300 hover:underline cursor-pointer"
+                    >
+                      Timeline Cues →
+                    </button>
+                  </div>
+
+                  {/* Quick Stickman vs Realistic Style Toggle */}
+                  <div className="grid grid-cols-2 gap-1.5">
+                    <button
+                      onClick={() =>
+                        onUpdateItem(selectedItem.instanceId, {
+                          characterRenderStyle: 'stickman',
+                        })
+                      }
+                      className={`py-1 px-1.5 rounded text-[10px] font-semibold border cursor-pointer ${
+                        (selectedItem.characterRenderStyle || 'stickman') ===
+                        'stickman'
+                          ? 'bg-white text-slate-950 border-white'
+                          : 'bg-slate-900 border-slate-800 text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      🤍 Stickman
+                    </button>
+                    <button
+                      onClick={() =>
+                        onUpdateItem(selectedItem.instanceId, {
+                          characterRenderStyle: 'realistic',
+                        })
+                      }
+                      className={`py-1 px-1.5 rounded text-[10px] font-semibold border cursor-pointer ${
+                        selectedItem.characterRenderStyle === 'realistic'
+                          ? 'bg-amber-500 text-slate-950 border-amber-300'
+                          : 'bg-slate-900 border-slate-800 text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      🧑 Realistic
+                    </button>
+                  </div>
+
+                  {/* Quick One-Tap Motions (Stand, Walk, Run, Sit, Wave, Jump, Dance, Work) */}
+                  <div className="grid grid-cols-4 gap-1">
+                    {(
+                      [
+                        { id: 'standing', label: 'Stand' },
+                        { id: 'walking', label: 'Walk' },
+                        { id: 'running', label: 'Run' },
+                        { id: 'sitting', label: 'Sit' },
+                        { id: 'waving', label: 'Wave' },
+                        { id: 'jumping', label: 'Jump' },
+                        { id: 'dancing', label: 'Dance' },
+                        { id: 'working', label: 'Work' },
+                      ] as { id: StickmanAction; label: string }[]
+                    ).map((qm) => {
+                      const active = selectedItem.bodyAction === qm.id;
+                      return (
+                        <button
+                          key={qm.id}
+                          onClick={() =>
+                            onUpdateItem(selectedItem.instanceId, {
+                              bodyAction: qm.id,
+                            })
+                          }
+                          className={`py-1 px-1 rounded text-[10px] font-medium border cursor-pointer truncate ${
+                            active
+                              ? 'bg-emerald-500 text-slate-950 font-semibold border-emerald-300'
+                              : 'bg-slate-900 border-slate-800 text-slate-200 hover:bg-slate-800'
+                          }`}
+                        >
+                          {qm.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Full 49-Motion Dropdown */}
+                  <select
+                    value={selectedItem.bodyAction || ''}
+                    onChange={(e) =>
+                      onUpdateItem(selectedItem.instanceId, {
+                        bodyAction: (e.target.value || undefined) as
+                          | StickmanAction
+                          | undefined,
+                      })
+                    }
+                    className="w-full px-2 py-1.5 rounded bg-slate-950 border border-slate-700 text-[11px] text-emerald-200 font-medium cursor-pointer"
+                  >
+                    <option value="">Default Pose (اصل اسٹائل)</option>
+                    {STICKMAN_BODY_ACTIONS.map((a) => (
+                      <option key={a.id} value={a.id}>
+                        {a.emoji} {a.label} — {a.urdu}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="pt-2 border-t border-sky-500/20 space-y-1.5">
+                  <span className="text-[11px] font-medium text-sky-200 block">
+                    Body Size · پتلا یا موٹا کریں (چہرہ سیم رہے گا)
+                  </span>
+                  <div className="grid grid-cols-4 gap-1">
+                    {(
+                      [
+                        { id: undefined, label: 'Auto' },
+                        { id: 'thin', label: 'Thin · پتلا' },
+                        { id: 'med', label: 'Med' },
+                        { id: 'thick', label: 'Thick · موٹا' },
+                      ] as { id: StickmanThickness | undefined; label: string }[]
+                    ).map((bld) => {
+                      const active = selectedItem.stickmanBuild === bld.id;
+                      return (
+                        <button
+                          key={bld.label}
+                          onClick={() =>
+                            onUpdateItem(selectedItem.instanceId, {
+                              stickmanBuild: bld.id,
+                            })
+                          }
+                          className={`py-1 px-1 rounded text-[10px] font-medium border cursor-pointer truncate ${
+                            active
+                              ? 'bg-white text-slate-950 font-semibold border-white'
+                              : 'bg-slate-900 border-slate-800 text-slate-300 hover:text-white'
+                          }`}
+                        >
+                          {bld.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Hair, Clothes & Shoes Quick Switcher (Gents / Ladies / Child) */}
+                <div className="pt-2 border-t border-sky-500/20 space-y-2">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="flex items-center gap-1 text-[11px] font-semibold text-amber-300">
+                      <Shirt className="w-3.5 h-3.5 text-amber-400" />
+                      <span>Hair, Clothes & Shoes · بال، کپڑے، شوز</span>
+                    </span>
+                    <button
+                      onClick={() => {
+                        setOpenWardrobeSignal((s) => s + 1);
+                        onChangeTab('face-control');
+                      }}
+                      className="text-[10px] text-amber-300 hover:underline cursor-pointer shrink-0"
+                    >
+                      All Styles →
+                    </button>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <select
+                      value={selectedItem.stickmanWardrobe?.hairStyle || 'none'}
+                      onChange={(e) => {
+                        const hairStyle = e.target.value as StickmanHairStyle;
+                        const meta = STICKMAN_HAIR_OPTIONS.find(
+                          (h) => h.id === hairStyle
+                        );
+                        onUpdateItem(selectedItem.instanceId, {
+                          stickmanWardrobe: {
+                            ...(selectedItem.stickmanWardrobe || {}),
+                            hairStyle,
+                            hairColor:
+                              selectedItem.stickmanWardrobe?.hairColor ||
+                              meta?.defaultColor ||
+                              '#1E293B',
+                          },
+                        });
+                      }}
+                      className="w-full px-2 py-1.5 rounded bg-slate-950 border border-slate-700 text-[11px] text-sky-200 font-medium cursor-pointer"
+                    >
+                      {STICKMAN_HAIR_OPTIONS.map((h) => (
+                        <option key={h.id} value={h.id}>
+                          {h.emoji} Hair: {h.label} — {h.urdu}
+                        </option>
+                      ))}
+                    </select>
+
+                    <select
+                      value={selectedItem.stickmanWardrobe?.clothStyle || 'none'}
+                      onChange={(e) => {
+                        const clothStyle = e.target.value as StickmanClothStyle;
+                        const meta = STICKMAN_CLOTH_OPTIONS.find(
+                          (c) => c.id === clothStyle
+                        );
+                        onUpdateItem(selectedItem.instanceId, {
+                          stickmanWardrobe: {
+                            ...(selectedItem.stickmanWardrobe || {}),
+                            clothStyle,
+                            clothColor: meta?.defaultColor || '#2563EB',
+                            clothSecondaryColor:
+                              meta?.defaultSecondaryColor || '#1E293B',
+                          },
+                        });
+                      }}
+                      className="w-full px-2 py-1.5 rounded bg-slate-950 border border-slate-700 text-[11px] text-emerald-200 font-medium cursor-pointer"
+                    >
+                      {STICKMAN_CLOTH_OPTIONS.map((cl) => (
+                        <option key={cl.id} value={cl.id}>
+                          {cl.emoji} Cloth: {cl.label} — {cl.urdu}
+                        </option>
+                      ))}
+                    </select>
+
+                    <select
+                      value={selectedItem.stickmanWardrobe?.shoeStyle || 'none'}
+                      onChange={(e) => {
+                        const shoeStyle = e.target.value as StickmanShoeStyle;
+                        const meta = STICKMAN_SHOE_OPTIONS.find(
+                          (s) => s.id === shoeStyle
+                        );
+                        onUpdateItem(selectedItem.instanceId, {
+                          stickmanWardrobe: {
+                            ...(selectedItem.stickmanWardrobe || {}),
+                            shoeStyle,
+                            shoeColor: meta?.defaultColor || '#0F172A',
+                          },
+                        });
+                      }}
+                      className="w-full px-2 py-1.5 rounded bg-slate-950 border border-slate-700 text-[11px] text-rose-200 font-medium cursor-pointer"
+                    >
+                      {STICKMAN_SHOE_OPTIONS.map((sh) => (
+                        <option key={sh.id} value={sh.id}>
+                          {sh.emoji} Shoes: {sh.label} — {sh.urdu}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              </div>
+            )}
+
             {/* 0. Multiple Copies & Per-Copy Movement Manager (ملٹیپل کاپیز اور ہر کاپی کی علیحدہ موومنٹ) */}
             <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 space-y-2.5">
               <div className="flex items-center justify-between">
@@ -858,24 +1260,41 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               )}
             </div>
 
-            {/* 1. Object Size / Scale Controls (چھوٹا بڑا کرنے کا فیچر) */}
+            {/* 1. Object Size / Scale Controls (اپنی مرضی سے سائز چھوٹا یا بہت بڑا کریں) */}
             <div className="space-y-2 pb-3 border-b border-slate-800">
-              <div className="flex items-center justify-between text-xs">
+              <div className="flex items-center justify-between gap-2 text-xs">
                 <span className="flex items-center gap-1.5 font-semibold text-slate-200">
                   <Maximize2 className="w-3.5 h-3.5 text-amber-400" />
-                  <span>Object Size · سائز چھوٹا بڑا کریں</span>
+                  <span>Object Size · سائز</span>
                 </span>
-                <span className="font-mono text-xs text-amber-300 font-semibold tabular-nums">
-                  {Math.round(selectedItem.scale * 100)}%
-                </span>
+                <div className="flex items-center gap-1">
+                  <input
+                    type="number"
+                    min={5}
+                    max={2500}
+                    step={10}
+                    value={Math.round(selectedItem.scale * 100)}
+                    onChange={(e) => {
+                      const pct = Math.max(
+                        5,
+                        Math.min(2500, Number(e.target.value) || 100)
+                      );
+                      onUpdateItem(selectedItem.instanceId, {
+                        scale: Number((pct / 100).toFixed(2)),
+                      });
+                    }}
+                    className="w-16 px-1.5 py-0.5 rounded bg-slate-900 border border-amber-500/40 font-mono text-xs text-amber-300 font-semibold tabular-nums text-right focus:outline-none focus:border-amber-400"
+                  />
+                  <span className="text-[11px] font-mono text-slate-400">%</span>
+                </div>
               </div>
 
               <input
                 type="range"
-                min={0.25}
-                max={3.5}
+                min={0.05}
+                max={12.0}
                 step={0.05}
-                value={selectedItem.scale}
+                value={Math.min(12.0, selectedItem.scale)}
                 onChange={(e) =>
                   onUpdateItem(selectedItem.instanceId, {
                     scale: Number(e.target.value),
@@ -884,12 +1303,13 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 className="w-full accent-amber-400 cursor-pointer"
               />
 
-              <div className="grid grid-cols-4 gap-1.5 pt-1">
+              <div className="grid grid-cols-5 gap-1 pt-1">
                 {[
                   { label: '50%', val: 0.5 },
                   { label: '100%', val: 1.0 },
-                  { label: '150%', val: 1.5 },
-                  { label: '220%', val: 2.2 },
+                  { label: '200%', val: 2.0 },
+                  { label: '400%', val: 4.0 },
+                  { label: '700%', val: 7.0 },
                 ].map((preset) => (
                   <button
                     key={preset.label}
@@ -898,7 +1318,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                         scale: preset.val,
                       })
                     }
-                    className={`py-1 rounded text-xs font-mono tabular-nums border cursor-pointer transition-colors ${
+                    className={`py-1 rounded text-[10px] font-mono tabular-nums border cursor-pointer transition-colors ${
                       Math.abs(selectedItem.scale - preset.val) < 0.08
                         ? 'bg-amber-500 text-slate-950 font-semibold border-amber-400'
                         : 'bg-slate-900 border-slate-800 text-slate-300 hover:bg-slate-800'
@@ -1026,23 +1446,48 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               </div>
 
               {selectedItem.sketchStyle !== 'outline-only' && (
-                <div className="flex items-center gap-1.5 pt-1">
-                  {ACCENT_SWATCHES.map((hex) => (
-                    <button
-                      key={hex}
-                      onClick={() =>
-                        onUpdateItem(selectedItem.instanceId, {
-                          accentColor: hex,
-                        })
-                      }
-                      style={{ backgroundColor: hex }}
-                      className={`w-6 h-6 rounded-full cursor-pointer transition-transform ${
-                        selectedItem.accentColor.toUpperCase() === hex
-                          ? 'scale-110 ring-2 ring-white'
-                          : 'opacity-80 hover:opacity-100'
-                      }`}
-                    />
-                  ))}
+                <div className="space-y-2 pt-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {ACCENT_SWATCHES.map((hex) => (
+                      <button
+                        key={hex}
+                        title={hex}
+                        onClick={() =>
+                          onUpdateItem(selectedItem.instanceId, {
+                            accentColor: hex,
+                          })
+                        }
+                        style={{ backgroundColor: hex }}
+                        className={`w-6 h-6 rounded-full cursor-pointer transition-transform border border-slate-600/70 ${
+                          selectedItem.accentColor.toUpperCase() === hex
+                            ? 'scale-110 ring-2 ring-emerald-400'
+                            : 'opacity-85 hover:opacity-100'
+                        }`}
+                      />
+                    ))}
+                  </div>
+                  <label className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-800 text-[11px] text-slate-200 cursor-pointer">
+                    <span>Custom Color · اپنی مرضی کا رنگ</span>
+                    <div className="flex items-center gap-1.5">
+                      <span className="font-mono text-[10px] text-slate-400 uppercase">
+                        {selectedItem.accentColor}
+                      </span>
+                      <input
+                        type="color"
+                        value={
+                          /^#[0-9A-Fa-f]{6}$/.test(selectedItem.accentColor)
+                            ? selectedItem.accentColor
+                            : '#FFFFFF'
+                        }
+                        onChange={(e) =>
+                          onUpdateItem(selectedItem.instanceId, {
+                            accentColor: e.target.value.toUpperCase(),
+                          })
+                        }
+                        className="w-6 h-5 p-0 border-0 rounded bg-transparent cursor-pointer"
+                      />
+                    </div>
+                  </label>
                 </div>
               )}
 
@@ -1341,6 +1786,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               </div>
             </div>
           </div>
+        )}
+          </>
         )}
       </div>
     </aside>

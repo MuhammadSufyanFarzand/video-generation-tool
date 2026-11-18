@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Download,
   Eye,
@@ -13,6 +13,8 @@ import {
   Loader2,
   Image as ImageIcon,
   Camera,
+  Smile,
+  GitBranch,
 } from 'lucide-react';
 import { MOTION_OBJECTS_CATALOG } from './data/motionObjectsCatalog';
 import {
@@ -22,6 +24,11 @@ import {
 import { InspectorPanel } from './components/InspectorPanel';
 import { ObjectLibrarySidebar } from './components/ObjectLibrarySidebar';
 import { StageViewport } from './components/StageViewport';
+import {
+  buildCuesFromFlowSteps,
+  StickmanSubCanvasModal,
+  SubCanvasCommitPayload,
+} from './components/StickmanSubCanvasModal';
 import { TimelinePanel } from './components/TimelinePanel';
 import {
   AspectRatioPreset,
@@ -90,7 +97,7 @@ const INITIAL_SCENE_ITEMS: CanvasSceneItem[] = [
     strokeWidth: 3.2,
     sketchStyle: 'color-filled',
     animSpeed: 1.3,
-    motionPreset: 'move-right',
+    motionPreset: 'stationary',
     entryEffect: 'slide',
     startTime: 4.0,
     endTime: 8.0,
@@ -111,7 +118,7 @@ const INITIAL_SCENE_ITEMS: CanvasSceneItem[] = [
     strokeWidth: 3,
     sketchStyle: 'color-filled',
     animSpeed: 1.2,
-    motionPreset: 'move-left',
+    motionPreset: 'stationary',
     entryEffect: 'pop',
     startTime: 8.0,
     endTime: 12.0,
@@ -148,6 +155,13 @@ export default function App() {
   const [isPlaying, setIsPlaying] = useState<boolean>(false);
   const [appendSequentially, setAppendSequentially] = useState<boolean>(true);
   const [showAllWhenPaused, setShowAllWhenPaused] = useState<boolean>(true);
+  const [rightPanelTab, setRightPanelTab] = useState<'inspector' | 'face-control'>('inspector');
+  const [openFaceSignal, setOpenFaceSignal] = useState<number>(0);
+  const [subCanvasState, setSubCanvasState] = useState<{
+    isOpen: boolean;
+    initialObject?: MotionObjectDefinition | null;
+    existingItem?: CanvasSceneItem | null;
+  }>({ isOpen: false });
 
   // Voiceover Audio State
   const [audioTrack, setAudioTrack] = useState<AudioTrackData | null>(null);
@@ -178,7 +192,35 @@ export default function App() {
     audioEl.muted = isMuted;
   }, [isMuted, audioTrack]);
 
-  // Timeline playback RAF loop
+  // Exact end timestamp of the last animation on the timeline (candle must never go past this!)
+  const lastAnimationEnd = useMemo(() => {
+    const ends: number[] = [];
+    for (const item of items) {
+      ends.push(item.endTime);
+    }
+    for (const cam of cameraClips) {
+      ends.push(cam.endTime);
+    }
+    if (ends.length > 0) {
+      return Math.max(0.5, Number(Math.max(...ends).toFixed(2)));
+    }
+    if (backgroundClips.length > 0) {
+      return Math.max(
+        0.5,
+        Number(Math.max(...backgroundClips.map((b) => b.endTime)).toFixed(2))
+      );
+    }
+    return Math.max(0.5, totalDuration);
+  }, [items, cameraClips, backgroundClips, totalDuration]);
+
+  // Keep candle clamped inside [0, lastAnimationEnd] whenever clips are shortened or deleted
+  useEffect(() => {
+    setCurrentTime((prev) =>
+      prev > lastAnimationEnd ? lastAnimationEnd : prev
+    );
+  }, [lastAnimationEnd]);
+
+  // Timeline playback RAF loop (stops strictly at lastAnimationEnd)
   useEffect(() => {
     if (!isPlaying) {
       if (audioElementRef.current) {
@@ -206,13 +248,12 @@ export default function App() {
 
       setCurrentTime((prev) => {
         const next = prev + dt;
-        if (next >= totalDuration) {
+        if (next >= lastAnimationEnd) {
           setIsPlaying(false);
           if (audioElementRef.current) {
             audioElementRef.current.pause();
-            audioElementRef.current.currentTime = 0;
           }
-          return 0;
+          return lastAnimationEnd;
         }
         return next;
       });
@@ -222,7 +263,7 @@ export default function App() {
 
     rafId = requestAnimationFrame(step);
     return () => cancelAnimationFrame(rafId);
-  }, [isPlaying, totalDuration, audioTrack]);
+  }, [isPlaying, lastAnimationEnd, audioTrack]);
 
   // Add one or multiple Background Images from the user's computer onto the Timeline Background Track
   const handleAddBackgroundFiles = (files: FileList | File[]) => {
@@ -422,7 +463,8 @@ export default function App() {
       strokeWidth: 3,
       sketchStyle: defaultSketchStyle,
       animSpeed: 1.2,
-      motionPreset: obj.defaultMotionPreset,
+      // Always start static in place so characters/objects never drift back-and-forth on their own
+      motionPreset: 'stationary',
       entryEffect: 'pop',
       startTime,
       endTime,
@@ -448,6 +490,137 @@ export default function App() {
   const handleUpdateItem = (id: string, patch: Partial<CanvasSceneItem>) => {
     setItems((prev) =>
       prev.map((item) => (item.instanceId === id ? { ...item, ...patch } : item))
+    );
+  };
+
+  const handleQuickAddStickman = () => {
+    const defaultStickman = MOTION_OBJECTS_CATALOG.find(
+      (o) => o.id === 'stickman-med-standing'
+    );
+    if (defaultStickman) {
+      addObjectToScene(defaultStickman);
+    }
+  };
+
+  const handleOpenSubCanvasForNew = (obj?: MotionObjectDefinition) => {
+    const fallback =
+      obj ||
+      MOTION_OBJECTS_CATALOG.find((o) => o.id === 'stickman-med-standing') ||
+      MOTION_OBJECTS_CATALOG.find((o) => o.category === 'stickman_studio');
+    setIsPlaying(false);
+    setSubCanvasState({
+      isOpen: true,
+      initialObject: fallback || null,
+      existingItem: null,
+    });
+  };
+
+  const handleOpenSubCanvasForItem = (item: CanvasSceneItem) => {
+    setIsPlaying(false);
+    setSubCanvasState({
+      isOpen: true,
+      initialObject: null,
+      existingItem: item,
+    });
+  };
+
+  const handleCommitSubCanvas = (payload: SubCanvasCommitPayload) => {
+    if (payload.existingInstanceId) {
+      const existing = items.find(
+        (i) => i.instanceId === payload.existingInstanceId
+      );
+      if (existing) {
+        const built = buildCuesFromFlowSteps(
+          existing.startTime,
+          payload.flowSteps
+        );
+        if (built.endTime > totalDuration) {
+          setTotalDuration(Math.ceil(built.endTime + 1));
+        }
+        handleUpdateItem(existing.instanceId, {
+          endTime: built.endTime,
+          bodyAction: built.initialAction,
+          secondaryBodyAction: built.initialSecondary,
+          faceExpression: built.initialExpression,
+          bodyActionCues: built.cues,
+          characterRenderStyle: payload.renderStyle,
+          stickmanBuild: payload.thickness,
+          stickmanWardrobe: payload.wardrobe,
+          sketchStyle: payload.sketchStyle,
+          accentColor: payload.primaryColor,
+          strokeColor: payload.strokeColor,
+        });
+        setSubCanvasState({ isOpen: false });
+        showToast(
+          `Updated Flow Graph (${payload.flowSteps.length} steps) on "${existing.label}"!`
+        );
+        return;
+      }
+    }
+
+    const selected = items.find((i) => i.instanceId === selectedInstanceId);
+    let targetTrackIndex = 0;
+    let startTime = 0;
+    if (appendSequentially) {
+      targetTrackIndex = selected ? selected.trackIndex || 0 : 0;
+      const sameLine = items.filter(
+        (i) => (i.trackIndex || 0) === targetTrackIndex
+      );
+      startTime =
+        sameLine.length > 0
+          ? Number(Math.max(...sameLine.map((i) => i.endTime)).toFixed(1))
+          : 0;
+    } else {
+      const maxUsed =
+        items.length > 0
+          ? Math.max(...items.map((i) => i.trackIndex || 0))
+          : -1;
+      targetTrackIndex = maxUsed + 1;
+      if (targetTrackIndex + 1 > trackCount) {
+        setTrackCount(targetTrackIndex + 1);
+      }
+    }
+
+    const built = buildCuesFromFlowSteps(startTime, payload.flowSteps);
+    if (built.endTime > totalDuration) {
+      setTotalDuration(Math.ceil(built.endTime + 2));
+    }
+
+    const countOffset = (items.length % 5) * 0.08 - 0.16;
+    const newItem: CanvasSceneItem = {
+      instanceId: `obj-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      objectId: payload.baseObject.id,
+      label: `${payload.baseObject.name} (Flow)`,
+      urduLabel: `${payload.baseObject.urduName} · فلو گراف`,
+      trackIndex: targetTrackIndex,
+      x: Math.max(0.18, Math.min(0.82, 0.5 + countOffset)),
+      y: Math.max(0.22, Math.min(0.78, 0.54 + countOffset * 0.5)),
+      scale: payload.baseObject.defaultScale,
+      rotation: 0,
+      flipX: false,
+      strokeColor: payload.strokeColor,
+      accentColor: payload.primaryColor,
+      strokeWidth: 3,
+      sketchStyle: payload.sketchStyle,
+      animSpeed: 1.2,
+      motionPreset: 'stationary',
+      entryEffect: 'pop',
+      startTime,
+      endTime: built.endTime,
+      bodyAction: built.initialAction,
+      secondaryBodyAction: built.initialSecondary,
+      faceExpression: built.initialExpression,
+      bodyActionCues: built.cues,
+      characterRenderStyle: payload.renderStyle,
+      stickmanBuild: payload.thickness,
+      stickmanWardrobe: payload.wardrobe,
+    };
+
+    setItems((prev) => [...prev, newItem]);
+    setSelectedInstanceId(newItem.instanceId);
+    setSubCanvasState({ isOpen: false });
+    showToast(
+      `Added Stickman + ${payload.flowSteps.length}-Step Flow Graph (${startTime.toFixed(1)}s–${built.endTime.toFixed(1)}s)`
     );
   };
 
@@ -514,6 +687,25 @@ export default function App() {
         latestEndTime = endTime;
       }
 
+      const clonedFaceControls = target.faceControls
+        ? {
+            ...target.faceControls,
+            cues: target.faceControls.cues
+              ? target.faceControls.cues.map((cue, qIdx) => ({
+                  ...cue,
+                  id: `fcue-${Date.now()}-${c}-${qIdx}-${Math.random().toString(36).slice(2, 5)}`,
+                }))
+              : undefined,
+          }
+        : undefined;
+
+      const clonedBodyCues = target.bodyActionCues
+        ? target.bodyActionCues.map((cue, qIdx) => ({
+            ...cue,
+            id: `bcue-${Date.now()}-${c}-${qIdx}-${Math.random().toString(36).slice(2, 5)}`,
+          }))
+        : undefined;
+
       newCopies.push({
         ...target,
         instanceId: `obj-${Date.now()}-${c}-${Math.random().toString(36).slice(2, 6)}`,
@@ -524,6 +716,11 @@ export default function App() {
         y: normY,
         startTime,
         endTime,
+        faceControls: clonedFaceControls,
+        bodyActionCues: clonedBodyCues,
+        stickmanWardrobe: target.stickmanWardrobe
+          ? { ...target.stickmanWardrobe }
+          : undefined,
       });
     }
 
@@ -950,14 +1147,14 @@ export default function App() {
 
       recorder.start();
       showToast(
-        `Recording clean Full HD ${totalDuration}s video (no text/names)...`
+        `Recording clean Full HD ${lastAnimationEnd.toFixed(1)}s video (no text/names)...`
       );
 
       window.setTimeout(() => {
         if (recorder.state === 'recording') {
           recorder.stop();
         }
-      }, totalDuration * 1000 + 250);
+      }, lastAnimationEnd * 1000 + 250);
     } catch {
       setIsExportingVideo(false);
       showToast('Video export finished.');
@@ -1081,6 +1278,7 @@ export default function App() {
         {/* Left: Canva-Style Transparent 2D Animated Drawing Objects Library */}
         <ObjectLibrarySidebar
           onAddObject={(obj) => addObjectToScene(obj)}
+          onOpenInSubCanvas={(obj) => handleOpenSubCanvasForNew(obj)}
           appendSequentially={appendSequentially}
           onToggleAppendMode={setAppendSequentially}
           defaultSketchStyle={defaultSketchStyle}
@@ -1093,8 +1291,8 @@ export default function App() {
         {/* Center: Stage Toolbar + Interactive Full HD 2D Motion Canvas */}
         <main className="flex-1 flex flex-col min-w-0 bg-[#080C14]">
           {/* Sub-Toolbar for Stage Display, Background Image Upload & Quick Clear */}
-          <div className="h-10 px-4 border-b border-slate-800/80 bg-[#0A0E19] flex items-center justify-between gap-4 text-xs shrink-0">
-            <div className="flex items-center gap-3 text-slate-400">
+          <div className="h-10 px-4 border-b border-slate-800/80 bg-[#0A0E19] flex items-center justify-between gap-4 text-xs shrink-0 overflow-x-auto">
+            <div className="flex items-center gap-2.5 text-slate-400 whitespace-nowrap">
               <span className="font-medium text-slate-200">
                 {aspectRatio === '9:16'
                   ? '2160×3840 Ultra-HD 4K · YouTube Shorts (9:16)'
@@ -1104,18 +1302,39 @@ export default function App() {
               </span>
               <span aria-hidden="true">·</span>
               <button
+                onClick={() => handleOpenSubCanvasForNew()}
+                className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/50 text-emerald-200 font-semibold cursor-pointer transition-colors"
+              >
+                <GitBranch className="w-3.5 h-3.5 text-emerald-300" />
+                <span>Sub-Canvas Flow · سب-کینوس گراف</span>
+              </button>
+              <button
                 onClick={() => headerBgInputRef.current?.click()}
                 className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-indigo-600/25 hover:bg-indigo-600/40 border border-indigo-500/40 text-indigo-200 font-medium cursor-pointer transition-colors"
               >
                 <ImageIcon className="w-3.5 h-3.5 text-indigo-400" />
-                <span>+ Select Background from PC · بیک گراؤنڈ امیج لگائیں</span>
+                <span>+ Background · بیک گراؤنڈ</span>
               </button>
               <button
                 onClick={() => handleAddCameraClip('zoom-in')}
                 className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-cyan-600/25 hover:bg-cyan-600/40 border border-cyan-500/40 text-cyan-200 font-medium cursor-pointer transition-colors"
               >
                 <Camera className="w-3.5 h-3.5 text-cyan-400" />
-                <span>+ Add Camera Move · کیمرہ موومنٹ لگائیں</span>
+                <span>+ Camera · کیمرہ</span>
+              </button>
+              <button
+                onClick={() => {
+                  setRightPanelTab('face-control');
+                  setOpenFaceSignal((s) => s + 1);
+                }}
+                className={`flex items-center gap-1.5 px-2.5 py-1 rounded border font-medium cursor-pointer transition-colors ${
+                  rightPanelTab === 'face-control'
+                    ? 'bg-sky-500 border-sky-300 text-slate-950 font-semibold shadow-sm'
+                    : 'bg-sky-600/25 hover:bg-sky-600/40 border-sky-500/40 text-sky-200'
+                }`}
+              >
+                <Smile className="w-3.5 h-3.5" />
+                <span>Face & Body · فیس و باڈی</span>
               </button>
             </div>
 
@@ -1187,6 +1406,8 @@ export default function App() {
           allItems={items}
           onSelectInstance={setSelectedInstanceId}
           onUpdateItem={handleUpdateItem}
+          onQuickAddStickman={handleQuickAddStickman}
+          onOpenSubCanvasForItem={handleOpenSubCanvasForItem}
           onDeleteItem={handleDeleteItem}
           onDuplicateItem={handleDuplicateItem}
           onDiversifyCopiesMovement={handleDiversifyCopiesMovement}
@@ -1212,7 +1433,11 @@ export default function App() {
           onChangeBackgroundConfig={(patch) =>
             setBackgroundConfig((prev) => ({ ...prev, ...patch }))
           }
+          currentTime={currentTime}
           totalDuration={totalDuration}
+          activeTab={rightPanelTab}
+          onChangeTab={setRightPanelTab}
+          openFaceSignal={openFaceSignal}
           onLoadStoryPreset={handleLoadStoryPreset}
         />
       </div>
@@ -1246,18 +1471,30 @@ export default function App() {
         onStackSeparateTracks={handleStackSeparateTracks}
         currentTime={currentTime}
         totalDuration={totalDuration}
+        maxPlayheadTime={lastAnimationEnd}
         onSeek={(time) => {
-          setCurrentTime(time);
+          const clamped = Math.max(0, Math.min(lastAnimationEnd, time));
+          setCurrentTime(clamped);
           if (audioElementRef.current && audioTrack) {
             audioElementRef.current.currentTime = Math.min(
               audioTrack.duration,
-              time
+              clamped
             );
           }
         }}
         onChangeTotalDuration={setTotalDuration}
         isPlaying={isPlaying}
-        onTogglePlay={() => setIsPlaying((prev) => !prev)}
+        onTogglePlay={() => {
+          setIsPlaying((prev) => {
+            if (!prev && currentTime >= lastAnimationEnd - 0.02) {
+              setCurrentTime(0);
+              if (audioElementRef.current) {
+                audioElementRef.current.currentTime = 0;
+              }
+            }
+            return !prev;
+          });
+        }}
         onResetPlayhead={() => {
           setIsPlaying(false);
           setCurrentTime(0);
@@ -1277,6 +1514,16 @@ export default function App() {
         onToggleMute={() => setIsMuted((prev) => !prev)}
         isRecordingMic={isRecordingMic}
         onToggleRecordMic={handleToggleRecordMic}
+      />
+
+      {/* Dedicated Stickman Sub-Canvas Workshop & Action Flow Graph Modal */}
+      <StickmanSubCanvasModal
+        isOpen={subCanvasState.isOpen}
+        initialObject={subCanvasState.initialObject}
+        existingItem={subCanvasState.existingItem}
+        defaultSketchStyle={defaultSketchStyle}
+        onClose={() => setSubCanvasState({ isOpen: false })}
+        onCommit={handleCommitSubCanvas}
       />
     </div>
   );

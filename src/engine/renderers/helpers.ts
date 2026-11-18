@@ -1,4 +1,12 @@
-import { SketchStyleMode } from '../../types/studio';
+import {
+  CharacterRenderStyle,
+  SketchStyleMode,
+  StickmanAction,
+  StickmanExpression,
+  StickmanFaceControls,
+  StickmanThickness,
+  StickmanWardrobe,
+} from '../../types/studio';
 
 export interface RenderParams {
   ctx: CanvasRenderingContext2D;
@@ -13,6 +21,13 @@ export interface RenderParams {
   isColorFilled: boolean;
   isOutlineOnly: boolean;
   sketchStyle: SketchStyleMode;
+  faceExpression?: StickmanExpression;
+  faceControls?: StickmanFaceControls;
+  stickmanBuild?: StickmanThickness;
+  bodyAction?: StickmanAction;
+  secondaryBodyAction?: StickmanAction;
+  characterRenderStyle?: CharacterRenderStyle;
+  stickmanWardrobe?: StickmanWardrobe;
   fillAndStroke: (fillStyle?: string, strokeStyle?: string) => void;
 }
 

@@ -57,6 +57,7 @@ interface TimelinePanelProps {
   onStackSeparateTracks: () => void;
   currentTime: number;
   totalDuration: number;
+  maxPlayheadTime?: number;
   onSeek: (time: number) => void;
   onChangeTotalDuration: (dur: number) => void;
   isPlaying: boolean;
@@ -99,6 +100,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
   onStackSeparateTracks,
   currentTime,
   totalDuration,
+  maxPlayheadTime,
   onSeek,
   onChangeTotalDuration,
   isPlaying,
@@ -177,6 +179,23 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
   // Total scrollable pixel width of the timeline track canvas
   const timelinePixelWidth = Math.max(920, Math.round(totalDuration * pxPerSec));
 
+  // Candle (playhead) is strictly bounded to the end of the last animation
+  const effectiveMaxPlayhead = Math.max(
+    0.5,
+    maxPlayheadTime !== undefined ? maxPlayheadTime : totalDuration
+  );
+  const clampedPlayheadTime = Math.max(
+    0,
+    Math.min(effectiveMaxPlayhead, currentTime)
+  );
+  const endBoundaryPx = Math.max(
+    0,
+    Math.min(
+      timelinePixelWidth,
+      (effectiveMaxPlayhead / Math.max(0.1, totalDuration)) * timelinePixelWidth
+    )
+  );
+
   // Start dragging the Play Button Bar / Top Handle up or down to Minimize or Maximize
   const handleBarPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     const target = e.target as HTMLElement;
@@ -232,7 +251,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
     }
   };
 
-  // Convert any clientX coordinate accurately to timeline seconds (0.0s .. totalDuration)
+  // Convert any clientX coordinate accurately to timeline seconds (0.0s .. effectiveMaxPlayhead)
   // using rulerLaneRef (which starts right after the 208px left sidebar header!)
   const clientXToTimelineSeconds = (clientX: number): number => {
     const rulerEl = rulerLaneRef.current;
@@ -240,7 +259,10 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
       const rect = rulerEl.getBoundingClientRect();
       const rawPx = clientX - rect.left;
       const ratio = Math.max(0, Math.min(1, rawPx / timelinePixelWidth));
-      return Number((ratio * totalDuration).toFixed(2));
+      const rawSeconds = ratio * totalDuration;
+      return Number(
+        Math.max(0, Math.min(effectiveMaxPlayhead, rawSeconds)).toFixed(2)
+      );
     }
     const container = trackAreaRef.current;
     if (!container) return 0;
@@ -248,7 +270,10 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
     // Subtract the 208px (w-52) left track header width
     const rawPx = clientX - (rect.left + 208);
     const ratio = Math.max(0, Math.min(1, rawPx / timelinePixelWidth));
-    return Number((ratio * totalDuration).toFixed(2));
+    const rawSeconds = ratio * totalDuration;
+    return Number(
+      Math.max(0, Math.min(effectiveMaxPlayhead, rawSeconds)).toFixed(2)
+    );
   };
 
   const handleRulerOrTrackClick = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -597,20 +622,25 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
           <div className="px-2.5 py-1 rounded bg-slate-900 border border-slate-800 font-mono text-xs tabular-nums text-slate-200 flex items-center gap-2">
             <div>
               <span className="text-amber-400 font-semibold">
-                {currentTime.toFixed(1)}s
+                {clampedPlayheadTime.toFixed(1)}s
               </span>
               <span className="text-slate-500 mx-1">/</span>
-              <span>{totalDuration.toFixed(1)}s</span>
+              <span
+                title="Last Animation End (کینڈل صرف یہیں تک چلے گی)"
+                className="text-slate-200"
+              >
+                {effectiveMaxPlayhead.toFixed(1)}s
+              </span>
             </div>
-            {/* Direct Scrubber Slider for instant 0.0s -> end control */}
+            {/* Direct Scrubber Slider clamped strictly to last animation end */}
             <input
               type="range"
               min={0}
-              max={totalDuration}
+              max={effectiveMaxPlayhead}
               step={0.05}
-              value={Math.min(totalDuration, Math.max(0, currentTime))}
+              value={clampedPlayheadTime}
               onChange={(e) => onSeek(Number(e.target.value))}
-              title="Slide to scrub timeline from 0.0s to end (ٹائم لائن کنٹرول کریں)"
+              title="Slide to scrub timeline from 0.0s to last animation end (ٹائم لائن کنٹرول کریں)"
               className="w-24 sm:w-32 accent-amber-400 cursor-pointer"
             />
           </div>
@@ -1382,20 +1412,41 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
               })}
             </div>
 
+            {/* End-of-Animation Boundary Marker & Shaded Empty Tail (Candle stops strictly here) */}
+            {effectiveMaxPlayhead < totalDuration - 0.05 && (
+              <>
+                <div
+                  style={{
+                    left: `${208 + endBoundaryPx}px`,
+                    right: 0,
+                  }}
+                  className="absolute top-7 bottom-0 bg-slate-950/55 pointer-events-none z-10 border-l-2 border-dashed border-rose-500/70"
+                />
+                <div
+                  style={{ left: `${208 + endBoundaryPx}px` }}
+                  className="absolute top-0 bottom-0 pointer-events-none z-30 flex flex-col items-center -translate-x-1/2"
+                >
+                  <div className="px-1 py-0.5 rounded bg-rose-600/90 text-white font-mono text-[9px] font-semibold whitespace-nowrap shadow">
+                    End {effectiveMaxPlayhead.toFixed(1)}s
+                  </div>
+                </div>
+              </>
+            )}
+
             {/* Interactive Draggable Playhead ("Candle" / Scrubber) Spanning Across Ruler + Camera + Background + Voiceover + Tracks */}
             <div
               onPointerDown={handlePlayheadPointerDown}
               onPointerMove={handlePlayheadPointerMove}
               onPointerUp={handlePlayheadPointerUp}
-              title="Drag Playhead (Candle) left or right to 0.0s or any timestamp (پکڑ کر آگے پیچھے یا اسٹارٹ پر لے جائیں)"
+              title="Drag Playhead (Candle) left or right up to the last animation end (پکڑ کر آگے پیچھے یا اسٹارٹ پر لے جائیں)"
               style={{
                 left: `${
                   208 +
                   Math.max(
                     0,
                     Math.min(
-                      timelinePixelWidth,
-                      (currentTime / Math.max(0.1, totalDuration)) *
+                      endBoundaryPx,
+                      (clampedPlayheadTime / Math.max(0.1, totalDuration)) *
                         timelinePixelWidth
                     )
                   )
@@ -1405,7 +1456,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
             >
               {/* Top Easy-Grip Scrubber Candle Head */}
               <div className="px-1.5 py-0.5 rounded bg-amber-400 group-hover:bg-amber-300 text-slate-950 font-mono text-[10px] font-bold shadow-md border border-white/60 whitespace-nowrap select-none">
-                {currentTime.toFixed(1)}s
+                {clampedPlayheadTime.toFixed(1)}s
               </div>
               <div className="w-3 h-3 bg-amber-400 group-hover:bg-amber-300 rotate-45 -mt-1.5 shadow" />
               {/* Vertical Playhead Line */}

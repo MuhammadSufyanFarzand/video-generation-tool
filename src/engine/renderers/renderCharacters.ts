@@ -1240,6 +1240,117 @@ export function renderCharacterObject(objectId: string, p: RenderParams): boolea
       return true;
     }
 
+    case 'thick-white-stickman': {
+      // Slightly thick / chubby white stickman with crisp dark vector outline and lively walk/wave motion
+      const whiteCol = isOutlineOnly ? 'transparent' : primaryFill || '#FFFFFF';
+      const legSwing = Math.sin(t * 7) * 16;
+      const armWave = Math.sin(t * 7) * 14;
+      const bounceY = Math.abs(Math.cos(t * 7)) * 3.5;
+
+      ctx.save();
+      ctx.translate(0, -bounceY);
+
+      // Thick rounded back arm & back leg
+      drawLimbLine(-8, -16, -28, 4 + armWave, whiteCol, 12.5);
+      drawLimbLine(-7, 16, -14 - legSwing, 48, whiteCol, 14);
+
+      // Chubby thick rounded stickman torso
+      ctx.beginPath();
+      ctx.roundRect(-13, -24, 26, 44, 13);
+      fillAndStroke(whiteCol, mainStroke);
+
+      // Thick rounded front leg & front arm
+      drawLimbLine(7, 16, 14 + legSwing, 48, whiteCol, 14);
+      drawLimbLine(8, -16, 30, -2 - armWave, whiteCol, 12.5);
+
+      // Big round thick stickman head
+      ctx.beginPath();
+      ctx.arc(0, -40, 17.5, 0, Math.PI * 2);
+      fillAndStroke(whiteCol, mainStroke);
+
+      // Expressive eyes & friendly mouth
+      ctx.fillStyle = isOutlineOnly ? mainStroke : '#0F172A';
+      ctx.beginPath();
+      ctx.arc(-5.5, -42, 2.3, 0, Math.PI * 2);
+      ctx.arc(5.5, -42, 2.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = isOutlineOnly ? mainStroke : '#0F172A';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(0, -35, 5.5, 0.15, Math.PI - 0.15);
+      ctx.stroke();
+
+      ctx.restore();
+      return true;
+    }
+
+    case 'red-ghost': {
+      // Spooky floating red ghost with animated wavy hem, eerie red aura, and glowing eyes
+      const ghostCol = isOutlineOnly
+        ? 'transparent'
+        : primaryFill === '#F8FAFC'
+          ? '#EF4444'
+          : primaryFill;
+      const hoverY = Math.sin(t * 4) * 6;
+      const tilt = Math.sin(t * 3) * 0.08;
+
+      ctx.save();
+      ctx.translate(0, hoverY);
+      ctx.rotate(tilt);
+
+      // Subtle eerie red glow behind ghost
+      if (isColorFilled) {
+        const glow = ctx.createRadialGradient(0, 0, 12, 0, 0, 50);
+        glow.addColorStop(0, 'rgba(239, 68, 68, 0.36)');
+        glow.addColorStop(1, 'rgba(239, 68, 68, 0)');
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(0, 0, 50, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Left & Right floating ghostly arms
+      const armBob = Math.sin(t * 6) * 8;
+      drawLimbLine(-22, -2, -38, -10 + armBob, ghostCol, 11);
+      drawLimbLine(22, -2, 38, -10 - armBob, ghostCol, 11);
+
+      // Main domed ghost body + animated wavy bottom scallops
+      ctx.beginPath();
+      ctx.arc(0, -14, 27, Math.PI, 0);
+      ctx.lineTo(29, 28);
+      const waves = 4;
+      for (let i = waves; i >= 0; i--) {
+        const wx = -29 + (i / waves) * 58;
+        const nextWx = -29 + ((i - 1) / waves) * 58;
+        const midX = (wx + nextWx) / 2;
+        const waveDepth = 8 + Math.sin(t * 8 + i * 1.4) * 4;
+        if (i > 0) {
+          ctx.quadraticCurveTo(midX, 28 + (i % 2 === 0 ? waveDepth : -waveDepth * 0.5), nextWx, 28);
+        }
+      }
+      ctx.closePath();
+      fillAndStroke(ghostCol, mainStroke);
+
+      // Spooky glowing eyes
+      for (const ex of [-9, 9]) {
+        ctx.beginPath();
+        ctx.ellipse(ex, -16, 5.2, 6.8, 0, 0, Math.PI * 2);
+        fillAndStroke(isColorFilled ? '#FEF08A' : 'transparent', mainStroke);
+        ctx.fillStyle = isOutlineOnly ? mainStroke : '#0F172A';
+        ctx.beginPath();
+        ctx.arc(ex, -15, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Classic ghostly "O" mouth
+      ctx.beginPath();
+      ctx.ellipse(0, -1, 5.5, 7.5 + Math.sin(t * 6) * 1.2, 0, 0, Math.PI * 2);
+      fillAndStroke(isColorFilled ? '#450A0A' : 'transparent', mainStroke);
+
+      ctx.restore();
+      return true;
+    }
+
     default:
       return false;
   }

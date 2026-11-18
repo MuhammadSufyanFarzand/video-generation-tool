@@ -1,12 +1,16 @@
 import { MotionObjectDefinition, MotionPreset, ObjectCategory } from '../types/studio';
 import { CHARACTER_POSES_CATALOG } from './characterPosesCatalog';
+import { TECH_HISTORY_CATALOG } from './techHistoryCatalog';
 
 export const MOTION_OBJECT_CATEGORIES: {
   id: ObjectCategory;
   label: string;
   urduLabel: string;
 }[] = [
-  { id: 'all', label: 'All (836)', urduLabel: 'تمام آبجیکٹس اور پوزیز' },
+  { id: 'all', label: 'All (1160)', urduLabel: 'تمام آبجیکٹس اور پوزیز' },
+  { id: 'tech_history_pack', label: '★ Apple & Tech History (242)', urduLabel: 'ایپل، اسٹیو جابز اور ٹیکنالوجی اسٹوری (242)' },
+  { id: 'stickman_studio', label: '★ Stickmen Section (60)', urduLabel: 'اسپیکشل اسٹک مین سیکشن (سفید)' },
+  { id: 'finance_business', label: '★ Finance & Money (20)', urduLabel: 'پیسے، بینک اور مالیاتی گرافکس' },
   { id: 'virology_anatomy', label: '★ Virus, Anatomy & Immunity (39)', urduLabel: 'وائرس، انسانی اعضاء اور مدافعتی نظام' },
   { id: 'clinical_symptoms', label: '★ Transmission, Symptoms & Care (46)', urduLabel: 'علامات، منتقلی اور طبی نگہداشت' },
   { id: 'public_health_world', label: '★ Vaccines, Maps, Crowd & News (56)', urduLabel: 'ویکسین، آبادی، نقشے اور خبریں' },
@@ -14,7 +18,7 @@ export const MOTION_OBJECT_CATEGORIES: {
   { id: 'character_poses', label: '★ Character Poses (320)', urduLabel: 'کرداروں کے 320 پوزیز' },
   { id: 'vehicles', label: '1. Vehicles (50)', urduLabel: 'ٹرانسپورٹ اور گاڑیاں' },
   { id: 'nature', label: '2. Nature (40)', urduLabel: 'قدرتی مناظر اور عناصر' },
-  { id: 'characters', label: '3. Characters (50)', urduLabel: 'کردار اور جاندار' },
+  { id: 'characters', label: '3. Characters (52)', urduLabel: 'کردار اور جاندار' },
   { id: 'tech_icons', label: '4. Tech & UI (50)', urduLabel: 'ٹیکنالوجی اور آئیکنز' },
   { id: 'time_science', label: '5. Time & Science (40)', urduLabel: 'وقت، خلا اور سائنس' },
   { id: 'household', label: '6. Household & Office (40)', urduLabel: 'گھر اور دفتر کی اشیاء' },
@@ -146,8 +150,10 @@ const NATURE_LIST: CompactItem[] = [
   ['eclipse-sun', 'Eclipse Sun', 'سورج گرہن', '#F59E0B', 'stationary'],
 ];
 
-// 3. Characters & Living Beings (کردار اور جاندار) - 50 Objects
+// 3. Characters & Living Beings (کردار اور جاندار) - 52 Objects
 const CHARACTERS_LIST: CompactItem[] = [
+  ['thick-white-stickman', 'Thick White Stickman', 'سفید موٹا اسٹک مین (White Stickman)', '#FFFFFF', 'move-right'],
+  ['red-ghost', 'Red Ghost', 'سرخ بھوت (Red Ghost)', '#EF4444', 'orbit-pulse'],
   ['walker-character', 'Walking Man', 'چلتا ہوا آدمی', '#38BDF8', 'move-right'],
   ['runner-character', 'Running Woman', 'دوڑتی ہوئی خاتون', '#F43F5E', 'move-right'],
   ['sitting-student', 'Sitting Student', 'پڑھتا ہوا طالب علم', '#60A5FA', 'stationary'],
@@ -620,7 +626,107 @@ const PUBLIC_HEALTH_WORLD_LIST: CompactItem[] = [
   ['elderly-person', 'Elderly Person', 'بزرگ شخصیت', '#64748B', 'stationary'],
 ];
 
+// 13. Dedicated Stickmen Section (30 Unified White Stickmen: Thin, Medium & Thick — Same Face/Figure Style)
+const STICKMEN_STUDIO_LIST: CompactItem[] = [
+  // Thin Stickmen (پتلے اسٹک مین)
+  ['stickman-thin-standing', 'Thin Stickman · Standing', 'پتلا اسٹک مین · کھڑا (سفید)', '#FFFFFF', 'stationary'],
+  ['stickman-thin-walking', 'Thin Stickman · Walking', 'پتلا اسٹک مین · چلتا ہوا (سفید)', '#FFFFFF', 'move-right'],
+  ['stickman-thin-running', 'Thin Stickman · Running', 'پتلا اسٹک مین · دوڑتا ہوا (سفید)', '#FFFFFF', 'move-right'],
+  ['stickman-thin-waving', 'Thin Stickman · Waving', 'پتلا اسٹک مین · ہاتھ ہلاتا (سفید)', '#FFFFFF', 'stationary'],
+  ['stickman-thin-sitting', 'Thin Stickman · Sitting', 'پتلا اسٹک مین · بیٹھا ہوا (سفید)', '#FFFFFF', 'stationary'],
+  ['stickman-thin-thinking', 'Thin Stickman · Thinking', 'پتلا اسٹک مین · سوچتا ہوا (سفید)', '#FFFFFF', 'stationary'],
+  ['stickman-thin-pointing', 'Thin Stickman · Pointing', 'پتلا اسٹک مین · اشارہ کرتا (سفید)', '#FFFFFF', 'stationary'],
+  ['stickman-thin-jumping', 'Thin Stickman · Jumping', 'پتلا اسٹک مین · اچھلتا ہوا (سفید)', '#FFFFFF', 'bounce-in'],
+  ['stickman-thin-sad', 'Thin Stickman · Tired / Sad', 'پتلا اسٹک مین · اداس/تھکا (سفید)', '#FFFFFF', 'stationary'],
+  ['stickman-thin-celebrating', 'Thin Stickman · Celebrating', 'پتلا اسٹک مین · خوشی مناتا (سفید)', '#FFFFFF', 'bounce-in'],
+
+  // Medium Stickmen (درمیانے اسٹک مین)
+  ['stickman-med-standing', 'Stickman · Standing', 'اسٹک مین · کھڑا (سفید)', '#FFFFFF', 'stationary'],
+  ['stickman-med-walking', 'Stickman · Walking', 'اسٹک مین · چلتا ہوا (سفید)', '#FFFFFF', 'move-right'],
+  ['stickman-med-running', 'Stickman · Running', 'اسٹک مین · دوڑتا ہوا (سفید)', '#FFFFFF', 'move-right'],
+  ['stickman-med-talking', 'Stickman · Talking', 'اسٹک مین · بات کرتا (سفید)', '#FFFFFF', 'stationary'],
+  ['stickman-med-working', 'Stickman · Working Laptop', 'اسٹک مین · لیپ ٹاپ پر کام (سفید)', '#FFFFFF', 'stationary'],
+  ['stickman-med-fighting', 'Stickman · Action Kick', 'اسٹک مین · ایکشن کک (سفید)', '#FFFFFF', 'stationary'],
+  ['stickman-med-dancing', 'Stickman · Dancing', 'اسٹک مین · ناچتا ہوا (سفید)', '#FFFFFF', 'bounce-in'],
+  ['stickman-med-sleeping', 'Stickman · Sleeping', 'اسٹک مین · سوتا ہوا (سفید)', '#FFFFFF', 'stationary'],
+  ['stickman-med-carrying', 'Stickman · Carrying Box', 'اسٹک مین · سامان اٹھائے (سفید)', '#FFFFFF', 'move-right'],
+  ['stickman-med-presenting', 'Stickman · Presenter', 'اسٹک مین · پریزینٹر (سفید)', '#FFFFFF', 'stationary'],
+
+  // Thick / Chubby Stickmen (موٹے اسٹک مین)
+  ['stickman-thick-standing', 'Thick Stickman · Standing', 'موٹا اسٹک مین · کھڑا (سفید)', '#FFFFFF', 'stationary'],
+  ['stickman-thick-walking', 'Thick Stickman · Walking', 'موٹا اسٹک مین · چلتا ہوا (سفید)', '#FFFFFF', 'move-right'],
+  ['stickman-thick-running', 'Thick Stickman · Running', 'موٹا اسٹک مین · دوڑتا ہوا (سفید)', '#FFFFFF', 'move-right'],
+  ['stickman-thick-waving', 'Thick Stickman · Waving', 'موٹا اسٹک مین · ہاتھ ہلاتا (سفید)', '#FFFFFF', 'stationary'],
+  ['stickman-thick-sitting', 'Thick Stickman · Sitting', 'موٹا اسٹک مین · بیٹھا ہوا (سفید)', '#FFFFFF', 'stationary'],
+  ['stickman-thick-thinking', 'Thick Stickman · Thinking', 'موٹا اسٹک مین · سوچتا ہوا (سفید)', '#FFFFFF', 'stationary'],
+  ['stickman-thick-pointing', 'Thick Stickman · Pointing', 'موٹا اسٹک مین · اشارہ کرتا (سفید)', '#FFFFFF', 'stationary'],
+  ['stickman-thick-jumping', 'Thick Stickman · Jumping', 'موٹا اسٹک مین · اچھلتا ہوا (سفید)', '#FFFFFF', 'bounce-in'],
+  ['stickman-thick-laughing', 'Thick Stickman · Happy', 'موٹا اسٹک مین · خوش (سفید)', '#FFFFFF', 'bounce-in'],
+  ['stickman-thick-strong', 'Thick Stickman · Hero Pose', 'موٹا اسٹک مین · ہیرو پوز (سفید)', '#FFFFFF', 'stationary'],
+
+  // Exercise & Workout Stickmen (ورزش کرتے اسٹک مین - 14)
+  ['stickman-ex-pushups', 'Exercise · Push-Ups', 'ورزش اسٹک مین · پش اپس (Push-Ups)', '#FFFFFF', 'stationary'],
+  ['stickman-ex-squats', 'Exercise · Squats', 'ورزش اسٹک مین · اسکواٹس (Squats)', '#FFFFFF', 'stationary'],
+  ['stickman-ex-situps', 'Exercise · Sit-Ups / Crunches', 'ورزش اسٹک مین · سٹ اپس (Sit-Ups)', '#FFFFFF', 'stationary'],
+  ['stickman-ex-jumpingjacks', 'Exercise · Jumping Jacks', 'ورزش اسٹک مین · جمپنگ جیکس', '#FFFFFF', 'bounce-in'],
+  ['stickman-ex-plank', 'Exercise · Plank Hold', 'ورزش اسٹک مین · پلینک پوز', '#FFFFFF', 'stationary'],
+  ['stickman-ex-pullups', 'Exercise · Pull-Ups Bar', 'ورزش اسٹک مین · پل اپس (Pull-Ups)', '#FFFFFF', 'stationary'],
+  ['stickman-ex-dumbbells', 'Exercise · Dumbbell Curls', 'ورزش اسٹک مین · ڈمبل ورزش', '#FFFFFF', 'stationary'],
+  ['stickman-ex-barbell', 'Exercise · Barbell Weightlifting', 'ورزش اسٹک مین · ویٹ لفٹنگ (Barbell)', '#FFFFFF', 'stationary'],
+  ['stickman-ex-treadmill', 'Exercise · Treadmill Run', 'ورزش اسٹک مین · ٹریڈمل دوڑ', '#FFFFFF', 'stationary'],
+  ['stickman-ex-jumprope', 'Exercise · Jump Rope', 'ورزش اسٹک مین · رسی کودنا', '#FFFFFF', 'stationary'],
+  ['stickman-ex-yoga', 'Exercise · Yoga Stretch', 'ورزش اسٹک مین · یوگا اسٹریچ', '#FFFFFF', 'stationary'],
+  ['stickman-ex-lunges', 'Exercise · Lunges', 'ورزش اسٹک مین · لنجز ورزش', '#FFFFFF', 'stationary'],
+  ['stickman-ex-boxing', 'Exercise · Boxing Bag', 'ورزش اسٹک مین · باکسنگ پریکٹس', '#FFFFFF', 'stationary'],
+  ['stickman-ex-cycling', 'Exercise · Exercise Bike', 'ورزش اسٹک مین · ورزش والی سائیکل', '#FFFFFF', 'stationary'],
+
+  // Financial & Money Stickmen (مالیاتی اسٹک مین - 16)
+  ['stickman-fin-saving', 'Finance · Saving Money (Piggy Bank)', 'مالیاتی اسٹک مین · پیسے جمع کر رہا ہے', '#FFFFFF', 'stationary'],
+  ['stickman-fin-counting', 'Finance · Counting Cash', 'مالیاتی اسٹک مین · پیسے گن رہا ہے', '#FFFFFF', 'stationary'],
+  ['stickman-fin-thinking', 'Finance · Thinking About Money', 'مالیاتی اسٹک مین · پیسوں کا سوچ رہا ہے', '#FFFFFF', 'stationary'],
+  ['stickman-fin-earning', 'Finance · Earning Money', 'مالیاتی اسٹک مین · پیسے کما رہا ہے', '#FFFFFF', 'bounce-in'],
+  ['stickman-fin-investing', 'Finance · Investing / Stock Chart', 'مالیاتی اسٹک مین · انویسٹمنٹ گراف', '#FFFFFF', 'stationary'],
+  ['stickman-fin-paying', 'Finance · Paying / Spending Cash', 'مالیاتی اسٹک مین · پیسے ادا کر رہا ہے', '#FFFFFF', 'stationary'],
+  ['stickman-fin-moneybag', 'Finance · Holding Money Bag', 'مالیاتی اسٹک مین · پیسوں کا تھیلا اٹھائے', '#FFFFFF', 'move-right'],
+  ['stickman-fin-broke', 'Finance · Empty Pockets / Broke', 'مالیاتی اسٹک مین · خالی جیب', '#FFFFFF', 'stationary'],
+  ['stickman-fin-rich', 'Finance · Cash Rain / Rich', 'مالیاتی اسٹک مین · امیر / پیسوں کی بارش', '#FFFFFF', 'bounce-in'],
+  ['stickman-fin-budgeting', 'Finance · Budgeting & Calculator', 'مالیاتی اسٹک مین · بجٹ اور حساب کتاب', '#FFFFFF', 'stationary'],
+  ['stickman-fin-vault', 'Finance · Bank Safe Vault', 'مالیاتی اسٹک مین · بینک تجوری', '#FFFFFF', 'stationary'],
+  ['stickman-fin-deal', 'Finance · Business Deal & Profit', 'مالیاتی اسٹک مین · کاروباری منافع', '#FFFFFF', 'stationary'],
+  ['stickman-fin-bills', 'Finance · Bills & Expenses', 'مالیاتی اسٹک مین · بل اور اخراجات', '#FFFFFF', 'stationary'],
+  ['stickman-fin-trading', 'Finance · Online Trading Laptop', 'مالیاتی اسٹک مین · آن لائن ٹریڈنگ', '#FFFFFF', 'stationary'],
+  ['stickman-fin-debt', 'Finance · Debt Burden', 'مالیاتی اسٹک مین · قرض کا بوجھ', '#FFFFFF', 'stationary'],
+  ['stickman-fin-goal', 'Finance · Financial Freedom Goal', 'مالیاتی اسٹک مین · مالی کامیابی', '#FFFFFF', 'bounce-in'],
+];
+
+// 14. Finance, Money, Banking & Investment Props (20 Ultra-HD Standalone Objects)
+const FINANCE_BUSINESS_LIST: CompactItem[] = [
+  ['piggy-bank', 'Piggy Bank (Saving)', 'غلہ / پیسے جمع کرنے والا پگی بینک', '#F472B6', 'stationary'],
+  ['cash-stack', 'Cash Bills Stack', 'نوٹوں کی گڈی', '#22C55E', 'stationary'],
+  ['gold-coins-stack', 'Gold Coins Stack', 'سونے کے سکوں کا ڈھیر', '#FACC15', 'stationary'],
+  ['money-bag', 'Money Bag ($)', 'پیسوں کا تھیلا', '#D97706', 'stationary'],
+  ['stock-chart-up', 'Profit / Stock Market Up', 'بڑھتا ہوا اسٹاک اور منافع گراف', '#22C55E', 'stationary'],
+  ['stock-chart-down', 'Loss / Market Down', 'نقصان / گرتا ہوا گراف', '#EF4444', 'stationary'],
+  ['leather-wallet', 'Cash Wallet', 'بٹوا / والٹ', '#92400E', 'stationary'],
+  ['finance-credit-card', 'Credit / Debit Card', 'کریڈٹ / ڈیبٹ کارڈ', '#2563EB', 'stationary'],
+  ['bank-building', 'Bank Building', 'بینک کی عمارت', '#64748B', 'stationary'],
+  ['safe-vault', 'Bank Safe Vault', 'بینک لاکر / تجوری', '#475569', 'stationary'],
+  ['gold-bars', 'Gold Bullion Bars', 'سونے کی اینٹیں', '#FACC15', 'stationary'],
+  ['finance-calculator', 'Finance Calculator', 'حساب کتاب کیلکولیٹر', '#1E293B', 'stationary'],
+  ['business-briefcase', 'Business Briefcase', 'بزنس بریف کیس', '#78350F', 'stationary'],
+  ['money-tree', 'Money Growth Tree', 'پیسوں اور بچت کا پودا', '#16A34A', 'stationary'],
+  ['profit-scale', 'Profit vs Expense Scale', 'منافع اور خرچ کا ترازو', '#22C55E', 'stationary'],
+  ['tax-receipt', 'Paid Bill / Invoice', 'رسید اور بل', '#94A3B8', 'stationary'],
+  ['savings-jar', 'Savings Jar', 'بچت کا جار', '#38BDF8', 'stationary'],
+  ['financial-target', 'Financial Goal Target', 'مالی ہدف (Target)', '#EF4444', 'stationary'],
+  ['compound-rocket', 'Wealth Growth Rocket', 'دولت میں تیزی سے اضافہ راکٹ', '#16A34A', 'float-up'],
+  ['wealth-diamond', 'Wealth Diamond', 'قیمتی ہیرا / دولت', '#38BDF8', 'orbit-pulse'],
+];
+
 export const MOTION_OBJECTS_CATALOG: MotionObjectDefinition[] = [
+  ...TECH_HISTORY_CATALOG,
+  ...buildCategory('stickman_studio', STICKMEN_STUDIO_LIST),
+  ...buildCategory('finance_business', FINANCE_BUSINESS_LIST),
   ...buildCategory('virology_anatomy', VIROLOGY_ANATOMY_LIST),
   ...buildCategory('clinical_symptoms', CLINICAL_SYMPTOMS_LIST),
   ...buildCategory('public_health_world', PUBLIC_HEALTH_WORLD_LIST),
