@@ -31,6 +31,10 @@ import {
 } from './components/StickmanSubCanvasModal';
 import { TimelinePanel } from './components/TimelinePanel';
 import {
+  LanguageCornerSwitcher,
+  useLanguage,
+} from './context/LanguageContext';
+import {
   AspectRatioPreset,
   AudioTrackData,
   BackgroundClipItem,
@@ -126,6 +130,7 @@ const INITIAL_SCENE_ITEMS: CanvasSceneItem[] = [
 ];
 
 export default function App() {
+  const { isUrdu, t } = useLanguage();
   const [items, setItems] = useState<CanvasSceneItem[]>(INITIAL_SCENE_ITEMS);
   const [backgroundClips, setBackgroundClips] = useState<BackgroundClipItem[]>(
     []
@@ -302,7 +307,10 @@ export default function App() {
       if (added.length > 0) {
         setSelectedBgClipId(added[added.length - 1].id);
         showToast(
-          `Added ${added.length} Background Image(s) to Timeline (${added[0].startTime.toFixed(1)}s–${added[added.length - 1].endTime.toFixed(1)}s)`
+          t(
+            `Added ${added.length} background image(s) (${added[0].startTime.toFixed(1)}s–${added[added.length - 1].endTime.toFixed(1)}s)`,
+            `${added.length} بیک گراؤنڈ امیج ٹائم لائن میں شامل (${added[0].startTime.toFixed(1)}s–${added[added.length - 1].endTime.toFixed(1)}s)`
+          )
         );
       }
 
@@ -320,7 +328,12 @@ export default function App() {
         bg.id === bgId ? { ...bg, name: cleanName, imageUrl: newUrl } : bg
       )
     );
-    showToast(`Changed timeline background image to "${cleanName}"`);
+    showToast(
+      t(
+        `Changed timeline background image to "${cleanName}"`,
+        `بیک گراؤنڈ امیج تبدیل ہو کر "${cleanName}" ہو گیا`
+      )
+    );
   };
 
   const handleUpdateBackgroundClip = (
@@ -337,7 +350,9 @@ export default function App() {
     if (selectedBgClipId === id) {
       setSelectedBgClipId(null);
     }
-    showToast('Background clip removed from timeline');
+    showToast(
+      t('Background clip removed from timeline', 'بیک گراؤنڈ کلپ ٹائم لائن سے ہٹا دیا گیا')
+    );
   };
 
   // Add a Scene Camera Movement clip to the Timeline Camera Track
@@ -375,7 +390,10 @@ export default function App() {
 
       setSelectedCameraClipId(newCam.id);
       showToast(
-        `Added Camera Movement "${meta.name} (${meta.urduName})" at ${startTime.toFixed(1)}s–${endTime.toFixed(1)}s`
+        t(
+          `Added Camera Movement "${meta.name}" at ${startTime.toFixed(1)}s–${endTime.toFixed(1)}s`,
+          `کیمرہ موومنٹ "${meta.urduName}" شامل (${startTime.toFixed(1)}s–${endTime.toFixed(1)}s)`
+        )
       );
       return [...prev, newCam];
     });
@@ -395,7 +413,9 @@ export default function App() {
     if (selectedCameraClipId === id) {
       setSelectedCameraClipId(null);
     }
-    showToast('Camera movement clip removed from timeline');
+    showToast(
+      t('Camera movement clip removed from timeline', 'کیمرہ موومنٹ ٹائم لائن سے ہٹا دی گئی')
+    );
   };
 
   // Add a 2D Motion Drawing Object from library (either onto Same Track Line sequentially or onto a New Track Line)
@@ -473,7 +493,10 @@ export default function App() {
     setItems((prev) => [...prev, newItem]);
     setSelectedInstanceId(newItem.instanceId);
     showToast(
-      `Added "${obj.urduName}" on Line ${targetTrackIndex + 1} (${startTime.toFixed(1)}s–${endTime.toFixed(1)}s)`
+      t(
+        `Added "${obj.name}" on Line ${targetTrackIndex + 1} (${startTime.toFixed(1)}s–${endTime.toFixed(1)}s)`,
+        `"${obj.urduName}" لائن ${targetTrackIndex + 1} پر شامل (${startTime.toFixed(1)}s–${endTime.toFixed(1)}s)`
+      )
     );
   };
 
@@ -552,7 +575,10 @@ export default function App() {
         });
         setSubCanvasState({ isOpen: false });
         showToast(
-          `Updated Flow Graph (${payload.flowSteps.length} steps) on "${existing.label}"!`
+          t(
+            `Updated Flow Graph (${payload.flowSteps.length} steps) on "${existing.label}"`,
+            `"${existing.urduLabel}" کا فلو گراف (${payload.flowSteps.length} مراحل) اپڈیٹ ہو گیا`
+          )
         );
         return;
       }
@@ -620,7 +646,10 @@ export default function App() {
     setSelectedInstanceId(newItem.instanceId);
     setSubCanvasState({ isOpen: false });
     showToast(
-      `Added Stickman + ${payload.flowSteps.length}-Step Flow Graph (${startTime.toFixed(1)}s–${built.endTime.toFixed(1)}s)`
+      t(
+        `Added Stickman + ${payload.flowSteps.length}-Step Flow Graph (${startTime.toFixed(1)}s–${built.endTime.toFixed(1)}s)`,
+        `اسٹک مین اور ${payload.flowSteps.length} مراحل کا فلو گراف شامل (${startTime.toFixed(1)}s–${built.endTime.toFixed(1)}s)`
+      )
     );
   };
 
@@ -736,10 +765,17 @@ export default function App() {
 
     setItems((prev) => [...prev, ...newCopies]);
     setSelectedInstanceId(newCopies[newCopies.length - 1].instanceId);
+    const displayName = isUrdu ? baseUrduLabel : baseLabel;
     showToast(
       count === 1
-        ? `Created Copy #${existingSameTypeCount + 1} of "${baseUrduLabel}" — Give it any movement!`
-        : `Created ${count} copies of "${baseUrduLabel}" on canvas — Each copy can have its own movement!`
+        ? t(
+            `Created Copy #${existingSameTypeCount + 1} of "${displayName}"`,
+            `"${displayName}" کی کاپی #${existingSameTypeCount + 1} بن گئی`
+          )
+        : t(
+            `Created ${count} copies of "${displayName}" on canvas`,
+            `کینوس پر "${displayName}" کی ${count} کاپیز بن گئیں`
+          )
     );
   };
 
@@ -801,7 +837,10 @@ export default function App() {
       endTime: nextEnd,
     });
     showToast(
-      `Placed on Line ${(prevItem.trackIndex || 0) + 1} right after "${prevItem.urduLabel}" (${nextStart}s–${nextEnd}s)`
+      t(
+        `Placed on Line ${(prevItem.trackIndex || 0) + 1} right after "${prevItem.label}" (${nextStart}s–${nextEnd}s)`,
+        `لائن ${(prevItem.trackIndex || 0) + 1} پر "${prevItem.urduLabel}" کے فوراً بعد لگا دیا گیا (${nextStart}s–${nextEnd}s)`
+      )
     );
   };
 
@@ -830,7 +869,10 @@ export default function App() {
     }
     setCurrentTime(0);
     showToast(
-      `Placed all ${updated.length} objects on Line 1 sequentially (0.0s → ${cursor.toFixed(1)}s)`
+      t(
+        `Placed all ${updated.length} objects on Line 1 sequentially (0.0s → ${cursor.toFixed(1)}s)`,
+        `تمام ${updated.length} آبجیکٹس کو لائن 1 میں ایک کے بعد ایک لگا دیا گیا (0.0s → ${cursor.toFixed(1)}s)`
+      )
     );
   };
 
@@ -845,7 +887,12 @@ export default function App() {
     }));
     setTrackCount(Math.max(trackCount, updated.length));
     setItems(updated);
-    showToast('Moved objects to separate timeline lines');
+    showToast(
+      t(
+        'Moved objects to separate timeline lines',
+        'آبجیکٹس کو الگ الگ ٹائم لائن لائنوں پر منتقل کر دیا گیا'
+      )
+    );
   };
 
   // Apply Colored or No-Color mode to all objects at once
@@ -854,15 +901,26 @@ export default function App() {
     setItems((prev) => prev.map((item) => ({ ...item, sketchStyle: style })));
     showToast(
       style === 'outline-only'
-        ? 'Switched all objects to No-Color Outline Drawing mode'
-        : 'Switched all objects to Colored 2D Vector mode'
+        ? t(
+            'Switched all objects to No-Color Outline mode',
+            'تمام آبجیکٹس بغیر کلر آؤٹ لائن موڈ میں ہو گئے'
+          )
+        : t(
+            'Switched all objects to Colored 2D Vector mode',
+            'تمام آبجیکٹس کلر والے موڈ میں ہو گئے'
+          )
     );
   };
 
   // Import Voiceover File from Laptop / PC
   const handleImportAudioFile = async (file: File) => {
     try {
-      showToast(`Decoding voiceover "${file.name}"...`);
+      showToast(
+        t(
+          `Decoding voiceover "${file.name}"...`,
+          `وائس اوور "${file.name}" لوڈ ہو رہا ہے...`
+        )
+      );
       const track = await decodeAudioFileToTrack(file);
       setAudioTrack(track);
       if (track.duration > totalDuration) {
@@ -870,11 +928,17 @@ export default function App() {
       }
       setCurrentTime(0);
       showToast(
-        `Voice imported: "${track.name}" (${track.duration}s) — Waveform synced below`
+        t(
+          `Voice imported: "${track.name}" (${track.duration}s) — Waveform synced below`,
+          `آواز امپورٹ ہو گئی: "${track.name}" (${track.duration}s) — نیچے ویو فارم سنک ہے`
+        )
       );
     } catch {
       showToast(
-        'Could not decode audio file. Please select an MP3, WAV, or M4A file.'
+        t(
+          'Could not decode audio file. Please select an MP3, WAV, or M4A file.',
+          'آڈیو فائل نہیں کھل سکی۔ براہ کرم MP3، WAV یا M4A فائل منتخب کریں۔'
+        )
       );
     }
   };
@@ -884,7 +948,12 @@ export default function App() {
     const demo = await createDemoVoiceoverTrack();
     setAudioTrack(demo);
     setTotalDuration(Math.max(totalDuration, demo.duration));
-    showToast('Loaded 12s Sample Voiceover Track with waveform peaks');
+    showToast(
+      t(
+        'Loaded 12s Sample Voiceover Track with waveform peaks',
+        '12 سیکنڈ کا سیمپل وائس اوور ٹریک لوڈ ہو گیا'
+      )
+    );
   };
 
   // Record Voice directly from Laptop Microphone
@@ -905,7 +974,7 @@ export default function App() {
       };
 
       recorder.onstop = async () => {
-        stream.getTracks().forEach((t) => t.stop());
+        stream.getTracks().forEach((tr) => tr.stop());
         const blob = new Blob(micChunksRef.current, { type: 'audio/webm' });
         const track = await decodeAudioFileToTrack(
           blob,
@@ -915,16 +984,29 @@ export default function App() {
         if (track.duration > totalDuration) {
           setTotalDuration(Math.ceil(track.duration));
         }
-        showToast(`Recorded ${track.duration}s voiceover to timeline!`);
+        showToast(
+          t(
+            `Recorded ${track.duration}s voiceover to timeline!`,
+            `${track.duration} سیکنڈ کا وائس اوور ٹائم لائن پر ریکارڈ ہو گیا!`
+          )
+        );
       };
 
       micRecorderRef.current = recorder;
       recorder.start();
       setIsRecordingMic(true);
-      showToast('Recording microphone voiceover... Click Stop when finished.');
+      showToast(
+        t(
+          'Recording microphone voiceover... Click Stop when finished.',
+          'مائیک سے وائس اوور ریکارڈ ہو رہا ہے... مکمل ہونے پر Stop دبائیں۔'
+        )
+      );
     } catch {
       showToast(
-        'Microphone permission unavailable — use "Import Voice" or "Sample Voice".'
+        t(
+          'Microphone permission unavailable — use "Import Voice" or "Sample Voice".',
+          'مائیکروفون کی اجازت دستیاب نہیں — "آواز امپورٹ کریں" یا "سیمپل" استعمال کریں۔'
+        )
       );
     }
   };
@@ -1141,13 +1223,19 @@ export default function App() {
         document.body.removeChild(a);
         setIsExportingVideo(false);
         showToast(
-          `Full HD Video exported cleanly (${aspectRatio === '9:16' ? '1080×1920 Shorts' : '1920×1080 Long Video'})!`
+          t(
+            `Full HD Video exported cleanly (${aspectRatio === '9:16' ? '1080×1920 Shorts' : '1920×1080 Long Video'})!`,
+            `فل ایچ ڈی ویڈیو صاف طریقے سے ایکسپورٹ ہو گئی (${aspectRatio === '9:16' ? 'شارٹس 9:16' : 'لانگ ویڈیو 16:9'})!`
+          )
         );
       };
 
       recorder.start();
       showToast(
-        `Recording clean Full HD ${lastAnimationEnd.toFixed(1)}s video (no text/names)...`
+        t(
+          `Recording clean Full HD ${lastAnimationEnd.toFixed(1)}s video...`,
+          `کلین فل ایچ ڈی ${lastAnimationEnd.toFixed(1)}s ویڈیو ریکارڈ ہو رہی ہے...`
+        )
       );
 
       window.setTimeout(() => {
@@ -1157,7 +1245,7 @@ export default function App() {
       }, lastAnimationEnd * 1000 + 250);
     } catch {
       setIsExportingVideo(false);
-      showToast('Video export finished.');
+      showToast(t('Video export finished.', 'ویڈیو ایکسپورٹ مکمل ہو گئی۔'));
     }
   };
 
@@ -1204,15 +1292,15 @@ export default function App() {
         className="hidden"
       />
 
-      {/* Top Navigation Bar (Strict 3-Zone Contract) */}
-      <header className="h-14 px-6 border-b border-slate-800 bg-[#0B0F19] flex items-center justify-between gap-8 shrink-0">
+      {/* Top Navigation Bar */}
+      <header className="h-14 px-5 border-b border-slate-800 bg-[#0B0F19] flex items-center justify-between gap-6 shrink-0">
         {/* Zone 1: Single Brand Wordmark */}
         <a
           href="#studio"
           onClick={(e) => e.preventDefault()}
           className="text-base font-bold tracking-tight text-white font-display whitespace-nowrap shrink-0"
         >
-          SketchMotion 2D Studio
+          {t('SketchMotion 2D Studio', 'اسکیچ موشن 2D اسٹوڈیو')}
         </a>
 
         {/* Zone 2: 4 Concise Single-Line Workspace Navigation Links */}
@@ -1225,7 +1313,7 @@ export default function App() {
                 : ''
             }`}
           >
-            YouTube Long (16:9)
+            {t('YouTube Long (16:9)', 'یوٹیوب لانگ (16:9)')}
           </button>
           <button
             onClick={() => setAspectRatio('9:16')}
@@ -1235,24 +1323,24 @@ export default function App() {
                 : ''
             }`}
           >
-            YouTube Shorts (9:16)
+            {t('YouTube Shorts (9:16)', 'یوٹیوب شارٹس (9:16)')}
           </button>
           <button
             onClick={() => headerBgInputRef.current?.click()}
             className="hover:text-white text-indigo-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
-            + Add Background Image
+            {t('+ Add Background Image', '+ بیک گراؤنڈ امیج لگائیں')}
           </button>
           <button
             onClick={() => headerVoiceInputRef.current?.click()}
             className="hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
-            Import Voiceover
+            {t('Import Voiceover', 'وائس اوور امپورٹ کریں')}
           </button>
         </nav>
 
-        {/* Zone 3: 1 Primary Action Button */}
-        <div className="flex items-center gap-3 shrink-0">
+        {/* Zone 3: Export Action + Compact Top-Right Corner Language Switcher Icon */}
+        <div className="flex items-center gap-2 shrink-0">
           <button
             onClick={handleExportVideo}
             disabled={isExportingVideo}
@@ -1261,15 +1349,20 @@ export default function App() {
             {isExportingVideo ? (
               <>
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                <span>Rendering Clean HD Video...</span>
+                <span>
+                  {t('Rendering Clean HD Video...', 'ایچ ڈی ویڈیو بن رہی ہے...')}
+                </span>
               </>
             ) : (
               <>
                 <Download className="w-3.5 h-3.5" />
-                <span>Export Clean HD Video · ویڈیو بنائیں</span>
+                <span>{t('Export HD Video', 'ایچ ڈی ویڈیو بنائیں')}</span>
               </>
             )}
           </button>
+
+          {/* Compact Corner Language Icon (English default / Urdu option) */}
+          <LanguageCornerSwitcher />
         </div>
       </header>
 
@@ -1295,10 +1388,19 @@ export default function App() {
             <div className="flex items-center gap-2.5 text-slate-400 whitespace-nowrap">
               <span className="font-medium text-slate-200">
                 {aspectRatio === '9:16'
-                  ? '2160×3840 Ultra-HD 4K · YouTube Shorts (9:16)'
+                  ? t(
+                      '2160×3840 Ultra-HD 4K · YouTube Shorts (9:16)',
+                      '2160×3840 الٹرا ایچ ڈی 4K · شارٹس (9:16)'
+                    )
                   : aspectRatio === '1:1'
-                    ? '2880×2880 Ultra-HD 4K · Square (1:1)'
-                    : '3840×2160 Ultra-HD 4K · YouTube Long (16:9)'}
+                    ? t(
+                        '2880×2880 Ultra-HD 4K · Square (1:1)',
+                        '2880×2880 الٹرا ایچ ڈی 4K · اسکوائر (1:1)'
+                      )
+                    : t(
+                        '3840×2160 Ultra-HD 4K · YouTube Long (16:9)',
+                        '3840×2160 الٹرا ایچ ڈی 4K · لانگ ویڈیو (16:9)'
+                      )}
               </span>
               <span aria-hidden="true">·</span>
               <button
@@ -1306,21 +1408,21 @@ export default function App() {
                 className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/50 text-emerald-200 font-semibold cursor-pointer transition-colors"
               >
                 <GitBranch className="w-3.5 h-3.5 text-emerald-300" />
-                <span>Sub-Canvas Flow · سب-کینوس گراف</span>
+                <span>{t('Sub-Canvas Flow', 'سب-کینوس گراف')}</span>
               </button>
               <button
                 onClick={() => headerBgInputRef.current?.click()}
                 className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-indigo-600/25 hover:bg-indigo-600/40 border border-indigo-500/40 text-indigo-200 font-medium cursor-pointer transition-colors"
               >
                 <ImageIcon className="w-3.5 h-3.5 text-indigo-400" />
-                <span>+ Background · بیک گراؤنڈ</span>
+                <span>{t('+ Background', '+ بیک گراؤنڈ')}</span>
               </button>
               <button
                 onClick={() => handleAddCameraClip('zoom-in')}
                 className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-cyan-600/25 hover:bg-cyan-600/40 border border-cyan-500/40 text-cyan-200 font-medium cursor-pointer transition-colors"
               >
                 <Camera className="w-3.5 h-3.5 text-cyan-400" />
-                <span>+ Camera · کیمرہ</span>
+                <span>{t('+ Camera', '+ کیمرہ')}</span>
               </button>
               <button
                 onClick={() => {
@@ -1334,7 +1436,7 @@ export default function App() {
                 }`}
               >
                 <Smile className="w-3.5 h-3.5" />
-                <span>Face & Body · فیس و باڈی</span>
+                <span>{t('Face & Body', 'فیس و باڈی')}</span>
               </button>
             </div>
 
@@ -1353,12 +1455,12 @@ export default function App() {
                 {showAllWhenPaused ? (
                   <>
                     <Eye className="w-3.5 h-3.5 text-amber-400" />
-                    <span>Preview All Objects</span>
+                    <span>{t('Preview All Objects', 'تمام آبجیکٹس دکھائیں')}</span>
                   </>
                 ) : (
                   <>
                     <EyeOff className="w-3.5 h-3.5 text-slate-400" />
-                    <span>Strict Timestamp Only</span>
+                    <span>{t('Strict Timestamp Only', 'صرف ٹائم اسٹیمپ')}</span>
                   </>
                 )}
               </button>
@@ -1372,7 +1474,7 @@ export default function App() {
                   className="flex items-center gap-1 px-2.5 py-1 rounded bg-slate-900 hover:bg-rose-950/60 border border-slate-800 text-slate-400 hover:text-rose-300 text-xs cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
-                  <span>Clear Stage</span>
+                  <span>{t('Clear Stage', 'اسٹیج صاف کریں')}</span>
                 </button>
               )}
             </div>
@@ -1461,7 +1563,12 @@ export default function App() {
         trackCount={trackCount}
         onAddTrackLine={() => {
           setTrackCount((prev) => prev + 1);
-          showToast(`Added Line ${trackCount + 1} to timeline`);
+          showToast(
+            t(
+              `Added Line ${trackCount + 1} to timeline`,
+              `ٹائم لائن میں لائن ${trackCount + 1} شامل کر دی گئی`
+            )
+          );
         }}
         selectedInstanceId={selectedInstanceId}
         onSelectInstance={setSelectedInstanceId}
@@ -1508,7 +1615,9 @@ export default function App() {
         onLoadDemoVoice={handleLoadDemoVoice}
         onRemoveAudio={() => {
           setAudioTrack(null);
-          showToast('Voiceover track removed');
+          showToast(
+            t('Voiceover track removed', 'وائس اوور ٹریک ہٹا دیا گیا')
+          );
         }}
         isMuted={isMuted}
         onToggleMute={() => setIsMuted((prev) => !prev)}

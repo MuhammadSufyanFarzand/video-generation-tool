@@ -28,6 +28,7 @@ import {
   CameraMovePreset,
   CanvasSceneItem,
 } from '../types/studio';
+import { useLanguage } from '../context/LanguageContext';
 
 interface TimelinePanelProps {
   items: CanvasSceneItem[];
@@ -115,6 +116,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
   isRecordingMic,
   onToggleRecordMic,
 }) => {
+  const { isUrdu, t } = useLanguage();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const bgFileInputRef = useRef<HTMLInputElement | null>(null);
   const bgReplaceInputRef = useRef<HTMLInputElement | null>(null);
@@ -584,7 +586,10 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
         onPointerDown={handleBarPointerDown}
         onPointerMove={handleBarPointerMove}
         onPointerUp={handleBarPointerUp}
-        title="Drag this Play bar down to minimize or drag up to maximize timeline"
+        title={t(
+          'Drag this Play bar down to minimize or drag up to maximize timeline',
+          'ٹائم لائن کو منیمائز یا بڑا کرنے کے لیے اس بار کو نیچے یا اوپر کھینچیں'
+        )}
         className="h-[50px] px-4 border-b border-slate-800/90 flex items-center justify-between gap-3 bg-[#0B0F19] cursor-ns-resize relative shrink-0"
       >
         {/* Center Top Drag Pill Indicator */}
@@ -592,8 +597,8 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
           <GripHorizontal className="w-4 h-3" />
           <span className="text-[9px] font-medium tracking-wider uppercase">
             {isMinimized
-              ? 'Drag Up to Show Timeline · اوپر کھینچیں'
-              : 'Drag Down to Minimize · نیچے ڈراپ کریں'}
+              ? t('Drag Up to Show Timeline', 'ٹائم لائن کھولنے کے لیے اوپر کھینچیں')
+              : t('Drag Down to Minimize', 'چھپانے کے لیے نیچے کھینچیں')}
           </span>
         </div>
 
@@ -608,12 +613,14 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
             ) : (
               <Play className="w-3.5 h-3.5 fill-current" />
             )}
-            <span>{isPlaying ? 'Pause' : 'Play Video'}</span>
+            <span>
+              {isPlaying ? t('Pause', 'روکیں') : t('Play Video', 'ویڈیو چلائیں')}
+            </span>
           </button>
 
           <button
             onClick={onResetPlayhead}
-            title="Restart from 0.0s"
+            title={t('Restart from 0.0s', 'شروع 0.0s سے چلائیں')}
             className="p-1.5 rounded-md bg-slate-800/80 hover:bg-slate-700 text-slate-300 transition-colors cursor-pointer"
           >
             <RotateCcw className="w-3.5 h-3.5" />
@@ -626,7 +633,10 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
               </span>
               <span className="text-slate-500 mx-1">/</span>
               <span
-                title="Last Animation End (کینڈل صرف یہیں تک چلے گی)"
+                title={t(
+                  'Last Animation End (playhead stops here)',
+                  'آخری اینیمیشن کا اختتام (کینڈل صرف یہیں تک چلے گی)'
+                )}
                 className="text-slate-200"
               >
                 {effectiveMaxPlayhead.toFixed(1)}s
@@ -640,7 +650,10 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
               step={0.05}
               value={clampedPlayheadTime}
               onChange={(e) => onSeek(Number(e.target.value))}
-              title="Slide to scrub timeline from 0.0s to last animation end (ٹائم لائن کنٹرول کریں)"
+              title={t(
+                'Slide to scrub timeline from 0.0s to last animation end',
+                'ٹائم لائن کو 0.0s سے آخری اینیمیشن تک آگے پیچھے کریں'
+              )}
               className="w-24 sm:w-32 accent-amber-400 cursor-pointer"
             />
           </div>
@@ -661,7 +674,10 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
             ))}
             <button
               onClick={() => onChangeTotalDuration(totalDuration + 10)}
-              title="Extend Timeline by +10 Seconds"
+              title={t(
+                'Extend Timeline by +10 Seconds',
+                'ٹائم لائن میں +10 سیکنڈ بڑھائیں'
+              )}
               className="px-2 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-amber-300 font-mono text-[11px] cursor-pointer"
             >
               +10s
@@ -673,20 +689,28 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
         <div className="flex items-center gap-2">
           <button
             onClick={onSequenceChainAllSameTrack}
-            title="Put all objects on Track 1 one after another (ایک ہی لائن میں ایک کے آگے ایک)"
+            title={t(
+              'Put all objects on Track 1 one after another',
+              'تمام آبجیکٹس کو ایک ہی لائن میں ایک کے آگے ایک لگائیں'
+            )}
             className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <ArrowRightLeft className="w-3.5 h-3.5 text-amber-400" />
-            <span className="hidden sm:inline">Same Line</span>
+            <span className="hidden sm:inline">
+              {t('Same Line', 'ایک لائن')}
+            </span>
           </button>
 
           <button
             onClick={onStackSeparateTracks}
-            title="Move objects to separate lines so they play together"
+            title={t(
+              'Move objects to separate lines so they play together',
+              'آبجیکٹس کو الگ الگ لائنوں پر رکھیں تاکہ ساتھ چلیں'
+            )}
             className="hidden xl:flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-300 text-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <Layers className="w-3.5 h-3.5 text-sky-400" />
-            <span>Separate Lines</span>
+            <span>{t('Separate Lines', 'الگ لائنیں')}</span>
           </button>
 
           <button
@@ -694,28 +718,31 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
               onAddTrackLine();
               if (isMinimized) setIsMinimized(false);
             }}
-            title="Add a new empty track line below"
+            title={t(
+              'Add a new empty track line below',
+              'نیچے نئی خالی ٹریک لائن شامل کریں'
+            )}
             className="flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-slate-900 hover:bg-slate-800 border border-slate-800 text-amber-300 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>+ Line</span>
+            <span>{t('+ Line', '+ لائن')}</span>
           </button>
 
           {/* Timeline Horizontal Zoom for Scrollbar Control */}
           <div className="hidden md:flex items-center gap-1 bg-slate-900 border border-slate-800 rounded-md px-1.5 py-0.5">
             <button
               onClick={() => setPxPerSec((p) => Math.max(40, p - 20))}
-              title="Zoom Out Timeline"
+              title={t('Zoom Out Timeline', 'ٹائم لائن زوم آؤٹ')}
               className="p-1 text-slate-400 hover:text-white cursor-pointer"
             >
               <ZoomOut className="w-3.5 h-3.5" />
             </button>
             <span className="text-[10px] font-mono text-slate-400 px-1">
-              Scroll
+              {t('Scroll', 'اسکرول')}
             </span>
             <button
               onClick={() => setPxPerSec((p) => Math.min(200, p + 25))}
-              title="Zoom In Timeline for Fine Scrolling"
+              title={t('Zoom In Timeline', 'ٹائم لائن زوم ان')}
               className="p-1 text-slate-400 hover:text-white cursor-pointer"
             >
               <ZoomIn className="w-3.5 h-3.5" />
@@ -731,21 +758,29 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
               onAddCameraClip('zoom-in');
               if (isMinimized) setIsMinimized(false);
             }}
-            title="Add Camera Movement at Current Time (کیمرہ موومنٹ ایڈ کریں)"
+            title={t(
+              'Add Camera Movement at Current Time',
+              'موجودہ وقت پر کیمرہ موومنٹ شامل کریں'
+            )}
             className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-rose-600 hover:bg-rose-500 text-white text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <Video className="w-3.5 h-3.5" />
-            <span>+ Camera Move · کیمرہ</span>
+            <span>{t('+ Camera Move', '+ کیمرہ موومنٹ')}</span>
           </button>
 
           {/* Add Background Image to Timeline Button */}
           <button
             onClick={() => bgFileInputRef.current?.click()}
-            title="Select Background Image from Computer for Timeline (کمپیوٹر سے بیک گراؤنڈ امیج لگائیں)"
+            title={t(
+              'Select Background Image from Computer for Timeline',
+              'کمپیوٹر سے ٹائم لائن کے لیے بیک گراؤنڈ امیج منتخب کریں'
+            )}
             className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <ImageIcon className="w-3.5 h-3.5" />
-            <span className="hidden xl:inline">+ Background</span>
+            <span className="hidden xl:inline">
+              {t('+ Background', '+ بیک گراؤنڈ')}
+            </span>
           </button>
 
           <button
@@ -753,7 +788,9 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
             className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <Upload className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">Import Voice</span>
+            <span className="hidden sm:inline">
+              {t('Import Voice', 'آواز امپورٹ')}
+            </span>
           </button>
 
           <button
@@ -767,7 +804,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
             {isRecordingMic ? (
               <>
                 <Square className="w-3 h-3 fill-current" />
-                <span>Stop</span>
+                <span>{t('Stop', 'بند کریں')}</span>
               </>
             ) : (
               <Mic className="w-3.5 h-3.5 text-rose-400" />
@@ -780,7 +817,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
               className="hidden 2xl:flex items-center gap-1 px-2 py-1.5 rounded-md bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-300 text-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
             >
               <Plus className="w-3 h-3 text-emerald-400" />
-              <span>Sample</span>
+              <span>{t('Sample', 'سیمپل')}</span>
             </button>
           )}
 
@@ -789,8 +826,8 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
             onClick={toggleMinimizeTimeline}
             title={
               isMinimized
-                ? 'Maximize Timeline (ٹائم لائن اوپر کھولیں)'
-                : 'Minimize Timeline to Play Bar (صرف پلے بٹن تک منیمائز کریں)'
+                ? t('Maximize Timeline', 'ٹائم لائن کھولیں')
+                : t('Minimize Timeline to Play Bar', 'ٹائم لائن منیمائز کریں')
             }
             className={`flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
               isMinimized
@@ -801,12 +838,12 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
             {isMinimized ? (
               <>
                 <ChevronUp className="w-3.5 h-3.5" />
-                <span>Show Timeline · کھولیں</span>
+                <span>{t('Show Timeline', 'ٹائم لائن کھولیں')}</span>
               </>
             ) : (
               <>
                 <ChevronDown className="w-3.5 h-3.5" />
-                <span>Minimize · چھپائیں</span>
+                <span>{t('Minimize', 'چھپائیں')}</span>
               </>
             )}
           </button>
@@ -824,9 +861,9 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
             <div className="sticky top-0 z-30 flex h-7 border-b border-slate-800 bg-[#090D16]">
               {/* Top-Left Corner (Sticky Left & Top) */}
               <div className="sticky left-0 z-40 w-52 px-3 border-r border-slate-800 bg-[#0A0E1A] flex items-center justify-between text-[11px] font-medium text-slate-400 shrink-0">
-                <span>TIMELINE TRACKS</span>
+                <span>{t('TIMELINE TRACKS', 'ٹائم لائن ٹریکس')}</span>
                 <span className="font-mono tabular-nums">
-                  {items.length} clips
+                  {t(`${items.length} clips`, `${items.length} کلپس`)}
                 </span>
               </div>
 
@@ -857,28 +894,34 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
               </div>
             </div>
 
-            {/* Row 1B: Dedicated Scene Camera Movement Track (کیمرہ موومنٹ ٹائم لائن ٹریک) */}
+            {/* Row 1B: Dedicated Scene Camera Movement Track */}
             <div className="flex h-12 border-b border-slate-800/90 bg-rose-950/15">
               {/* Sticky Left Camera Track Header */}
               <div className="sticky left-0 z-20 w-52 px-3 border-r border-slate-800 bg-[#1A0D18] flex items-center justify-between gap-2 shrink-0">
                 <div className="min-w-0">
                   <div className="text-xs font-semibold text-rose-300 flex items-center gap-1.5 truncate">
                     <Video className="w-3.5 h-3.5 text-rose-400 shrink-0" />
-                    <span>Camera Movement</span>
+                    <span>{t('Camera Movement', 'کیمرہ موومنٹ')}</span>
                   </div>
                   <div className="text-[10px] text-slate-400 truncate">
                     {cameraClips.length > 0
-                      ? `${cameraClips.length} camera move(s)`
-                      : 'کیمرہ موومنٹ سیٹ کریں'}
+                      ? t(
+                          `${cameraClips.length} camera move(s)`,
+                          `${cameraClips.length} کیمرہ موو`
+                        )
+                      : t('Set camera moves', 'کیمرہ موومنٹ سیٹ کریں')}
                   </div>
                 </div>
                 <button
                   onClick={() => onAddCameraClip('zoom-in')}
-                  title="Add Camera Movement at Playhead (کیمرہ موومنٹ ایڈ کریں)"
+                  title={t(
+                    'Add Camera Movement at Playhead',
+                    'کیمرہ موومنٹ شامل کریں'
+                  )}
                   className="px-2 py-1 rounded bg-rose-600/30 hover:bg-rose-600 text-rose-200 hover:text-white border border-rose-500/40 text-[11px] font-medium flex items-center gap-1 cursor-pointer shrink-0 transition-colors"
                 >
                   <Plus className="w-3 h-3" />
-                  <span>Add</span>
+                  <span>{t('Add', 'شامل')}</span>
                 </button>
               </div>
 
@@ -986,32 +1029,38 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                             }}
                             className="bg-slate-950/80 border border-rose-400/40 rounded px-1 py-0.5 text-[11px] font-medium text-white cursor-pointer max-w-[130px] truncate"
                           >
-                            <option value="zoom-in">Zoom In (زوم ان)</option>
-                            <option value="zoom-out">Zoom Out (زوم آؤٹ)</option>
+                            <option value="zoom-in">
+                              {t('Zoom In', 'زوم ان')}
+                            </option>
+                            <option value="zoom-out">
+                              {t('Zoom Out', 'زوم آؤٹ')}
+                            </option>
                             <option value="pan-right">
-                              Pan Right → (دائیں پین)
+                              {t('Pan Right →', 'دائیں پین →')}
                             </option>
                             <option value="pan-left">
-                              ← Pan Left (بائیں پین)
+                              {t('← Pan Left', '← بائیں پین')}
                             </option>
-                            <option value="pan-up">Pan Up ↑ (اوپر پین)</option>
+                            <option value="pan-up">
+                              {t('Pan Up ↑', 'اوپر پین ↑')}
+                            </option>
                             <option value="pan-down">
-                              Pan Down ↓ (نیچے پین)
+                              {t('Pan Down ↓', 'نیچے پین ↓')}
                             </option>
                             <option value="focus-left">
-                              Focus Left (بائیں فوکس)
+                              {t('Focus Left', 'بائیں فوکس')}
                             </option>
                             <option value="focus-right">
-                              Focus Right (دائیں فوکس)
+                              {t('Focus Right', 'دائیں فوکس')}
                             </option>
                             <option value="focus-object">
-                              Follow Object (آبجیکٹ فوکس)
+                              {t('Follow Object', 'آبجیکٹ فوکس')}
                             </option>
                             <option value="dutch-tilt">
-                              Cinematic Tilt (ٹلٹ)
+                              {t('Cinematic Tilt', 'فلمی ٹلٹ')}
                             </option>
                             <option value="handheld-shake">
-                              Handheld Shake (ہینڈ ہیلڈ)
+                              {t('Handheld Shake', 'ہینڈ ہیلڈ شیک')}
                             </option>
                           </select>
                           <span className="font-mono text-[10px] text-rose-200 tabular-nums shrink-0 pointer-events-none">
@@ -1026,7 +1075,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                             e.stopPropagation();
                             onDeleteCameraClip(cam.id);
                           }}
-                          title="Remove Camera Movement"
+                          title={t('Remove Camera Movement', 'کیمرہ موومنٹ ہٹائیں')}
                           className="p-1 mr-1 rounded bg-slate-900/70 hover:bg-rose-600 text-slate-300 hover:text-white cursor-pointer shrink-0"
                         >
                           <Trash2 className="w-3 h-3" />
@@ -1037,7 +1086,10 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                           onPointerDown={(e) =>
                             handleCamClipPointerDown(e, cam, 'trim-end')
                           }
-                          title="Drag to change camera end time"
+                          title={t(
+                            'Drag to change camera end time',
+                            'کیمرہ اینڈ ٹائم تبدیل کریں'
+                          )}
                           className="w-2.5 h-full -mr-1 cursor-ew-resize flex items-center justify-center group shrink-0"
                         >
                           <div className="w-1 h-4 rounded-full bg-rose-300 group-hover:bg-amber-400" />
@@ -1048,8 +1100,10 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                 ) : (
                   <div className="flex items-center gap-3 px-3 text-xs text-slate-400">
                     <span>
-                      Add Camera Movements (Zoom, Pan, Focus) at any point on
-                      the timeline — جس پوائنٹ پر چاہیں کیمرہ موومنٹ لگائیں
+                      {t(
+                        'Add Camera Movements (Zoom, Pan, Focus) at any point on the timeline',
+                        'ٹائم لائن پر جس پوائنٹ پر چاہیں کیمرہ موومنٹ (زوم، پین، فوکس) لگائیں'
+                      )}
                     </span>
                     <button
                       onClick={(e) => {
@@ -1058,35 +1112,41 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                       }}
                       className="px-2.5 py-1 rounded bg-rose-600/25 border border-rose-500/40 text-rose-300 text-xs hover:bg-rose-600/40 cursor-pointer whitespace-nowrap shrink-0"
                     >
-                      + Add Camera Move · کیمرہ موومنٹ لگائیں
+                      {t('+ Add Camera Move', '+ کیمرہ موومنٹ لگائیں')}
                     </button>
                   </div>
                 )}
               </div>
             </div>
 
-            {/* Row 2: Dedicated Timeline Background Image Track (بیک گراؤنڈ ٹائم لائن ٹریک) */}
+            {/* Row 2: Dedicated Timeline Background Image Track */}
             <div className="flex h-12 border-b border-slate-800/90 bg-indigo-950/15">
               {/* Sticky Left Background Track Header */}
               <div className="sticky left-0 z-20 w-52 px-3 border-r border-slate-800 bg-[#0B1022] flex items-center justify-between gap-2 shrink-0">
                 <div className="min-w-0">
                   <div className="text-xs font-semibold text-indigo-300 flex items-center gap-1.5 truncate">
                     <ImageIcon className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
-                    <span>Background Track</span>
+                    <span>{t('Background Track', 'بیک گراؤنڈ ٹریک')}</span>
                   </div>
                   <div className="text-[10px] text-slate-400 truncate">
                     {backgroundClips.length > 0
-                      ? `${backgroundClips.length} BG image(s) on timeline`
-                      : 'بیک گراؤنڈ امیج لگائیں'}
+                      ? t(
+                          `${backgroundClips.length} BG image(s) on timeline`,
+                          `${backgroundClips.length} بیک گراؤنڈ امیج`
+                        )
+                      : t('Add background image', 'بیک گراؤنڈ امیج لگائیں')}
                   </div>
                 </div>
                 <button
                   onClick={() => bgFileInputRef.current?.click()}
-                  title="Add Background Image from Computer (کمپیوٹر سے امیج منتخب کریں)"
+                  title={t(
+                    'Add Background Image from Computer',
+                    'کمپیوٹر سے بیک گراؤنڈ امیج منتخب کریں'
+                  )}
                   className="px-2 py-1 rounded bg-indigo-600/30 hover:bg-indigo-600 text-indigo-200 hover:text-white border border-indigo-500/40 text-[11px] font-medium flex items-center gap-1 cursor-pointer shrink-0 transition-colors"
                 >
                   <Plus className="w-3 h-3" />
-                  <span>Add</span>
+                  <span>{t('Add', 'شامل')}</span>
                 </button>
               </div>
 
@@ -1162,7 +1222,10 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                               setReplacingBgId(bg.id);
                               bgReplaceInputRef.current?.click();
                             }}
-                            title="Change Background Image from Computer (امیج تبدیل کریں)"
+                            title={t(
+                              'Change Background Image from Computer',
+                              'کمپیوٹر سے بیک گراؤنڈ امیج تبدیل کریں'
+                            )}
                             className="p-1 rounded bg-slate-900/70 hover:bg-indigo-500 text-indigo-200 hover:text-white cursor-pointer"
                           >
                             <RefreshCw className="w-3 h-3" />
@@ -1173,7 +1236,10 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                               e.stopPropagation();
                               onDeleteBackgroundClip(bg.id);
                             }}
-                            title="Remove Background Clip"
+                            title={t(
+                              'Remove Background Clip',
+                              'بیک گراؤنڈ کلپ ہٹائیں'
+                            )}
                             className="p-1 rounded bg-slate-900/70 hover:bg-rose-600 text-slate-300 hover:text-white cursor-pointer"
                           >
                             <Trash2 className="w-3 h-3" />
@@ -1185,7 +1251,10 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                           onPointerDown={(e) =>
                             handleBgClipPointerDown(e, bg, 'trim-end')
                           }
-                          title="Drag to change background end time"
+                          title={t(
+                            'Drag to change background end time',
+                            'بیک گراؤنڈ اینڈ ٹائم تبدیل کریں'
+                          )}
                           className="w-2.5 h-full -mr-1 cursor-ew-resize flex items-center justify-center group shrink-0"
                         >
                           <div className="w-1 h-4 rounded-full bg-indigo-300 group-hover:bg-amber-400" />
@@ -1196,8 +1265,10 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                 ) : (
                   <div className="flex items-center gap-4 px-3 text-xs text-slate-400">
                     <span>
-                      Select one or multiple images from your computer to add
-                      timeline backgrounds (کمپیوٹر سے بیک گراؤنڈ امیجز لگائیں)
+                      {t(
+                        'Select one or multiple images from your computer to add timeline backgrounds',
+                        'ٹائم لائن پر بیک گراؤنڈ لگانے کے لیے کمپیوٹر سے ایک یا زیادہ تصاویر منتخب کریں'
+                      )}
                     </span>
                     <button
                       onClick={(e) => {
@@ -1206,7 +1277,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                       }}
                       className="px-2.5 py-1 rounded bg-indigo-600/25 border border-indigo-500/40 text-indigo-300 text-xs hover:bg-indigo-600/40 cursor-pointer whitespace-nowrap shrink-0"
                     >
-                      Select Background Image · امیج منتخب کریں
+                      {t('Select Background Image', 'بیک گراؤنڈ امیج منتخب کریں')}
                     </button>
                   </div>
                 )}
@@ -1219,19 +1290,28 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
               <div className="sticky left-0 z-20 w-52 px-3 border-r border-slate-800 bg-[#0B1520] flex items-center justify-between gap-2 shrink-0">
                 <div className="min-w-0">
                   <div className="text-xs font-semibold text-emerald-300 truncate">
-                    {audioTrack ? audioTrack.name : 'Voiceover Track'}
+                    {audioTrack
+                      ? audioTrack.name
+                      : t('Voiceover Track', 'وائس اوور ٹریک')}
                   </div>
                   <div className="text-[11px] text-slate-400 truncate">
                     {audioTrack
-                      ? `${audioTrack.duration}s · Audio Synced`
-                      : 'Import audio from PC'}
+                      ? t(
+                          `${audioTrack.duration}s · Audio Synced`,
+                          `${audioTrack.duration}s · آڈیو سنک ہے`
+                        )
+                      : t('Import audio from PC', 'کمپیوٹر سے آڈیو امپورٹ کریں')}
                   </div>
                 </div>
                 {audioTrack && (
                   <div className="flex items-center gap-1 shrink-0">
                     <button
                       onClick={onToggleMute}
-                      title={isMuted ? 'Unmute Voice' : 'Mute Voice'}
+                      title={
+                        isMuted
+                          ? t('Unmute Voice', 'آواز آن کریں')
+                          : t('Mute Voice', 'آواز میوٹ کریں')
+                      }
                       className="p-1 rounded hover:bg-slate-800 text-slate-300 cursor-pointer"
                     >
                       {isMuted ? (
@@ -1285,8 +1365,10 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                 ) : (
                   <div className="flex items-center gap-4 px-3 text-xs text-slate-400">
                     <span>
-                      Import voiceover from your PC to align 2D objects with
-                      your voice
+                      {t(
+                        'Import voiceover from your PC to align 2D objects with your voice',
+                        'اپنی آواز کے ساتھ 2D آبجیکٹس کو سنک کرنے کے لیے کمپیوٹر سے وائس اوور امپورٹ کریں'
+                      )}
                     </span>
                     <button
                       onClick={(e) => {
@@ -1295,7 +1377,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                       }}
                       className="px-2.5 py-1 rounded bg-emerald-600/20 border border-emerald-500/40 text-emerald-300 text-xs hover:bg-emerald-600/30 cursor-pointer whitespace-nowrap shrink-0"
                     >
-                      Browse Audio File
+                      {t('Browse Audio File', 'آڈیو فائل منتخب کریں')}
                     </button>
                   </div>
                 )}
@@ -1319,14 +1401,14 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                     <div className="sticky left-0 z-20 w-52 px-3 border-r border-slate-800 bg-[#0A0E1A] flex items-center justify-between text-xs text-slate-300 shrink-0">
                       <div className="flex items-center gap-2">
                         <span className="font-mono text-[11px] text-amber-400 font-semibold tabular-nums">
-                          Line {tIdx + 1}
+                          {t(`Line ${tIdx + 1}`, `لائن ${tIdx + 1}`)}
                         </span>
                         <span className="text-[11px] text-slate-400">
-                          ({trackClips.length} clips)
+                          ({t(`${trackClips.length} clips`, `${trackClips.length} کلپس`)})
                         </span>
                       </div>
                       <span className="text-[10px] text-slate-500">
-                        Drag clips
+                        {t('Drag clips', 'کلپ کھینچیں')}
                       </span>
                     </div>
 
@@ -1385,7 +1467,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                                 style={{ backgroundColor: item.accentColor }}
                               />
                               <span className="text-xs font-medium truncate">
-                                {item.urduLabel}
+                                {isUrdu ? item.urduLabel : item.label}
                               </span>
                               <span className="font-mono text-[10px] text-amber-300/90 tabular-nums shrink-0">
                                 {item.startTime.toFixed(1)}s–
@@ -1398,7 +1480,10 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                               onPointerDown={(e) =>
                                 handleClipPointerDown(e, item, 'trim-end')
                               }
-                              title="Drag to adjust end time"
+                              title={t(
+                                'Drag to adjust end time',
+                                'اختتامی وقت تبدیل کریں'
+                              )}
                               className="w-2.5 h-full -mr-1.5 cursor-ew-resize flex items-center justify-center group"
                             >
                               <div className="w-1 h-4 rounded-full bg-amber-400/80 group-hover:bg-white" />
@@ -1427,7 +1512,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                   className="absolute top-0 bottom-0 pointer-events-none z-30 flex flex-col items-center -translate-x-1/2"
                 >
                   <div className="px-1 py-0.5 rounded bg-rose-600/90 text-white font-mono text-[9px] font-semibold whitespace-nowrap shadow">
-                    End {effectiveMaxPlayhead.toFixed(1)}s
+                    {t('End', 'اختتام')} {effectiveMaxPlayhead.toFixed(1)}s
                   </div>
                 </div>
               </>
@@ -1438,7 +1523,10 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
               onPointerDown={handlePlayheadPointerDown}
               onPointerMove={handlePlayheadPointerMove}
               onPointerUp={handlePlayheadPointerUp}
-              title="Drag Playhead (Candle) left or right up to the last animation end (پکڑ کر آگے پیچھے یا اسٹارٹ پر لے جائیں)"
+              title={t(
+                'Drag Playhead left or right up to the last animation end',
+                'پلے ہیڈ (کینڈل) کو آخری اینیمیشن تک آگے پیچھے لے جائیں'
+              )}
               style={{
                 left: `${
                   208 +

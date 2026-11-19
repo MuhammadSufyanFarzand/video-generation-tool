@@ -53,6 +53,7 @@ import {
 } from '../data/stickmanWardrobeCatalog';
 
 import { FaceExpressionControlPanel } from './FaceExpressionControlPanel';
+import { useLanguage } from '../context/LanguageContext';
 
 const STICKMAN_EXPRESSION_OPTIONS: {
   id: StickmanExpression;
@@ -200,6 +201,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   openFaceSignal,
   onLoadStoryPreset,
 }) => {
+  const { isUrdu, t } = useLanguage();
   const [isMinimized, setIsMinimized] = useState<boolean>(false);
   const bgUploadInputRef = useRef<HTMLInputElement | null>(null);
   const bgReplaceInputRef = useRef<HTMLInputElement | null>(null);
@@ -228,7 +230,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       <aside className="w-12 border-l border-slate-800 bg-[#0B0F19] flex flex-col items-center py-3 gap-4 shrink-0 select-none z-20">
         <button
           onClick={() => setIsMinimized(false)}
-          title="Open Color & Object Settings (سیٹنگز باکس کھولیں)"
+          title={t('Open Color & Object Settings', 'سیٹنگز باکس کھولیں')}
           className="w-9 h-9 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 flex items-center justify-center shadow-md transition-colors cursor-pointer"
         >
           <PanelRightOpen className="w-4 h-4" />
@@ -239,7 +241,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             onChangeTab('face-control');
             setIsMinimized(false);
           }}
-          title="Open Face Expression Studio (فیس ایکسپریشن کنٹرول)"
+          title={t('Open Face Expression Studio', 'فیس ایکسپریشن کنٹرول')}
           className="w-9 h-9 rounded-lg bg-sky-500/20 hover:bg-sky-500 border border-sky-400/50 text-sky-300 hover:text-slate-950 flex items-center justify-center transition-colors cursor-pointer"
         >
           <Smile className="w-4 h-4" />
@@ -247,7 +249,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
         <button
           onClick={() => setIsMinimized(false)}
-          title="Expand Inspector"
+          title={t('Expand Inspector', 'انسپکٹر کھولیں')}
           className="flex flex-col items-center gap-2 py-2 px-1 rounded-md hover:bg-slate-800/80 text-slate-300 hover:text-white transition-colors cursor-pointer"
         >
           <Palette className="w-4 h-4 text-emerald-400" />
@@ -264,7 +266,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             style={{ writingMode: 'vertical-rl' }}
             className="text-[11px] font-medium tracking-wider text-slate-400 pt-1"
           >
-            SETTINGS · سیٹنگز کھولیں
+            {t('SETTINGS', 'سیٹنگز کھولیں')}
           </span>
           <ChevronLeft className="w-3.5 h-3.5 text-amber-400 mt-1" />
         </button>
@@ -309,15 +311,15 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         <div className="h-10 px-3.5 flex items-center justify-between gap-2">
           <span className="text-xs font-semibold text-slate-200 truncate">
             {activeTab === 'face-control'
-              ? 'Face & Body Studio'
-              : 'Object, Camera & BG'}
+              ? t('Face & Body Studio', 'فیس اور باڈی اسٹوڈیو')
+              : t('Object, Camera & BG', 'آبجیکٹ، کیمرہ اور بیک گراؤنڈ')}
           </span>
           <button
             onClick={() => setIsMinimized(true)}
-            title="Minimize Right Box (سیٹ کرنے کے بعد منیمائز کریں)"
+            title={t('Minimize Right Panel', 'دائیں پینل کو منیمائز کریں')}
             className="flex items-center gap-1 px-2.5 py-1 rounded bg-slate-800 hover:bg-amber-500 hover:text-slate-950 text-slate-200 text-[11px] font-medium transition-colors cursor-pointer shrink-0"
           >
-            <span>Minimize · چھپائیں</span>
+            <span>{t('Minimize', 'چھپائیں')}</span>
             <PanelRightClose className="w-3.5 h-3.5" />
           </button>
         </div>
@@ -331,7 +333,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 : 'bg-slate-900 text-slate-300 border-slate-800 hover:text-white'
             }`}
           >
-            Object & Camera
+            {t('Object & Camera', 'آبجیکٹ اور کیمرہ')}
           </button>
           <button
             onClick={() => onChangeTab('face-control')}
@@ -342,7 +344,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             }`}
           >
             <Smile className="w-3.5 h-3.5 shrink-0" />
-            <span>Face & Body</span>
+            <span>{t('Face & Body', 'فیس اور باڈی')}</span>
           </button>
         </div>
       </div>
@@ -367,7 +369,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
         <div className="p-4 border-b border-slate-800">
           <div className="flex items-center justify-between mb-2.5">
             <h2 className="text-xs font-semibold text-slate-200">
-              Video Screen Size · اسکرین سائز
+              {t('Video Screen Size', 'ویڈیو اسکرین سائز')}
             </h2>
           </div>
 
@@ -381,7 +383,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               }`}
             >
               <Tv className="w-4 h-4" />
-              <span className="whitespace-nowrap">YouTube 16:9</span>
+              <span className="whitespace-nowrap">
+                {t('YouTube 16:9', 'یوٹیوب 16:9')}
+              </span>
               <span className="text-[10px] opacity-80">Full HD</span>
             </button>
 
@@ -394,7 +398,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               }`}
             >
               <Smartphone className="w-4 h-4" />
-              <span className="whitespace-nowrap">Shorts 9:16</span>
+              <span className="whitespace-nowrap">
+                {t('Shorts 9:16', 'شارٹس 9:16')}
+              </span>
               <span className="text-[10px] opacity-80">Full HD</span>
             </button>
 
@@ -407,26 +413,31 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               }`}
             >
               <Square className="w-4 h-4" />
-              <span className="whitespace-nowrap">Square 1:1</span>
+              <span className="whitespace-nowrap">
+                {t('Square 1:1', 'اسکوائر 1:1')}
+              </span>
               <span className="text-[10px] opacity-80">Full HD</span>
             </button>
           </div>
         </div>
 
-        {/* Dedicated Scene Camera Movement Manager (مختلف سینز کے لیے مختلف کیمرہ موومنٹ سیٹ کریں) */}
+        {/* Dedicated Scene Camera Movement Manager */}
         <div className="p-4 border-b border-slate-800 bg-cyan-950/15 space-y-2.5">
           <div className="flex items-center justify-between">
             <span className="flex items-center gap-1.5 text-xs font-semibold text-cyan-300">
               <Camera className="w-3.5 h-3.5 text-cyan-400" />
-              <span>Camera Movement · کیمرہ موومنٹ</span>
+              <span>{t('Camera Movement', 'کیمرہ موومنٹ')}</span>
             </span>
             <span className="font-mono text-[11px] text-cyan-400/90">
-              {cameraClips.length} scene(s)
+              {t(`${cameraClips.length} scene(s)`, `${cameraClips.length} سین`)}
             </span>
           </div>
 
           <p className="text-[11px] text-slate-400 leading-snug">
-            مختلف سینز کے لیے کیمرہ زوم، پین یا فوکس ایڈ کریں۔ ٹائم لائن اس وقت پر پہنچے گی تو اسکرین خودکار کیمرہ موومنٹ دکھائے گی۔
+            {t(
+              'Add zoom, pan, or focus cues for specific scenes. The camera stays static until a cue is active on the timeline.',
+              'مختلف سینز کے لیے کیمرہ زوم، پین یا فوکس ایڈ کریں۔ ٹائم لائن اس وقت پر پہنچے گی تو اسکرین خودکار کیمرہ موومنٹ دکھائے گی۔'
+            )}
           </p>
 
           {/* Quick Add Camera Preset Buttons */}
@@ -437,11 +448,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 onClick={() => onAddCameraClip(preset.id)}
                 className="py-1.5 px-2 rounded bg-cyan-950/70 hover:bg-cyan-600 border border-cyan-500/40 text-cyan-100 hover:text-slate-950 text-left transition-colors cursor-pointer group"
               >
-                <div className="text-[11px] font-semibold flex items-center justify-between">
-                  <span>+ {preset.label}</span>
-                </div>
-                <div className="text-[10px] text-cyan-300/80 group-hover:text-slate-900 truncate">
-                  {preset.urdu}
+                <div className="text-[11px] font-semibold truncate">
+                  + {isUrdu ? preset.urdu : preset.label}
                 </div>
               </button>
             ))}
@@ -468,7 +476,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     <div className="flex items-center justify-between gap-2">
                       <div className="min-w-0">
                         <div className="text-xs font-semibold text-cyan-200 truncate">
-                          Cam #{idx + 1}: {presetMeta.label} ({presetMeta.urdu})
+                          {t(`Cam #${idx + 1}:`, `کیمرہ #${idx + 1}:`)}{' '}
+                          {isUrdu ? presetMeta.urdu : presetMeta.label}
                         </div>
                         <div className="font-mono text-[10px] text-cyan-400 tabular-nums">
                           {cam.startTime.toFixed(1)}s – {cam.endTime.toFixed(1)}s ·{' '}
@@ -480,7 +489,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                           e.stopPropagation();
                           onDeleteCameraClip(cam.id);
                         }}
-                        title="Delete Camera Move"
+                        title={t('Delete Camera Move', 'کیمرہ موومنٹ ہٹائیں')}
                         className="p-1 rounded bg-rose-950/60 hover:bg-rose-600 text-rose-300 hover:text-white cursor-pointer shrink-0"
                       >
                         <Trash2 className="w-3 h-3" />
@@ -495,7 +504,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                         {/* Camera Movement Type Dropdown */}
                         <label className="block">
                           <span className="text-[10px] text-slate-400 block mb-0.5">
-                            Camera Effect · کیمرہ اسٹائل
+                            {t('Camera Effect', 'کیمرہ اسٹائل')}
                           </span>
                           <select
                             value={cam.preset}
@@ -516,7 +525,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                           >
                             {CAMERA_PRESET_OPTIONS.map((opt) => (
                               <option key={opt.id} value={opt.id}>
-                                {opt.label} — {opt.urdu}
+                                {isUrdu ? opt.urdu : opt.label}
                               </option>
                             ))}
                           </select>
@@ -526,7 +535,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                         {cam.preset === 'focus-object' && allItems.length > 0 && (
                           <label className="block">
                             <span className="text-[10px] text-slate-400 block mb-0.5">
-                              Target Object to Follow · کس آبجیکٹ کو فالو کرے
+                              {t('Target Object to Follow', 'کس آبجیکٹ کو فالو کرے')}
                             </span>
                             <select
                               value={cam.targetInstanceId || ''}
@@ -538,11 +547,11 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                               className="w-full px-2 py-1 rounded bg-slate-950 border border-slate-700 text-xs text-amber-200"
                             >
                               <option value="">
-                                Auto (Active Object on Stage)
+                                {t('Auto (Active Object on Stage)', 'آٹو (اسٹیج پر فعال آبجیکٹ)')}
                               </option>
                               {allItems.map((it) => (
                                 <option key={it.instanceId} value={it.instanceId}>
-                                  {it.label} ({it.urduLabel})
+                                  {isUrdu ? it.urduLabel : it.label}
                                 </option>
                               ))}
                             </select>
@@ -553,7 +562,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                         <div className="grid grid-cols-2 gap-2">
                           <label className="block">
                             <span className="text-[10px] text-slate-400 block mb-0.5">
-                              Start Time (شروع)
+                              {t('Start Time', 'شروع کا وقت')}
                             </span>
                             <input
                               type="number"
@@ -577,7 +586,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                           </label>
                           <label className="block">
                             <span className="text-[10px] text-slate-400 block mb-0.5">
-                              End Time (ختم)
+                              {t('End Time', 'ختم کا وقت')}
                             </span>
                             <input
                               type="number"
@@ -601,7 +610,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                         {/* Camera Intensity Slider */}
                         <div className="flex items-center justify-between gap-2 text-[11px] text-slate-300">
                           <span>
-                            Intensity (شدت): {cam.intensity.toFixed(1)}x
+                            {t('Intensity:', 'شدت:')} {cam.intensity.toFixed(1)}x
                           </span>
                           <input
                             type="range"
@@ -626,15 +635,15 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           )}
         </div>
 
-        {/* Dedicated Timeline Background Image Manager (ہمیشہ دستیاب تاکہ کسی بھی وقت بیک گراؤنڈ ایڈ یا چینج ہو سکے) */}
+        {/* Dedicated Timeline Background Image Manager */}
         <div className="p-4 border-b border-slate-800 bg-indigo-950/10 space-y-3">
           <div className="flex items-center justify-between">
             <span className="flex items-center gap-1.5 text-xs font-semibold text-indigo-300">
               <ImageIcon className="w-3.5 h-3.5 text-indigo-400" />
-              <span>Timeline Backgrounds · بیک گراؤنڈ</span>
+              <span>{t('Timeline Backgrounds', 'ٹائم لائن بیک گراؤنڈ')}</span>
             </span>
             <span className="font-mono text-[11px] text-slate-400">
-              {backgroundClips.length} clip(s)
+              {t(`${backgroundClips.length} clip(s)`, `${backgroundClips.length} کلپ`)}
             </span>
           </div>
 
@@ -643,7 +652,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             className="w-full py-2 px-3 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold flex items-center justify-center gap-1.5 shadow-sm transition-colors cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" />
-            <span>Select Background Image · کمپیوٹر سے امیج لگائیں</span>
+            <span>
+              {t('Select Background Image', 'کمپیوٹر سے بیک گراؤنڈ امیج لگائیں')}
+            </span>
           </button>
 
           {/* List of Timeline Background Clips */}
@@ -670,7 +681,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                         />
                         <div className="min-w-0">
                           <div className="text-xs font-medium text-white truncate">
-                            BG #{idx + 1}: {bg.name}
+                            {t(`BG #${idx + 1}:`, `بیک گراؤنڈ #${idx + 1}:`)} {bg.name}
                           </div>
                           <div className="font-mono text-[10px] text-indigo-300 tabular-nums">
                             {bg.startTime.toFixed(1)}s – {bg.endTime.toFixed(1)}s
@@ -685,18 +696,18 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                             setReplacingBgId(bg.id);
                             bgReplaceInputRef.current?.click();
                           }}
-                          title="Change Image from Computer (امیج تبدیل کریں)"
+                          title={t('Change Image from Computer', 'امیج تبدیل کریں')}
                           className="px-2 py-1 rounded bg-slate-800 hover:bg-indigo-600 text-[10px] text-indigo-200 hover:text-white flex items-center gap-1 cursor-pointer"
                         >
                           <RefreshCw className="w-3 h-3" />
-                          <span>Change</span>
+                          <span>{t('Change', 'تبدیل')}</span>
                         </button>
                         <button
                           onClick={(e) => {
                             e.stopPropagation();
                             onDeleteBackgroundClip(bg.id);
                           }}
-                          title="Delete Background Clip"
+                          title={t('Delete Background Clip', 'بیک گراؤنڈ ہٹائیں')}
                           className="p-1 rounded bg-rose-950/60 hover:bg-rose-600 text-rose-300 hover:text-white cursor-pointer"
                         >
                           <Trash2 className="w-3 h-3" />
@@ -710,7 +721,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                         <div className="grid grid-cols-2 gap-2">
                           <label className="block">
                             <span className="text-[10px] text-slate-400 block mb-0.5">
-                              Start Time (شروع)
+                              {t('Start Time', 'شروع کا وقت')}
                             </span>
                             <input
                               type="number"
@@ -734,7 +745,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                           </label>
                           <label className="block">
                             <span className="text-[10px] text-slate-400 block mb-0.5">
-                              End Time (ختم)
+                              {t('End Time', 'ختم کا وقت')}
                             </span>
                             <input
                               type="number"
@@ -758,9 +769,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                         <div className="grid grid-cols-3 gap-1">
                           {(
                             [
-                              { id: 'cover', label: 'Fill Screen' },
-                              { id: 'contain', label: 'Fit Inside' },
-                              { id: 'stretch', label: 'Stretch' },
+                              { id: 'cover', label: t('Fill Screen', 'اسکرین بھریں') },
+                              { id: 'contain', label: t('Fit Inside', 'اندر فٹ') },
+                              { id: 'stretch', label: t('Stretch', 'کھینچیں') },
                             ] as { id: BackgroundFitMode; label: string }[]
                           ).map((fm) => (
                             <button
@@ -782,7 +793,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                         </div>
 
                         <div className="flex items-center justify-between gap-2 text-[11px] text-slate-300">
-                          <span>Opacity: {Math.round(bg.opacity * 100)}%</span>
+                          <span>
+                            {t('Opacity:', 'شفافیت:')} {Math.round(bg.opacity * 100)}%
+                          </span>
                           <input
                             type="range"
                             min={0.15}
@@ -813,10 +826,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             <div className="flex items-start justify-between gap-2 pb-3 border-b border-slate-800">
               <div>
                 <div className="text-sm font-semibold text-white">
-                  {selectedItem.label}
-                </div>
-                <div className="text-xs text-amber-400 font-medium">
-                  {selectedItem.urduLabel}
+                  {isUrdu ? selectedItem.urduLabel : selectedItem.label}
                 </div>
               </div>
               <div className="flex items-center gap-1">
@@ -824,14 +834,14 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   onClick={() =>
                     onDuplicateItem(selectedItem.instanceId, 1, 'parallel')
                   }
-                  title="Duplicate Object (+1 Copy)"
+                  title={t('Duplicate Object (+1 Copy)', 'کاپی بنائیں (+1 کاپی)')}
                   className="p-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
                 >
                   <Copy className="w-3.5 h-3.5" />
                 </button>
                 <button
                   onClick={() => onDeleteItem(selectedItem.instanceId)}
-                  title="Delete Object"
+                  title={t('Delete Object', 'آبجیکٹ ہٹائیں')}
                   className="p-1.5 rounded bg-rose-950/60 hover:bg-rose-900 text-rose-300 cursor-pointer"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
@@ -839,14 +849,14 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               </div>
             </div>
 
-            {/* Stickman Face Expression & Body Build Switcher (فیس ایکسپریشن اور باڈی سائز تبدیل کریں) */}
+            {/* Stickman Face Expression & Body Build Switcher */}
             {(selectedItem.objectId.startsWith('stickman-') ||
               selectedItem.objectId === 'thick-white-stickman') && (
               <div className="p-3 rounded-lg bg-sky-500/10 border border-sky-500/30 space-y-2.5">
                 <div className="flex items-center justify-between">
                   <span className="flex items-center gap-1.5 text-xs font-semibold text-sky-200">
                     <Smile className="w-3.5 h-3.5 text-sky-400" />
-                    <span>Face Expression · فیس ایکسپریشن بدلیں</span>
+                    <span>{t('Face Expression', 'فیس ایکسپریشن بدلیں')}</span>
                   </span>
                   {selectedItem.faceExpression && (
                     <button
@@ -857,7 +867,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       }
                       className="text-[10px] text-slate-400 hover:text-white underline cursor-pointer"
                     >
-                      Auto
+                      {t('Auto', 'آٹو')}
                     </button>
                   )}
                 </div>
@@ -881,13 +891,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       >
                         <span className="text-sm leading-none">{exp.emoji}</span>
                         <div className="min-w-0 leading-tight">
-                          <div className="text-[11px] truncate">{exp.label}</div>
-                          <div
-                            className={`text-[10px] truncate ${
-                              isActive ? 'text-slate-900' : 'text-slate-400'
-                            }`}
-                          >
-                            {exp.urdu}
+                          <div className="text-[11px] truncate">
+                            {isUrdu ? exp.urdu : exp.label}
                           </div>
                         </div>
                       </button>
@@ -895,17 +900,17 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   })}
                 </div>
 
-                {/* Body Motion Switcher (Run, Walk, Sit, Jump, All 49 Actions) + Stickman vs Realistic */}
+                {/* Body Motion Switcher + Stickman vs Realistic */}
                 <div className="pt-2 border-t border-sky-500/20 space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="text-[11px] font-semibold text-emerald-300">
-                      Body Motion · جسم کی حرکت بدلیں
+                      {t('Body Motion', 'جسم کی حرکت بدلیں')}
                     </span>
                     <button
                       onClick={() => onChangeTab('face-control')}
                       className="text-[10px] text-sky-300 hover:underline cursor-pointer"
                     >
-                      Timeline Cues →
+                      {t('Timeline Cues →', 'ٹائم لائن کیوز →')}
                     </button>
                   </div>
 
@@ -924,7 +929,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                           : 'bg-slate-900 border-slate-800 text-slate-300 hover:text-white'
                       }`}
                     >
-                      🤍 Stickman
+                      🤍 {t('Stickman', 'اسٹک مین')}
                     </button>
                     <button
                       onClick={() =>
@@ -938,22 +943,22 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                           : 'bg-slate-900 border-slate-800 text-slate-300 hover:text-white'
                       }`}
                     >
-                      🧑 Realistic
+                      🧑 {t('Realistic', 'حقیقی')}
                     </button>
                   </div>
 
-                  {/* Quick One-Tap Motions (Stand, Walk, Run, Sit, Wave, Jump, Dance, Work) */}
+                  {/* Quick One-Tap Motions */}
                   <div className="grid grid-cols-4 gap-1">
                     {(
                       [
-                        { id: 'standing', label: 'Stand' },
-                        { id: 'walking', label: 'Walk' },
-                        { id: 'running', label: 'Run' },
-                        { id: 'sitting', label: 'Sit' },
-                        { id: 'waving', label: 'Wave' },
-                        { id: 'jumping', label: 'Jump' },
-                        { id: 'dancing', label: 'Dance' },
-                        { id: 'working', label: 'Work' },
+                        { id: 'standing', label: t('Stand', 'کھڑا') },
+                        { id: 'walking', label: t('Walk', 'چلنا') },
+                        { id: 'running', label: t('Run', 'دوڑنا') },
+                        { id: 'sitting', label: t('Sit', 'بیٹھنا') },
+                        { id: 'waving', label: t('Wave', 'ہاتھ ہلانا') },
+                        { id: 'jumping', label: t('Jump', 'کودنا') },
+                        { id: 'dancing', label: t('Dance', 'ناچنا') },
+                        { id: 'working', label: t('Work', 'کام') },
                       ] as { id: StickmanAction; label: string }[]
                     ).map((qm) => {
                       const active = selectedItem.bodyAction === qm.id;
@@ -977,7 +982,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     })}
                   </div>
 
-                  {/* Full 49-Motion Dropdown */}
+                  {/* Full Motion Dropdown */}
                   <select
                     value={selectedItem.bodyAction || ''}
                     onChange={(e) =>
@@ -989,10 +994,12 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     }
                     className="w-full px-2 py-1.5 rounded bg-slate-950 border border-slate-700 text-[11px] text-emerald-200 font-medium cursor-pointer"
                   >
-                    <option value="">Default Pose (اصل اسٹائل)</option>
+                    <option value="">
+                      {t('Default Pose', 'اصل اسٹائل')}
+                    </option>
                     {STICKMAN_BODY_ACTIONS.map((a) => (
                       <option key={a.id} value={a.id}>
-                        {a.emoji} {a.label} — {a.urdu}
+                        {a.emoji} {isUrdu ? a.urdu : a.label}
                       </option>
                     ))}
                   </select>
@@ -1000,21 +1007,21 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
                 <div className="pt-2 border-t border-sky-500/20 space-y-1.5">
                   <span className="text-[11px] font-medium text-sky-200 block">
-                    Body Size · پتلا یا موٹا کریں (چہرہ سیم رہے گا)
+                    {t('Body Size (Same Face)', 'پتلا یا موٹا کریں (چہرہ سیم رہے گا)')}
                   </span>
                   <div className="grid grid-cols-4 gap-1">
                     {(
                       [
-                        { id: undefined, label: 'Auto' },
-                        { id: 'thin', label: 'Thin · پتلا' },
-                        { id: 'med', label: 'Med' },
-                        { id: 'thick', label: 'Thick · موٹا' },
+                        { id: undefined, label: t('Auto', 'آٹو') },
+                        { id: 'thin', label: t('Thin', 'پتلا') },
+                        { id: 'med', label: t('Med', 'درمیانہ') },
+                        { id: 'thick', label: t('Thick', 'موٹا') },
                       ] as { id: StickmanThickness | undefined; label: string }[]
                     ).map((bld) => {
                       const active = selectedItem.stickmanBuild === bld.id;
                       return (
                         <button
-                          key={bld.label}
+                          key={bld.id || 'auto'}
                           onClick={() =>
                             onUpdateItem(selectedItem.instanceId, {
                               stickmanBuild: bld.id,
@@ -1038,7 +1045,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   <div className="flex items-center justify-between gap-1">
                     <span className="flex items-center gap-1 text-[11px] font-semibold text-amber-300">
                       <Shirt className="w-3.5 h-3.5 text-amber-400" />
-                      <span>Hair, Clothes & Shoes · بال، کپڑے، شوز</span>
+                      <span>{t('Hair, Clothes & Shoes', 'بال، کپڑے اور شوز')}</span>
                     </span>
                     <button
                       onClick={() => {
@@ -1047,7 +1054,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       }}
                       className="text-[10px] text-amber-300 hover:underline cursor-pointer shrink-0"
                     >
-                      All Styles →
+                      {t('All Styles →', 'تمام اسٹائل →')}
                     </button>
                   </div>
 
@@ -1074,7 +1081,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     >
                       {STICKMAN_HAIR_OPTIONS.map((h) => (
                         <option key={h.id} value={h.id}>
-                          {h.emoji} Hair: {h.label} — {h.urdu}
+                          {h.emoji} {t('Hair:', 'بال:')} {isUrdu ? h.urdu : h.label}
                         </option>
                       ))}
                     </select>
@@ -1100,7 +1107,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     >
                       {STICKMAN_CLOTH_OPTIONS.map((cl) => (
                         <option key={cl.id} value={cl.id}>
-                          {cl.emoji} Cloth: {cl.label} — {cl.urdu}
+                          {cl.emoji} {t('Cloth:', 'کپڑے:')}{' '}
+                          {isUrdu ? cl.urdu : cl.label}
                         </option>
                       ))}
                     </select>
@@ -1124,7 +1132,8 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     >
                       {STICKMAN_SHOE_OPTIONS.map((sh) => (
                         <option key={sh.id} value={sh.id}>
-                          {sh.emoji} Shoes: {sh.label} — {sh.urdu}
+                          {sh.emoji} {t('Shoes:', 'شوز:')}{' '}
+                          {isUrdu ? sh.urdu : sh.label}
                         </option>
                       ))}
                     </select>
@@ -1133,15 +1142,15 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               </div>
             )}
 
-            {/* 0. Multiple Copies & Per-Copy Movement Manager (ملٹیپل کاپیز اور ہر کاپی کی علیحدہ موومنٹ) */}
+            {/* 0. Multiple Copies & Per-Copy Movement Manager */}
             <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 space-y-2.5">
               <div className="flex items-center justify-between">
                 <span className="flex items-center gap-1.5 text-xs font-semibold text-amber-300">
                   <CopyPlus className="w-3.5 h-3.5 text-amber-400" />
-                  <span>Multiple Copies · ملٹیپل کاپیز بنائیں</span>
+                  <span>{t('Multiple Copies', 'ملٹیپل کاپیز بنائیں')}</span>
                 </span>
                 <span className="font-mono text-[11px] text-amber-200 bg-slate-900/90 px-2 py-0.5 rounded border border-amber-500/30">
-                  {sameObjectCopies.length} on canvas
+                  {t(`${sameObjectCopies.length} on canvas`, `کینوس پر ${sameObjectCopies.length}`)}
                 </span>
               </div>
 
@@ -1155,7 +1164,11 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     className="py-1.5 px-2 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs flex items-center justify-center gap-1 transition-colors cursor-pointer shadow-sm"
                   >
                     <Plus className="w-3 h-3" />
-                    <span>{cnt === 1 ? '1 Copy' : `${cnt} Copies`}</span>
+                    <span>
+                      {cnt === 1
+                        ? t('1 Copy', '1 کاپی')
+                        : t(`${cnt} Copies`, `${cnt} کاپیز`)}
+                    </span>
                   </button>
                 ))}
               </div>
@@ -1165,17 +1178,23 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 <div className="pt-2 border-t border-amber-500/20 space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="text-[11px] font-medium text-slate-300">
-                      ہر کاپی کی الگ موومنٹ سیٹ کریں:
+                      {t(
+                        'Set separate movement per copy:',
+                        'ہر کاپی کی الگ موومنٹ سیٹ کریں:'
+                      )}
                     </span>
                     <button
                       onClick={() =>
                         onDiversifyCopiesMovement(selectedItem.objectId)
                       }
-                      title="Automatically give each copy a different movement path & speed"
+                      title={t(
+                        'Automatically give each copy a different movement path & speed',
+                        'ہر کاپی کو مختلف موومنٹ اور رفتار دیں'
+                      )}
                       className="flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 text-[10px] font-medium cursor-pointer"
                     >
                       <Shuffle className="w-3 h-3" />
-                      <span>Auto-Vary All</span>
+                      <span>{t('Auto-Vary All', 'سب کو مختلف کریں')}</span>
                     </button>
                   </div>
 
@@ -1204,7 +1223,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                               #{cIdx + 1}
                             </span>
                             <span className="text-[11px] font-medium text-slate-200 truncate">
-                              Copy #{cIdx + 1}
+                              {t(`Copy #${cIdx + 1}`, `کاپی #${cIdx + 1}`)}
                             </span>
                           </div>
 
@@ -1223,7 +1242,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                             >
                               {MOTION_PRESET_OPTIONS.map((opt) => (
                                 <option key={opt.id} value={opt.id}>
-                                  {opt.label}
+                                  {isUrdu ? opt.urdu : opt.label}
                                 </option>
                               ))}
                             </select>
@@ -1234,7 +1253,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                                   flipX: !copyItem.flipX,
                                 })
                               }
-                              title="Flip Direction (رخ بدلیں)"
+                              title={t('Flip Direction', 'رخ بدلیں')}
                               className={`p-1 rounded border text-[10px] cursor-pointer ${
                                 copyItem.flipX
                                   ? 'bg-amber-500/25 border-amber-400 text-amber-300'
@@ -1246,7 +1265,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
                             <button
                               onClick={() => onDeleteItem(copyItem.instanceId)}
-                              title="Delete this copy"
+                              title={t('Delete this copy', 'یہ کاپی ہٹائیں')}
                               className="p-1 rounded bg-rose-950/60 hover:bg-rose-600 text-rose-300 hover:text-white cursor-pointer"
                             >
                               <Trash2 className="w-3 h-3" />
@@ -1260,12 +1279,12 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               )}
             </div>
 
-            {/* 1. Object Size / Scale Controls (اپنی مرضی سے سائز چھوٹا یا بہت بڑا کریں) */}
+            {/* 1. Object Size / Scale Controls */}
             <div className="space-y-2 pb-3 border-b border-slate-800">
               <div className="flex items-center justify-between gap-2 text-xs">
                 <span className="flex items-center gap-1.5 font-semibold text-slate-200">
                   <Maximize2 className="w-3.5 h-3.5 text-amber-400" />
-                  <span>Object Size · سائز</span>
+                  <span>{t('Object Size', 'آبجیکٹ کا سائز')}</span>
                 </span>
                 <div className="flex items-center gap-1">
                   <input
@@ -1330,12 +1349,12 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               </div>
             </div>
 
-            {/* 1B. Object Rotation Controls (کسی بھی اینگل پر روٹیٹ کرنے کا فیچر) */}
+            {/* 1B. Object Rotation Controls */}
             <div className="space-y-2 pb-3 border-b border-slate-800">
               <div className="flex items-center justify-between text-xs">
                 <span className="flex items-center gap-1.5 font-semibold text-slate-200">
                   <RotateCw className="w-3.5 h-3.5 text-sky-400" />
-                  <span>Rotate Object · روٹیٹ کریں</span>
+                  <span>{t('Rotate Object', 'آبجیکٹ روٹیٹ کریں')}</span>
                 </span>
                 <span className="font-mono text-xs text-sky-300 font-semibold tabular-nums">
                   {Math.round(((selectedItem.rotation % 360) + 360) % 360)}°
@@ -1349,7 +1368,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       rotation: (((selectedItem.rotation - 15) % 360) + 360) % 360,
                     })
                   }
-                  title="Rotate Counter-Clockwise (-15°)"
+                  title={t('Rotate Counter-Clockwise (-15°)', 'بائیں گھمائیں (-15°)')}
                   className="p-1.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-800 text-sky-300 cursor-pointer"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
@@ -1375,7 +1394,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                       rotation: (((selectedItem.rotation + 15) % 360) + 360) % 360,
                     })
                   }
-                  title="Rotate Clockwise (+15°)"
+                  title={t('Rotate Clockwise (+15°)', 'دائیں گھمائیں (+15°)')}
                   className="p-1.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-800 text-sky-300 cursor-pointer"
                 >
                   <RotateCw className="w-3.5 h-3.5" />
@@ -1412,19 +1431,19 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               </div>
             </div>
 
-            {/* 2. Colored vs No-Color Drawing Mode (کلر والے یا بغیر کلر کے) */}
+            {/* 2. Colored vs No-Color Drawing Mode */}
             <div className="space-y-2.5 pb-3 border-b border-slate-800">
               <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
                 <Palette className="w-3.5 h-3.5 text-emerald-400" />
-                <span>Color Mode · کلر یا سادہ ڈرائنگ</span>
+                <span>{t('Color Mode', 'کلر یا سادہ ڈرائنگ')}</span>
               </div>
 
               <div className="grid grid-cols-3 gap-1 bg-slate-900 p-1 rounded border border-slate-800">
                 {(
                   [
-                    { id: 'color-filled', label: 'Colored (رنگین)' },
-                    { id: 'outline-only', label: 'No Color (سادہ)' },
-                    { id: 'duotone-ink', label: '2-Tone' },
+                    { id: 'color-filled', label: t('Colored', 'رنگین') },
+                    { id: 'outline-only', label: t('No Color', 'بغیر رنگ') },
+                    { id: 'duotone-ink', label: t('2-Tone', 'دو رنگ') },
                   ] as { id: SketchStyleMode; label: string }[]
                 ).map((st) => (
                   <button
@@ -1467,7 +1486,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     ))}
                   </div>
                   <label className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-800 text-[11px] text-slate-200 cursor-pointer">
-                    <span>Custom Color · اپنی مرضی کا رنگ</span>
+                    <span>{t('Custom Color', 'اپنی مرضی کا رنگ')}</span>
                     <div className="flex items-center gap-1.5">
                       <span className="font-mono text-[10px] text-slate-400 uppercase">
                         {selectedItem.accentColor}
@@ -1495,31 +1514,32 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 onClick={() => onApplyStyleToAll(selectedItem.sketchStyle)}
                 className="w-full py-1.5 px-2.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-800 text-[11px] text-slate-300 cursor-pointer"
               >
-                Apply{' '}
                 {selectedItem.sketchStyle === 'outline-only'
-                  ? 'No-Color'
-                  : 'Colored'}{' '}
-                Mode to All Objects
+                  ? t('Apply No-Color Mode to All Objects', 'سب کو بغیر رنگ کریں')
+                  : t('Apply Colored Mode to All Objects', 'سب کو رنگین کریں')}
               </button>
 
               <button
                 onClick={() => setIsMinimized(true)}
                 className="w-full py-1.5 px-2.5 rounded bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 text-xs font-medium flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
               >
-                <span>Done Setting Color · باکس منیمائز کریں</span>
+                <span>{t('Done — Minimize Panel', 'مکمل — پینل منیمائز کریں')}</span>
                 <ChevronRight className="w-3.5 h-3.5" />
               </button>
             </div>
 
-            {/* 3. Timeline Line & Timestamp Window (کونسی لائن اور چلنے کا وقت) */}
+            {/* 3. Timeline Line & Timestamp Window */}
             <div className="space-y-2.5 pb-3 border-b border-slate-800">
               <div className="flex items-center justify-between text-xs font-semibold text-slate-200">
                 <span className="flex items-center gap-1.5">
                   <Layers className="w-3.5 h-3.5 text-amber-400" />
-                  <span>Timeline Line · ٹائم لائن رو</span>
+                  <span>{t('Timeline Line', 'ٹائم لائن رو')}</span>
                 </span>
                 <span className="font-mono text-amber-300 tabular-nums">
-                  Line {(selectedItem.trackIndex || 0) + 1}
+                  {t(
+                    `Line ${(selectedItem.trackIndex || 0) + 1}`,
+                    `لائن ${(selectedItem.trackIndex || 0) + 1}`
+                  )}
                 </span>
               </div>
 
@@ -1545,7 +1565,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                           : 'bg-slate-900 border-slate-800 text-slate-300 hover:bg-slate-800'
                       }`}
                     >
-                      Line {idx + 1}
+                      {t(`Line ${idx + 1}`, `لائن ${idx + 1}`)}
                     </button>
                   )
                 )}
@@ -1554,7 +1574,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               <div className="flex items-center justify-between text-xs font-semibold text-slate-200 pt-1">
                 <span className="flex items-center gap-1.5">
                   <Clock className="w-3.5 h-3.5 text-amber-400" />
-                  <span>Timestamp · چلنے کا وقت</span>
+                  <span>{t('Timestamp', 'چلنے کا وقت')}</span>
                 </span>
                 <span className="font-mono text-amber-300 tabular-nums">
                   {(selectedItem.endTime - selectedItem.startTime).toFixed(1)}s
@@ -1564,7 +1584,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
               <div className="grid grid-cols-2 gap-2">
                 <label className="block">
                   <span className="text-[11px] text-slate-400 block mb-1">
-                    Start (شروع)
+                    {t('Start', 'شروع')}
                   </span>
                   <input
                     type="number"
@@ -1589,7 +1609,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
                 <label className="block">
                   <span className="text-[11px] text-slate-400 block mb-1">
-                    End (ختم)
+                    {t('End', 'ختم')}
                   </span>
                   <input
                     type="number"
@@ -1617,7 +1637,10 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 onClick={() => onSnapAfterPrevious(selectedItem.instanceId)}
                 className="w-full py-1.5 px-3 rounded bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs text-amber-300 font-medium transition-colors cursor-pointer"
               >
-                Place Right After Previous on Same Line (اسی لائن میں آگے لگائیں)
+                {t(
+                  'Place Right After Previous on Same Line',
+                  'اسی لائن میں پچھلے کے فوراً بعد لگائیں'
+                )}
               </button>
             </div>
 
@@ -1625,7 +1648,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             <div className="space-y-3">
               <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
                 <MoveRight className="w-3.5 h-3.5 text-sky-400" />
-                <span>Movement Path · حرکت کا انداز</span>
+                <span>{t('Movement Path', 'حرکت کا انداز')}</span>
               </div>
               <div className="grid grid-cols-2 gap-1.5">
                 {MOTION_PRESET_OPTIONS.map((opt) => (
@@ -1643,10 +1666,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                     }`}
                   >
                     <div className="text-[11px] font-medium truncate">
-                      {opt.label}
-                    </div>
-                    <div className="text-[10px] text-slate-400 truncate">
-                      {opt.urdu}
+                      {isUrdu ? opt.urdu : opt.label}
                     </div>
                   </button>
                 ))}
@@ -1656,7 +1676,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 <div className="flex items-center justify-between text-xs mb-1">
                   <span className="flex items-center gap-1.5 text-slate-300 font-medium">
                     <Gauge className="w-3.5 h-3.5 text-emerald-400" />
-                    <span>Motion Speed (ٹائر/گھڑی کی رفتار)</span>
+                    <span>{t('Motion Speed', 'حرکت کی رفتار')}</span>
                   </span>
                   <span className="font-mono text-xs text-emerald-400 tabular-nums">
                     {selectedItem.animSpeed.toFixed(1)}x
@@ -1690,7 +1710,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 }`}
               >
                 <FlipHorizontal className="w-3.5 h-3.5" />
-                <span>Flip Direction (رخ بدلیں)</span>
+                <span>{t('Flip Direction', 'رخ بدلیں')}</span>
               </button>
             </div>
           </div>
@@ -1699,30 +1719,30 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           <div className="p-4 space-y-5 flex-1">
             <div className="space-y-2">
               <h3 className="text-xs font-semibold text-slate-200">
-                Base Canvas Color (جب کوئی بیک گراؤنڈ امیج نہ ہو)
+                {t('Base Canvas Color', 'بنیادی کینوس کا رنگ')}
               </h3>
               <div className="grid grid-cols-2 gap-1.5">
                 {(
                   [
                     {
                       id: 'transparent',
-                      label: 'Transparent (2D)',
-                      desc: 'کوئی بیک گراؤنڈ نہیں',
+                      label: t('Transparent (2D)', 'شفاف (2D)'),
+                      desc: t('No background fill', 'کوئی بیک گراؤنڈ نہیں'),
                     },
                     {
                       id: 'blueprint-dark',
-                      label: 'Dark Slate',
-                      desc: 'ڈارک کینوس',
+                      label: t('Dark Slate', 'ڈارک سلیٹ'),
+                      desc: t('Dark studio canvas', 'ڈارک کینوس'),
                     },
                     {
                       id: 'paper-white',
-                      label: 'Sketch Paper',
-                      desc: 'سفید کاغذ',
+                      label: t('Sketch Paper', 'اسکیچ پیپر'),
+                      desc: t('Clean white paper', 'سفید کاغذ'),
                     },
                     {
                       id: 'grid-board',
-                      label: 'Motion Grid',
-                      desc: 'موشن گرڈ',
+                      label: t('Motion Grid', 'موشن گرڈ'),
+                      desc: t('Alignment grid', 'موشن گرڈ'),
                     },
                   ] as const
                 ).map((bg) => (
@@ -1745,7 +1765,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             <div className="space-y-2.5 pt-3 border-t border-slate-800">
               <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
                 <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-                <span>Instant Sequential Scenes · تیار مناظر</span>
+                <span>{t('Instant Sequential Scenes', 'تیار مناظر')}</span>
               </div>
               <div className="space-y-2">
                 <button
@@ -1753,10 +1773,16 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   className="w-full p-2.5 rounded-md bg-slate-900 hover:bg-slate-800 border border-slate-800 text-left transition-colors cursor-pointer"
                 >
                   <div className="text-xs font-semibold text-white">
-                    01. Clock → Car → Helicopter (Same Line)
+                    {t(
+                      '01. Clock → Car → Helicopter (Same Line)',
+                      '01. گھڑی ← کار ← ہیلی کاپٹر (ایک لائن)'
+                    )}
                   </div>
                   <div className="text-[11px] text-slate-400 mt-0.5">
-                    گھڑی (0-4s) ← چلتی گاڑی (4-8s) ← ہیلی کاپٹر (8-12s)
+                    {t(
+                      'Clock (0–4s) → Car (4–8s) → Helicopter (8–12s)',
+                      'گھڑی (0-4s) ← چلتی گاڑی (4-8s) ← ہیلی کاپٹر (8-12s)'
+                    )}
                   </div>
                 </button>
 
@@ -1765,10 +1791,13 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   className="w-full p-2.5 rounded-md bg-slate-900 hover:bg-slate-800 border border-slate-800 text-left transition-colors cursor-pointer"
                 >
                   <div className="text-xs font-semibold text-white">
-                    02. Time & Speed Evolution
+                    {t('02. Time & Speed Evolution', '02. وقت اور رفتار کا سفر')}
                   </div>
                   <div className="text-[11px] text-slate-400 mt-0.5">
-                    ریت کی گھڑی ← سائیکل ← اسپورٹس کار ← خلائی راکٹ
+                    {t(
+                      'Hourglass → Bicycle → Sports Car → Space Rocket',
+                      'ریت کی گھڑی ← سائیکل ← اسپورٹس کار ← خلائی راکٹ'
+                    )}
                   </div>
                 </button>
 
@@ -1777,10 +1806,13 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   className="w-full p-2.5 rounded-md bg-slate-900 hover:bg-slate-800 border border-slate-800 text-left transition-colors cursor-pointer"
                 >
                   <div className="text-xs font-semibold text-white">
-                    03. Voiceover Explainer Story
+                    {t('03. Voiceover Explainer Story', '03. وائس اوور کہانی')}
                   </div>
                   <div className="text-[11px] text-slate-400 mt-0.5">
-                    بولتا پریزینٹر ← آئیڈیا بلب ← کاروباری گراف
+                    {t(
+                      'Walking Presenter → Idea Bulb → Space Rocket',
+                      'چلتا آدمی ← آئیڈیا بلب ← خلائی راکٹ'
+                    )}
                   </div>
                 </button>
               </div>

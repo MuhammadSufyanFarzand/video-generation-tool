@@ -12,6 +12,23 @@ import {
   SketchStyleMode,
 } from '../types/studio';
 import { ObjectThumbnailCanvas } from './ObjectThumbnailCanvas';
+import { useLanguage } from '../context/LanguageContext';
+
+const TECH_SUBGROUP_URDU: Record<string, string> = {
+  all_tech: 'تمام (242)',
+  th_characters: '1. کردار (26)',
+  th_locations: '2. مقامات (24)',
+  th_hardware: '3. ہارڈویئر (26)',
+  th_products: '4. پروڈکٹس (14)',
+  th_props: '5. اشیاء (30)',
+  th_software: '6. سافٹ ویئر (15)',
+  th_finance: '7. مالیات (20)',
+  th_logos: '8. لوگو (14)',
+  th_media: '9. میڈیا (13)',
+  th_timelines: '10. ٹائم لائنز (20)',
+  th_concepts: '11. تصورات (20)',
+  th_backgrounds: '12. بیک گراؤنڈز (20)',
+};
 
 interface ObjectLibrarySidebarProps {
   onAddObject: (obj: MotionObjectDefinition) => void;
@@ -30,6 +47,7 @@ export const ObjectLibrarySidebar: React.FC<ObjectLibrarySidebarProps> = ({
   defaultSketchStyle,
   onChangeDefaultSketchStyle,
 }) => {
+  const { isUrdu, t } = useLanguage();
   const [librarySection, setLibrarySection] = useState<'stickmen' | 'objects'>('stickmen');
   const [stickmanBuildFilter, setStickmanBuildFilter] = useState<'all' | 'thin' | 'med' | 'thick' | 'ex' | 'fin'>('all');
   const [selectedCategory, setSelectedCategory] = useState<ObjectCategory>('all');
@@ -94,9 +112,14 @@ export const ObjectLibrarySidebar: React.FC<ObjectLibrarySidebarProps> = ({
       <div className="p-3.5 border-b border-slate-800 space-y-2.5">
         <div className="flex items-center justify-between">
           <h2 className="text-xs font-semibold text-slate-200">
-            2D Motion Library ({MOTION_OBJECTS_CATALOG.length})
+            {t(
+              `2D Motion Library (${MOTION_OBJECTS_CATALOG.length})`,
+              `2D موشن لائبریری (${MOTION_OBJECTS_CATALOG.length})`
+            )}
           </h2>
-          <span className="text-[11px] text-amber-400 font-medium">2 Sections · Ultra-HD</span>
+          <span className="text-[11px] text-amber-400 font-medium">
+            {t('2 Sections · Ultra-HD', '2 سیکشن · الٹرا ایچ ڈی')}
+          </span>
         </div>
 
         {/* 2 Main Sections: Section 1 (Stickmen) | Section 2 (All Objects & Ghosts) */}
@@ -109,7 +132,7 @@ export const ObjectLibrarySidebar: React.FC<ObjectLibrarySidebarProps> = ({
                 : 'text-slate-300 hover:text-white'
             }`}
           >
-            1. Stickmen (اسٹک مین 60)
+            {t('1. Stickmen (60)', '1. اسٹک مین (60)')}
           </button>
           <button
             onClick={() => setLibrarySection('objects')}
@@ -119,7 +142,7 @@ export const ObjectLibrarySidebar: React.FC<ObjectLibrarySidebarProps> = ({
                 : 'text-slate-300 hover:text-white'
             }`}
           >
-            2. Objects & Ghosts
+            {t('2. Objects & Props', '2. آبجیکٹس اور مناظر')}
           </button>
         </div>
 
@@ -133,7 +156,7 @@ export const ObjectLibrarySidebar: React.FC<ObjectLibrarySidebarProps> = ({
                 : 'text-slate-300 hover:text-white'
             }`}
           >
-            Colored (کلر والے)
+            {t('Colored', 'کلر والے')}
           </button>
           <button
             onClick={() => onChangeDefaultSketchStyle('outline-only')}
@@ -143,7 +166,7 @@ export const ObjectLibrarySidebar: React.FC<ObjectLibrarySidebarProps> = ({
                 : 'text-slate-300 hover:text-white'
             }`}
           >
-            No Color (کلر کے بغیر)
+            {t('No Color', 'بغیر کلر')}
           </button>
         </div>
 
@@ -156,8 +179,14 @@ export const ObjectLibrarySidebar: React.FC<ObjectLibrarySidebarProps> = ({
             onChange={(e) => setSearchQuery(e.target.value)}
             placeholder={
               librarySection === 'stickmen'
-                ? 'Search stickman (thin, thick, walk, sit...)'
-                : 'Search ghost, virus, car, pose...'
+                ? t(
+                    'Search stickman (thin, thick, walk, sit...)',
+                    'اسٹک مین تلاش کریں (پتلا، موٹا، چلنا، بیٹھنا...)'
+                  )
+                : t(
+                    'Search object, vehicle, pose, tech...',
+                    'کوئی بھی آبجیکٹ، گاڑی یا پوز تلاش کریں...'
+                  )
             }
             className="w-full pl-8 pr-3 py-1.5 rounded-md bg-slate-900 border border-slate-800 text-xs text-slate-100 placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
           />
@@ -173,7 +202,7 @@ export const ObjectLibrarySidebar: React.FC<ObjectLibrarySidebarProps> = ({
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            Same Line Next (ایک کے آگے ایک)
+            {t('Same Line Next', 'ایک کے آگے ایک')}
           </button>
           <button
             onClick={() => onToggleAppendMode(false)}
@@ -183,7 +212,7 @@ export const ObjectLibrarySidebar: React.FC<ObjectLibrarySidebarProps> = ({
                 : 'text-slate-400 hover:text-slate-200'
             }`}
           >
-            New Track Line (نئی لائن میں)
+            {t('New Track Line', 'نئی لائن میں')}
           </button>
         </div>
       </div>
@@ -193,7 +222,7 @@ export const ObjectLibrarySidebar: React.FC<ObjectLibrarySidebarProps> = ({
         <div className="px-3 py-2 border-b border-slate-800 bg-slate-900/60 space-y-1.5 shrink-0">
           <div className="flex items-center justify-between gap-1.5 text-[11px] text-slate-300">
             <span className="font-medium text-white truncate">
-              Stickmen (فیس، کپڑے، شوز)
+              {t('Stickmen (Face, Clothes, Shoes)', 'اسٹک مین (فیس، کپڑے، شوز)')}
             </span>
             {onOpenInSubCanvas && (
               <button
@@ -206,22 +235,25 @@ export const ObjectLibrarySidebar: React.FC<ObjectLibrarySidebarProps> = ({
                   if (defaultSt) onOpenInSubCanvas(defaultSt);
                 }}
                 className="px-2 py-0.5 rounded bg-sky-500/20 hover:bg-sky-500 text-sky-300 hover:text-slate-950 border border-sky-400/50 text-[10px] font-semibold flex items-center gap-1 cursor-pointer shrink-0 transition-colors"
-                title="Open Stickman Sub-Canvas Flow Graph"
+                title={t(
+                  'Open Stickman Sub-Canvas Flow Graph',
+                  'اسٹک مین سب-کینوس فلو گراف کھولیں'
+                )}
               >
                 <GitBranch className="w-3 h-3" />
-                <span>Sub-Canvas</span>
+                <span>{t('Sub-Canvas', 'سب-کینوس')}</span>
               </button>
             )}
           </div>
           <div className="grid grid-cols-3 gap-1">
             {(
               [
-                { id: 'all', label: 'All (60)' },
-                { id: 'ex', label: 'Exercise · ورزش' },
-                { id: 'fin', label: 'Finance · پیسے' },
-                { id: 'thin', label: 'Thin · پتلا' },
-                { id: 'med', label: 'Medium' },
-                { id: 'thick', label: 'Thick · موٹا' },
+                { id: 'all', en: 'All (60)', ur: 'تمام (60)' },
+                { id: 'ex', en: 'Exercise', ur: 'ورزش' },
+                { id: 'fin', en: 'Finance', ur: 'پیسے' },
+                { id: 'thin', en: 'Thin', ur: 'پتلا' },
+                { id: 'med', en: 'Medium', ur: 'درمیانہ' },
+                { id: 'thick', en: 'Thick', ur: 'موٹا' },
               ] as const
             ).map((bf) => (
               <button
@@ -233,7 +265,7 @@ export const ObjectLibrarySidebar: React.FC<ObjectLibrarySidebarProps> = ({
                     : 'bg-slate-900 text-slate-300 hover:text-white border border-slate-800'
                 }`}
               >
-                {bf.label}
+                {t(bf.en, bf.ur)}
               </button>
             ))}
           </div>
@@ -254,7 +286,7 @@ export const ObjectLibrarySidebar: React.FC<ObjectLibrarySidebarProps> = ({
                     : 'text-slate-400 hover:text-slate-200 hover:bg-slate-900'
                 }`}
               >
-                {cat.label}
+                {isUrdu ? cat.urduLabel : cat.label}
               </button>
             ))}
           </div>
@@ -264,9 +296,17 @@ export const ObjectLibrarySidebar: React.FC<ObjectLibrarySidebarProps> = ({
             <div className="px-3 py-2 border-b border-slate-800/80 bg-slate-900/50 flex flex-col gap-1.5 shrink-0">
               <div className="flex items-center justify-between text-[11px] text-slate-400">
                 <span className="font-medium text-amber-300">
-                  12 Documentary Categories (242)
+                  {t(
+                    '12 Documentary Categories (242)',
+                    '12 ڈاکومنٹری کیٹیگریز (242)'
+                  )}
                 </span>
-                <span>Showing {filteredObjects.length} items</span>
+                <span>
+                  {t(
+                    `Showing ${filteredObjects.length} items`,
+                    `${filteredObjects.length} آئٹمز`
+                  )}
+                </span>
               </div>
               <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
                 {TECH_HISTORY_SUBGROUPS.map((sg) => (
@@ -279,7 +319,7 @@ export const ObjectLibrarySidebar: React.FC<ObjectLibrarySidebarProps> = ({
                         : 'bg-slate-900 text-slate-300 hover:text-white border border-slate-800'
                     }`}
                   >
-                    {sg.label}
+                    {isUrdu ? TECH_SUBGROUP_URDU[sg.id] || sg.label : sg.label}
                   </button>
                 ))}
               </div>
@@ -292,9 +332,14 @@ export const ObjectLibrarySidebar: React.FC<ObjectLibrarySidebarProps> = ({
               <div className="flex items-center justify-between text-[11px] text-slate-400">
                 <span className="flex items-center gap-1 font-medium text-amber-300">
                   <UserCheck className="w-3 h-3" />
-                  15 Pose Categories (1–320)
+                  {t('15 Pose Categories (1–320)', '15 پوز کیٹیگریز (1–320)')}
                 </span>
-                <span>Showing {filteredObjects.length} poses</span>
+                <span>
+                  {t(
+                    `Showing ${filteredObjects.length} poses`,
+                    `${filteredObjects.length} پوزیز`
+                  )}
+                </span>
               </div>
               <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
                 {POSE_SUBGROUPS.map((sg) => (
@@ -307,7 +352,7 @@ export const ObjectLibrarySidebar: React.FC<ObjectLibrarySidebarProps> = ({
                         : 'bg-slate-900 text-slate-300 hover:text-white border border-slate-800'
                     }`}
                   >
-                    {sg.label}
+                    {isUrdu ? sg.urduLabel : sg.label}
                   </button>
                 ))}
               </div>
@@ -318,51 +363,60 @@ export const ObjectLibrarySidebar: React.FC<ObjectLibrarySidebarProps> = ({
 
       {/* Grid of Self-Animating 2D Drawing Objects & Character Poses */}
       <div className="flex-1 overflow-y-auto p-3 grid grid-cols-2 gap-2.5 content-start">
-        {filteredObjects.map((obj) => (
-          <div
-            key={obj.id}
-            draggable
-            onDragStart={(e) => handleDragStart(e, obj)}
-            onClick={() => onAddObject(obj)}
-            className="group rounded-lg bg-slate-900/90 hover:bg-slate-800/90 border border-slate-800 hover:border-amber-500/50 p-2 flex flex-col justify-between transition-all cursor-grab active:cursor-grabbing"
-          >
-            {/* Live Transparent 2D Drawing Canvas Preview */}
-            <ObjectThumbnailCanvas item={obj} sketchStyle={defaultSketchStyle} />
+        {filteredObjects.map((obj) => {
+          const displayName = isUrdu ? obj.urduName : obj.name;
+          return (
+            <div
+              key={obj.id}
+              draggable
+              onDragStart={(e) => handleDragStart(e, obj)}
+              onClick={() => onAddObject(obj)}
+              className="group rounded-lg bg-slate-900/90 hover:bg-slate-800/90 border border-slate-800 hover:border-amber-500/50 p-2 flex flex-col justify-between transition-all cursor-grab active:cursor-grabbing"
+            >
+              {/* Live Transparent 2D Drawing Canvas Preview */}
+              <ObjectThumbnailCanvas
+                item={obj}
+                sketchStyle={defaultSketchStyle}
+              />
 
-            {/* Bilingual Name & Quick Add Affordance */}
-            <div className="mt-2 flex items-start justify-between gap-1">
-              <div className="min-w-0">
-                <div className="text-xs font-semibold text-slate-100 truncate group-hover:text-amber-300 transition-colors" title={obj.name}>
-                  {obj.name}
-                </div>
-                <div className="text-[11px] text-slate-400 truncate" title={obj.urduName}>
-                  {obj.urduName}
-                </div>
-              </div>
-              <div className="flex items-center gap-1 shrink-0">
-                {obj.category === 'stickman_studio' && onOpenInSubCanvas && (
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onOpenInSubCanvas(obj);
-                    }}
-                    title="Build 2-in-1 Combos & Flow Graph in Sub-Canvas first"
-                    className="p-1 rounded bg-sky-500/20 hover:bg-sky-500 text-sky-300 hover:text-slate-950 border border-sky-500/40 transition-colors cursor-pointer"
+              {/* Single-Language Name & Quick Add Affordance */}
+              <div className="mt-2 flex items-center justify-between gap-1">
+                <div className="min-w-0">
+                  <div
+                    className="text-xs font-semibold text-slate-100 truncate group-hover:text-amber-300 transition-colors"
+                    title={displayName}
                   >
-                    <GitBranch className="w-3 h-3" />
-                  </button>
-                )}
-                <span className="p-1 rounded bg-slate-800 group-hover:bg-amber-500 group-hover:text-slate-950 text-slate-300 transition-colors">
-                  {appendSequentially ? (
-                    <ArrowRight className="w-3 h-3" />
-                  ) : (
-                    <Plus className="w-3 h-3" />
+                    {displayName}
+                  </div>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  {obj.category === 'stickman_studio' && onOpenInSubCanvas && (
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onOpenInSubCanvas(obj);
+                      }}
+                      title={t(
+                        'Build 2-in-1 Combos & Flow Graph in Sub-Canvas first',
+                        'پہلے سب-کینوس میں 2-in-1 کمبینیشن اور فلو گراف بنائیں'
+                      )}
+                      className="p-1 rounded bg-sky-500/20 hover:bg-sky-500 text-sky-300 hover:text-slate-950 border border-sky-500/40 transition-colors cursor-pointer"
+                    >
+                      <GitBranch className="w-3 h-3" />
+                    </button>
                   )}
-                </span>
+                  <span className="p-1 rounded bg-slate-800 group-hover:bg-amber-500 group-hover:text-slate-950 text-slate-300 transition-colors">
+                    {appendSequentially ? (
+                      <ArrowRight className="w-3 h-3" />
+                    ) : (
+                      <Plus className="w-3 h-3" />
+                    )}
+                  </span>
+                </div>
               </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
     </aside>
   );

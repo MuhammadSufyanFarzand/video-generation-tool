@@ -25,6 +25,7 @@ import {
   MotionPreset,
   StickmanAction,
 } from '../types/studio';
+import { useLanguage } from '../context/LanguageContext';
 
 interface StageViewportProps {
   items: CanvasSceneItem[];
@@ -325,6 +326,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({
   showAllWhenPaused,
   canvasRef,
 }) => {
+  const { isUrdu, t } = useLanguage();
   const {
     width: stageWidth,
     height: stageHeight,
@@ -976,7 +978,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({
           {/* Size Controls (5% – 2500%) */}
           <div className="flex items-center gap-1.5">
             <span className="text-xs font-medium text-amber-300">
-              Size:
+              {t('Size:', 'سائز:')}
             </span>
             <button
               onClick={() =>
@@ -987,7 +989,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({
                   ),
                 })
               }
-              title="Smaller (چھوٹا کریں)"
+              title={t('Smaller', 'چھوٹا کریں')}
               className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
             >
               <ZoomOut className="w-3.5 h-3.5" />
@@ -1016,7 +1018,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({
                   ),
                 })
               }
-              title="Larger (بڑا کریں)"
+              title={t('Larger', 'بڑا کریں')}
               className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
             >
               <ZoomIn className="w-3.5 h-3.5" />
@@ -1044,10 +1046,10 @@ export const StageViewport: React.FC<StageViewportProps> = ({
 
           <div className="h-4 w-[1px] bg-slate-700" />
 
-          {/* Rotation Controls (روٹیٹ کریں) */}
+          {/* Rotation Controls */}
           <div className="flex items-center gap-1.5">
             <span className="text-xs font-medium text-sky-300">
-              Rotate (روٹیٹ):
+              {t('Rotate:', 'روٹیٹ:')}
             </span>
             <button
               onClick={() =>
@@ -1055,7 +1057,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({
                   rotation: (((selectedItem.rotation - 15) % 360) + 360) % 360,
                 })
               }
-              title="Rotate Left -15° (بائیں گھمائیں)"
+              title={t('Rotate Left -15°', 'بائیں گھمائیں -15°')}
               className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-sky-300 cursor-pointer"
             >
               <RotateCcw className="w-3.5 h-3.5" />
@@ -1081,7 +1083,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({
                   rotation: (((selectedItem.rotation + 15) % 360) + 360) % 360,
                 })
               }
-              title="Rotate Right +15° (دائیں گھمائیں)"
+              title={t('Rotate Right +15°', 'دائیں گھمائیں +15°')}
               className="p-1 rounded bg-slate-800 hover:bg-slate-700 text-sky-300 cursor-pointer"
             >
               <RotateCw className="w-3.5 h-3.5" />
@@ -1096,7 +1098,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({
                 onClick={() =>
                   onUpdateItem(selectedItem.instanceId, { rotation: 0 })
                 }
-                title="Reset Rotation to 0°"
+                title={t('Reset Rotation to 0°', 'روٹیشن 0° کریں')}
                 className="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-sky-500 hover:text-slate-950 text-[10px] font-mono text-sky-300 cursor-pointer"
               >
                 0°
@@ -1111,7 +1113,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({
             <>
               <div className="flex items-center gap-1.5">
                 <span className="text-xs font-medium text-sky-300">
-                  Pose/Motion:
+                  {t('Pose/Motion:', 'موشن:')}
                 </span>
                 <select
                   value={selectedItem.bodyAction || ''}
@@ -1124,10 +1126,11 @@ export const StageViewport: React.FC<StageViewportProps> = ({
                   }
                   className="px-2 py-1 rounded bg-slate-800 border border-sky-500/40 text-xs text-sky-100 font-medium cursor-pointer focus:outline-none focus:border-sky-400"
                 >
-                  <option value="">Default Pose</option>
+                  <option value="">{t('Default Pose', 'ڈیفالٹ پوز')}</option>
                   {STICKMAN_BODY_ACTIONS.map((actMeta) => (
                     <option key={actMeta.id} value={actMeta.id}>
-                      {actMeta.emoji} {actMeta.label} ({actMeta.urdu})
+                      {actMeta.emoji}{' '}
+                      {isUrdu ? actMeta.urdu : actMeta.label}
                     </option>
                   ))}
                 </select>
@@ -1141,7 +1144,10 @@ export const StageViewport: React.FC<StageViewportProps> = ({
                           : 'realistic',
                     })
                   }
-                  title="Switch between Stickman and Realistic look"
+                  title={t(
+                    'Switch between Stickman and Realistic look',
+                    'اسٹک مین اور ریئلسٹک انداز تبدیل کریں'
+                  )}
                   className={`px-2 py-1 rounded text-xs font-semibold border cursor-pointer transition-colors ${
                     selectedItem.characterRenderStyle === 'realistic'
                       ? 'bg-amber-500 text-slate-950 border-amber-300'
@@ -1149,19 +1155,19 @@ export const StageViewport: React.FC<StageViewportProps> = ({
                   }`}
                 >
                   {selectedItem.characterRenderStyle === 'realistic'
-                    ? '🧑 Realistic'
-                    : '🤍 Stickman'}
+                    ? t('🧑 Realistic', '🧑 ریئلسٹک')
+                    : t('🤍 Stickman', '🤍 اسٹک مین')}
                 </button>
               </div>
               <div className="h-4 w-[1px] bg-slate-700" />
             </>
           )}
 
-          {/* Quick Per-Copy Movement Selector (ہر کاپی کی الگ موومنٹ) */}
+          {/* Quick Per-Copy Movement Selector */}
           <div className="flex items-center gap-1.5">
             <MoveRight className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
             <span className="text-xs font-medium text-emerald-300">
-              Movement:
+              {t('Movement:', 'حرکت:')}
             </span>
             <select
               value={selectedItem.motionPreset}
@@ -1172,12 +1178,24 @@ export const StageViewport: React.FC<StageViewportProps> = ({
               }
               className="px-2 py-1 rounded bg-slate-800 border border-slate-700 text-xs text-white font-medium cursor-pointer focus:outline-none focus:border-emerald-400"
             >
-              <option value="stationary">In-Place (اپنی جگہ حرکت)</option>
-              <option value="move-right">Move Right → (بائیں سے دائیں)</option>
-              <option value="move-left">← Move Left (دائیں سے بائیں)</option>
-              <option value="float-up">Float Up ↑ (نیچے سے اوپر)</option>
-              <option value="bounce-in">Bounce & Hop (اچھلنا)</option>
-              <option value="orbit-pulse">Orbit Circle (دائرے میں حرکت)</option>
+              <option value="stationary">
+                {t('In-Place', 'اپنی جگہ حرکت')}
+              </option>
+              <option value="move-right">
+                {t('Move Right →', 'بائیں سے دائیں →')}
+              </option>
+              <option value="move-left">
+                {t('← Move Left', '← دائیں سے بائیں')}
+              </option>
+              <option value="float-up">
+                {t('Float Up ↑', 'نیچے سے اوپر ↑')}
+              </option>
+              <option value="bounce-in">
+                {t('Bounce & Hop', 'اچھلنا')}
+              </option>
+              <option value="orbit-pulse">
+                {t('Orbit Circle', 'دائرے میں حرکت')}
+              </option>
             </select>
           </div>
 
@@ -1189,22 +1207,28 @@ export const StageViewport: React.FC<StageViewportProps> = ({
               onClick={() =>
                 onDuplicateItem(selectedItem.instanceId, 1, 'parallel')
               }
-              title="Duplicate 1 Copy on Canvas (اس آبجیکٹ کی ایک اور کاپی بنائیں)"
+              title={t(
+                'Duplicate 1 Copy on Canvas',
+                'اس آبجیکٹ کی ایک اور کاپی بنائیں'
+              )}
               className="flex items-center gap-1 px-2.5 py-1 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-semibold cursor-pointer transition-colors"
             >
               <Copy className="w-3.5 h-3.5" />
-              <span>+1 Copy · کاپی</span>
+              <span>{t('+1 Copy', '+1 کاپی')}</span>
             </button>
 
             <button
               onClick={() =>
                 onDuplicateItem(selectedItem.instanceId, 3, 'parallel')
               }
-              title="Create 3 Copies on Canvas at Once (ایک ساتھ 3 کاپیاں بنائیں)"
+              title={t(
+                'Create 3 Copies on Canvas at Once',
+                'ایک ساتھ 3 کاپیاں بنائیں'
+              )}
               className="flex items-center gap-1 px-2.5 py-1 rounded bg-indigo-500/25 hover:bg-indigo-500/40 border border-indigo-400/50 text-indigo-200 text-xs font-semibold cursor-pointer transition-colors"
             >
               <CopyPlus className="w-3.5 h-3.5 text-indigo-300" />
-              <span>+3 Copies</span>
+              <span>{t('+3 Copies', '+3 کاپیاں')}</span>
             </button>
           </div>
 
@@ -1229,14 +1253,14 @@ export const StageViewport: React.FC<StageViewportProps> = ({
             <Palette className="w-3.5 h-3.5" />
             <span>
               {selectedItem.sketchStyle === 'outline-only'
-                ? 'No Color (بغیر کلر)'
-                : 'Colored (رنگین)'}
+                ? t('No Color', 'بغیر کلر')
+                : t('Colored', 'رنگین')}
             </span>
           </button>
 
           <button
             onClick={() => onDeleteItem(selectedItem.instanceId)}
-            title="Delete Selected Copy"
+            title={t('Delete Selected Copy', 'منتخب شدہ کاپی حذف کریں')}
             className="p-1 rounded bg-rose-950/60 hover:bg-rose-600 text-rose-300 hover:text-white cursor-pointer transition-colors"
           >
             <Trash2 className="w-3.5 h-3.5" />
@@ -1279,7 +1303,8 @@ export const StageViewport: React.FC<StageViewportProps> = ({
           <div className="absolute top-2.5 left-2.5 px-2.5 py-1 rounded-md bg-slate-950/85 border border-rose-500/50 text-rose-200 text-[11px] font-medium flex items-center gap-1.5 pointer-events-none shadow-lg">
             <Video className="w-3.5 h-3.5 text-rose-400 animate-pulse" />
             <span>
-              Camera: {activeCameraClip.name} ({activeCameraClip.urduName})
+              {t('Camera:', 'کیمرہ:')}{' '}
+              {isUrdu ? activeCameraClip.urduName : activeCameraClip.name}
             </span>
           </div>
         )}
@@ -1288,7 +1313,10 @@ export const StageViewport: React.FC<StageViewportProps> = ({
         {isDragOverStage && (
           <div className="absolute inset-0 bg-amber-500/10 backdrop-blur-[1px] flex items-center justify-center pointer-events-none">
             <div className="px-4 py-2 rounded-md bg-slate-950/90 border border-amber-400/60 text-amber-200 text-xs font-medium">
-              Drop 2D Object or Background Image Here — اسکرین پر چھوڑیں
+              {t(
+                'Drop 2D Object or Background Image Here',
+                '2D آبجیکٹ یا بیک گراؤنڈ امیج یہاں چھوڑیں'
+              )}
             </div>
           </div>
         )}
@@ -1299,11 +1327,16 @@ export const StageViewport: React.FC<StageViewportProps> = ({
           !isDragOverStage && (
             <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center pointer-events-none">
               <p className="text-sm font-medium text-slate-300 mb-1">
-                Canvas is empty — Drag or click any 2D Drawing Object from the
-                left panel
+                {t(
+                  'Canvas is empty — Drag or click any 2D Object from the left panel',
+                  'کینوس خالی ہے — بائیں پینل سے کوئی بھی 2D آبجیکٹ کلک یا ڈریگ کریں'
+                )}
               </p>
               <p className="text-xs text-slate-400">
-                بائیں جانب سے کوئی بھی گاڑی، گھڑی یا کردار اٹھا کر کینوس پر لائیں
+                {t(
+                  'Add stickmen, vehicles, clocks, props, or backgrounds to start animating',
+                  'اینیمیشن شروع کرنے کے لیے اسٹک مین، گاڑی، گھڑی یا بیک گراؤنڈ شامل کریں'
+                )}
               </p>
             </div>
           )}

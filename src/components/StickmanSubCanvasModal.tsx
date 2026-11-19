@@ -29,6 +29,7 @@ import {
   StickmanThickness,
   StickmanWardrobe,
 } from '../types/studio';
+import { useLanguage } from '../context/LanguageContext';
 
 export interface SubCanvasFlowStep {
   id: string;
@@ -63,42 +64,46 @@ const STEP_EXPRESSIONS: {
   id: StickmanExpression;
   emoji: string;
   label: string;
+  urdu: string;
 }[] = [
-  { id: 'smile', emoji: '🙂', label: 'Smile' },
-  { id: 'thinking', emoji: '🤔', label: 'Thinking' },
-  { id: 'happy', emoji: '😄', label: 'Happy' },
-  { id: 'serious', emoji: '😐', label: 'Serious' },
-  { id: 'surprised', emoji: '😮', label: 'Surprised' },
-  { id: 'sad', emoji: '😟', label: 'Sad' },
-  { id: 'angry', emoji: '😠', label: 'Angry' },
-  { id: 'tired', emoji: '😓', label: 'Tired' },
-  { id: 'rich', emoji: '🤑', label: 'Money $' },
-  { id: 'wink', emoji: '😉', label: 'Wink' },
+  { id: 'smile', emoji: '🙂', label: 'Smile', urdu: 'مسکراہٹ' },
+  { id: 'thinking', emoji: '🤔', label: 'Thinking', urdu: 'سوچنا' },
+  { id: 'happy', emoji: '😄', label: 'Happy', urdu: 'خوش' },
+  { id: 'serious', emoji: '😐', label: 'Serious', urdu: 'سنجیدہ' },
+  { id: 'surprised', emoji: '😮', label: 'Surprised', urdu: 'حیران' },
+  { id: 'sad', emoji: '😟', label: 'Sad', urdu: 'اداس' },
+  { id: 'angry', emoji: '😠', label: 'Angry', urdu: 'غصہ' },
+  { id: 'tired', emoji: '😓', label: 'Tired', urdu: 'تھکا ہوا' },
+  { id: 'rich', emoji: '🤑', label: 'Money $', urdu: 'پیسے $' },
+  { id: 'wink', emoji: '😉', label: 'Wink', urdu: 'آنکھ مارنا' },
 ];
 
 const COMBO_QUICK_OVERLAYS: {
   id: StickmanAction | 'none';
   emoji: string;
   label: string;
+  urdu: string;
 }[] = [
-  { id: 'none', emoji: '➖', label: 'None (Single)' },
-  { id: 'thinking', emoji: '🤔', label: 'Think · سوچنا' },
-  { id: 'talking', emoji: '🗣️', label: 'Talk · بات کرنا' },
-  { id: 'reading', emoji: '📖', label: 'Read Book · پڑھنا' },
-  { id: 'fin_thinking', emoji: '💭', label: 'Think Money $' },
-  { id: 'waving', emoji: '👋', label: 'Wave · ہاتھ ہلانا' },
-  { id: 'pointing', emoji: '👉', label: 'Point · اشارہ' },
-  { id: 'carrying', emoji: '📦', label: 'Carry Box' },
-  { id: 'fin_counting', emoji: '💵', label: 'Count Cash' },
-  { id: 'fin_moneybag', emoji: '💰', label: 'Money Bag' },
-  { id: 'laughing', emoji: '😂', label: 'Laugh · ہنسنا' },
-  { id: 'celebrating', emoji: '🎉', label: 'Celebrate' },
+  { id: 'none', emoji: '➖', label: 'None (Single)', urdu: 'کوئی نہیں (سنگل)' },
+  { id: 'thinking', emoji: '🤔', label: 'Think', urdu: 'سوچنا' },
+  { id: 'talking', emoji: '🗣️', label: 'Talk', urdu: 'بات کرنا' },
+  { id: 'reading', emoji: '📖', label: 'Read Book', urdu: 'کتاب پڑھنا' },
+  { id: 'fin_thinking', emoji: '💭', label: 'Think Money $', urdu: 'پیسوں کا سوچنا' },
+  { id: 'waving', emoji: '👋', label: 'Wave', urdu: 'ہاتھ ہلانا' },
+  { id: 'pointing', emoji: '👉', label: 'Point', urdu: 'اشارہ کرنا' },
+  { id: 'carrying', emoji: '📦', label: 'Carry Box', urdu: 'باکس اٹھانا' },
+  { id: 'fin_counting', emoji: '💵', label: 'Count Cash', urdu: 'پیسے گننا' },
+  { id: 'fin_moneybag', emoji: '💰', label: 'Money Bag', urdu: 'پیسوں کا بیگ' },
+  { id: 'laughing', emoji: '😂', label: 'Laugh', urdu: 'ہنسنا' },
+  { id: 'celebrating', emoji: '🎉', label: 'Celebrate', urdu: 'جشن منانا' },
 ];
 
 interface FlowTemplate {
   id: string;
   title: string;
+  urduTitle: string;
   subtitle: string;
+  urduSubtitle: string;
   steps: Omit<SubCanvasFlowStep, 'id'>[];
 }
 
@@ -106,7 +111,9 @@ const FLOW_TEMPLATES: FlowTemplate[] = [
   {
     id: 'think-stand-walktalk',
     title: 'Think → Stand → Walk + Talk',
-    subtitle: 'سوچا ← کھڑا ہوا ← باتیں کرتے چلا',
+    urduTitle: 'سوچا ← کھڑا ہوا ← چلتا + باتیں',
+    subtitle: 'Thinking, standing up, walking while talking',
+    urduSubtitle: 'سوچا، کھڑا ہوا اور باتیں کرتے ہوئے چلا',
     steps: [
       { action: 'thinking', expression: 'thinking', duration: 2.0 },
       { action: 'standing', expression: 'smile', duration: 1.5 },
@@ -121,7 +128,9 @@ const FLOW_TEMPLATES: FlowTemplate[] = [
   {
     id: 'read-think-jump',
     title: 'Read + Think → Idea Jump!',
-    subtitle: 'پڑھتے ہوئے سوچا ← خوشی سے چھلانگ',
+    urduTitle: 'پڑھتے + سوچتے ← خوشی سے چھلانگ',
+    subtitle: 'Reading while thinking, then jumping with joy',
+    urduSubtitle: 'پڑھتے ہوئے سوچا اور پھر خوشی سے چھلانگ لگائی',
     steps: [
       {
         action: 'reading',
@@ -141,7 +150,9 @@ const FLOW_TEMPLATES: FlowTemplate[] = [
   {
     id: 'work-think-celebrate',
     title: 'Work + Think → Stand → Celebrate',
-    subtitle: 'کام کرتے ہوئے سوچا ← جشن',
+    urduTitle: 'کام + سوچ ← کھڑا ہوا ← جشن',
+    subtitle: 'Working while thinking, then celebrating',
+    urduSubtitle: 'کام کرتے ہوئے سوچا اور پھر جشن منایا',
     steps: [
       {
         action: 'working',
@@ -149,14 +160,21 @@ const FLOW_TEMPLATES: FlowTemplate[] = [
         expression: 'serious',
         duration: 2.5,
       },
-      { action: 'standing', secondaryAction: 'talking', expression: 'smile', duration: 1.5 },
+      {
+        action: 'standing',
+        secondaryAction: 'talking',
+        expression: 'smile',
+        duration: 1.5,
+      },
       { action: 'celebrating', expression: 'happy', duration: 2.0 },
     ],
   },
   {
     id: 'walk-run-jump',
     title: 'Walk → Run (2s) → Jump!',
-    subtitle: 'چلا ← 2s دوڑا ← چھلانگ لگائی',
+    urduTitle: 'چلا ← 2s دوڑا ← چھلانگ لگائی',
+    subtitle: 'Walk, sprint for 2 seconds, then leap',
+    urduSubtitle: 'چلنا، 2 سیکنڈ دوڑنا اور پھر چھلانگ لگانا',
     steps: [
       { action: 'walking', expression: 'smile', duration: 2.0 },
       { action: 'running', expression: 'serious', duration: 2.0 },
@@ -217,6 +235,7 @@ export const StickmanSubCanvasModal: React.FC<StickmanSubCanvasModalProps> = ({
   onClose,
   onCommit,
 }) => {
+  const { isUrdu, t } = useLanguage();
   const stickmanCatalog = useMemo(
     () =>
       MOTION_OBJECTS_CATALOG.filter((m) => m.category === 'stickman_studio'),
@@ -625,10 +644,16 @@ export const StickmanSubCanvasModal: React.FC<StickmanSubCanvasModalProps> = ({
             </div>
             <div className="min-w-0">
               <h2 className="text-sm font-bold text-white truncate">
-                Stickman Sub-Canvas & Action Flow Graph · سب-کینوس اور فلو گراف
+                {t(
+                  'Stickman Sub-Canvas & Action Flow Graph',
+                  'اسٹک مین سب-کینوس اور ایکشن فلو گراف'
+                )}
               </h2>
               <p className="text-[11px] text-slate-400 truncate">
-                پہلے یہاں 2-in-1 کمبینیشن (مثلاً پڑھتے + سوچتے ہوئے، چلتے + بات کرتے ہوئے) اور پورا سیکوینس گراف بنائیں، پھر مین کینوس پر ایڈ کریں
+                {t(
+                  'Build 2-in-1 combos (e.g. Reading + Thinking, Walking + Talking) and a complete action flow graph before adding to the main canvas',
+                  'پہلے یہاں 2-in-1 کمبینیشن (مثلاً پڑھتے + سوچتے ہوئے، چلتے + بات کرتے ہوئے) اور پورا سیکوینس گراف بنائیں، پھر مین کینوس پر ایڈ کریں'
+                )}
               </p>
             </div>
           </div>
@@ -648,7 +673,7 @@ export const StickmanSubCanvasModal: React.FC<StickmanSubCanvasModalProps> = ({
             <div className="flex items-center justify-between">
               <span className="text-xs font-semibold text-sky-300 flex items-center gap-1.5">
                 <Layers className="w-3.5 h-3.5" />
-                <span>Sub-Canvas Preview · سب-کینوس</span>
+                <span>{t('Sub-Canvas Preview', 'سب-کینوس پری ویو')}</span>
               </span>
               <span className="text-[11px] font-mono text-amber-300 tabular-nums">
                 {subTime.toFixed(1)}s / {totalFlowDuration.toFixed(1)}s
@@ -668,10 +693,11 @@ export const StickmanSubCanvasModal: React.FC<StickmanSubCanvasModalProps> = ({
               {activeStepAtTime && (
                 <div className="px-3 py-1.5 bg-slate-950/90 border-t border-slate-800 flex items-center justify-between gap-2 text-[11px]">
                   <span className="font-semibold text-emerald-300 truncate">
-                    Step {activeStepAtTime.index + 1}: {curPrimaryMeta?.emoji}{' '}
-                    {curPrimaryMeta?.label}
+                    {t('Step', 'اسٹیپ')} {activeStepAtTime.index + 1}:{' '}
+                    {curPrimaryMeta?.emoji}{' '}
+                    {isUrdu ? curPrimaryMeta?.urdu : curPrimaryMeta?.label}
                     {curSecondaryMeta
-                      ? ` + ${curSecondaryMeta.emoji} ${curSecondaryMeta.label}`
+                      ? ` + ${curSecondaryMeta.emoji} ${isUrdu ? curSecondaryMeta.urdu : curSecondaryMeta.label}`
                       : ''}
                   </span>
                   <span className="text-slate-400 font-mono shrink-0">
@@ -691,12 +717,12 @@ export const StickmanSubCanvasModal: React.FC<StickmanSubCanvasModalProps> = ({
                 {isSubPlaying ? (
                   <>
                     <Pause className="w-3.5 h-3.5" />
-                    <span>Pause</span>
+                    <span>{t('Pause', 'روکیں')}</span>
                   </>
                 ) : (
                   <>
                     <Play className="w-3.5 h-3.5" />
-                    <span>Play Flow</span>
+                    <span>{t('Play Flow', 'فلو چلائیں')}</span>
                   </>
                 )}
               </button>
@@ -706,7 +732,7 @@ export const StickmanSubCanvasModal: React.FC<StickmanSubCanvasModalProps> = ({
                   setIsSubPlaying(true);
                 }}
                 className="p-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 cursor-pointer"
-                title="Restart Flow Preview"
+                title={t('Restart Flow Preview', 'شروع سے چلائیں')}
               >
                 <RotateCcw className="w-3.5 h-3.5" />
               </button>
@@ -729,7 +755,7 @@ export const StickmanSubCanvasModal: React.FC<StickmanSubCanvasModalProps> = ({
               {!existingItem && (
                 <div>
                   <label className="text-[10px] font-semibold text-slate-400 block mb-1">
-                    Base Stickman · اسٹک مین منتخب کریں
+                    {t('Base Stickman', 'اسٹک مین منتخب کریں')}
                   </label>
                   <select
                     value={selectedBaseId}
@@ -738,7 +764,7 @@ export const StickmanSubCanvasModal: React.FC<StickmanSubCanvasModalProps> = ({
                   >
                     {stickmanCatalog.map((st) => (
                       <option key={st.id} value={st.id}>
-                        {st.name} · {st.urduName}
+                        {isUrdu ? st.urduName : st.name}
                       </option>
                     ))}
                   </select>
@@ -754,7 +780,7 @@ export const StickmanSubCanvasModal: React.FC<StickmanSubCanvasModalProps> = ({
                       : 'bg-slate-950 text-slate-300 border-slate-700'
                   }`}
                 >
-                  🤍 Stickman
+                  {t('🤍 Stickman', '🤍 اسٹک مین')}
                 </button>
                 <button
                   onClick={() => setRenderStyle('realistic')}
@@ -764,21 +790,21 @@ export const StickmanSubCanvasModal: React.FC<StickmanSubCanvasModalProps> = ({
                       : 'bg-slate-950 text-slate-300 border-slate-700'
                   }`}
                 >
-                  🧑 Realistic
+                  {t('🧑 Realistic', '🧑 ریئلسٹک')}
                 </button>
               </div>
 
               <div className="grid grid-cols-4 gap-1">
                 {(
                   [
-                    { id: undefined, label: 'Auto' },
-                    { id: 'thin', label: 'Thin' },
-                    { id: 'med', label: 'Med' },
-                    { id: 'thick', label: 'Thick' },
+                    { id: undefined, en: 'Auto', ur: 'آٹو' },
+                    { id: 'thin', en: 'Thin', ur: 'پتلا' },
+                    { id: 'med', en: 'Med', ur: 'درمیانہ' },
+                    { id: 'thick', en: 'Thick', ur: 'موٹا' },
                   ] as const
                 ).map((b) => (
                   <button
-                    key={b.label}
+                    key={b.en}
                     onClick={() => setThickness(b.id)}
                     className={`py-1 rounded text-[10px] font-medium border cursor-pointer ${
                       thickness === b.id
@@ -786,7 +812,7 @@ export const StickmanSubCanvasModal: React.FC<StickmanSubCanvasModalProps> = ({
                         : 'bg-slate-950 text-slate-300 border-slate-800'
                     }`}
                   >
-                    {b.label}
+                    {t(b.en, b.ur)}
                   </button>
                 ))}
               </div>
@@ -794,7 +820,10 @@ export const StickmanSubCanvasModal: React.FC<StickmanSubCanvasModalProps> = ({
               {/* Quick Hair/Clothes/Shoes Look Presets */}
               <div>
                 <label className="text-[10px] font-semibold text-amber-300 block mb-1">
-                  Quick Dress (Gents / Ladies / Child) · کپڑے و شوز
+                  {t(
+                    'Quick Dress (Gents / Ladies / Child)',
+                    'تیار لباس (جینٹس / لیڈیز / بچے)'
+                  )}
                 </label>
                 <div className="grid grid-cols-2 gap-1">
                   {WARDROBE_QUICK_LOOKS.slice(0, 6).map((ql) => (
@@ -803,7 +832,7 @@ export const StickmanSubCanvasModal: React.FC<StickmanSubCanvasModalProps> = ({
                       onClick={() => setWardrobe({ ...ql.wardrobe })}
                       className="px-2 py-1 rounded bg-slate-950 hover:bg-slate-800 border border-slate-800 text-left text-[10px] text-slate-200 truncate cursor-pointer"
                     >
-                      {ql.emoji} {ql.label}
+                      {ql.emoji} {isUrdu ? ql.urdu : ql.label}
                     </button>
                   ))}
                 </div>
@@ -819,7 +848,7 @@ export const StickmanSubCanvasModal: React.FC<StickmanSubCanvasModalProps> = ({
                 <span className="text-xs font-semibold text-amber-300 flex items-center gap-1.5">
                   <Sparkles className="w-3.5 h-3.5" />
                   <span>
-                    Quick Flow Templates · تیار کمبینیشن گراف
+                    {t('Quick Flow Templates', 'تیار کمبینیشن گراف')}
                   </span>
                 </span>
                 <button
@@ -827,7 +856,7 @@ export const StickmanSubCanvasModal: React.FC<StickmanSubCanvasModalProps> = ({
                   className="px-2.5 py-1 rounded-md bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-[11px] flex items-center gap-1 cursor-pointer"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  <span>Add Flow Step · نیا اسٹیپ</span>
+                  <span>{t('Add Flow Step', 'نیا اسٹیپ شامل کریں')}</span>
                 </button>
               </div>
 
@@ -839,10 +868,10 @@ export const StickmanSubCanvasModal: React.FC<StickmanSubCanvasModalProps> = ({
                     className="p-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-800 hover:border-amber-400/60 text-left transition-colors cursor-pointer"
                   >
                     <div className="text-[11px] font-semibold text-white truncate">
-                      {tpl.title}
+                      {isUrdu ? tpl.urduTitle : tpl.title}
                     </div>
                     <div className="text-[10px] text-slate-400 truncate mt-0.5">
-                      {tpl.subtitle}
+                      {isUrdu ? tpl.urduSubtitle : tpl.subtitle}
                     </div>
                   </button>
                 ))}
@@ -855,11 +884,17 @@ export const StickmanSubCanvasModal: React.FC<StickmanSubCanvasModalProps> = ({
                 <span className="font-semibold text-sky-300 flex items-center gap-1.5">
                   <Activity className="w-3.5 h-3.5" />
                   <span>
-                    Visual Action Flow Graph · موشن گراف (کلک کر کے پلے ہیڈ منتقل کریں)
+                    {t(
+                      'Visual Action Flow Graph (click anywhere to scrub)',
+                      'موشن فلو گراف (کلک کر کے پلے ہیڈ منتقل کریں)'
+                    )}
                   </span>
                 </span>
                 <span className="text-slate-400 font-mono">
-                  {steps.length} Steps · {totalFlowDuration.toFixed(1)}s
+                  {t(
+                    `${steps.length} Steps · ${totalFlowDuration.toFixed(1)}s`,
+                    `${steps.length} اسٹیپس · ${totalFlowDuration.toFixed(1)}s`
+                  )}
                 </span>
               </div>
 
@@ -971,7 +1006,11 @@ export const StickmanSubCanvasModal: React.FC<StickmanSubCanvasModalProps> = ({
                           fontWeight="600"
                         >
                           {w > 54
-                            ? `${pMeta?.emoji || ''} ${pMeta?.label || st.action}`
+                            ? `${pMeta?.emoji || ''} ${
+                                isUrdu
+                                  ? pMeta?.urdu || st.action
+                                  : pMeta?.label || st.action
+                              }`
                             : pMeta?.emoji || st.index + 1}
                         </text>
 
@@ -995,7 +1034,9 @@ export const StickmanSubCanvasModal: React.FC<StickmanSubCanvasModalProps> = ({
                               fontSize="9"
                               fontWeight="600"
                             >
-                              {w > 48 ? `+ ${sMeta.emoji} ${sMeta.label}` : `+${sMeta.emoji}`}
+                              {w > 48
+                                ? `+ ${sMeta.emoji} ${isUrdu ? sMeta.urdu : sMeta.label}`
+                                : `+${sMeta.emoji}`}
                             </text>
                           </>
                         )}
@@ -1020,7 +1061,10 @@ export const StickmanSubCanvasModal: React.FC<StickmanSubCanvasModalProps> = ({
             {/* 3. Connected Node Flow Sequence Chain */}
             <div className="space-y-1.5">
               <div className="text-[11px] font-semibold text-slate-300">
-                Action Flow Steps · ایک کے بعد ایک اسٹیپس (کلک کر کے ایڈٹ کریں)
+                {t(
+                  'Action Flow Steps (click any step to edit)',
+                  'ایک کے بعد ایک اسٹیپس (ایڈٹ کرنے کے لیے کلک کریں)'
+                )}
               </div>
               <div className="flex items-stretch gap-2 overflow-x-auto pb-1.5">
                 {timelineSteps.map((st, idx) => {
@@ -1055,7 +1099,8 @@ export const StickmanSubCanvasModal: React.FC<StickmanSubCanvasModalProps> = ({
                       >
                         <div className="flex items-center justify-between text-[10px]">
                           <span className="font-bold text-amber-300">
-                            STEP {idx + 1} · {st.duration.toFixed(1)}s
+                            {t(`STEP ${idx + 1}`, `اسٹیپ ${idx + 1}`)} ·{' '}
+                            {st.duration.toFixed(1)}s
                           </span>
                           <span className="font-mono text-slate-400">
                             {st.start.toFixed(1)}–{st.end.toFixed(1)}s
@@ -1064,22 +1109,25 @@ export const StickmanSubCanvasModal: React.FC<StickmanSubCanvasModalProps> = ({
 
                         <div className="space-y-1">
                           <div className="text-xs font-semibold text-white truncate">
-                            {pMeta?.emoji} {pMeta?.label}
+                            {pMeta?.emoji}{' '}
+                            {isUrdu ? pMeta?.urdu : pMeta?.label}
                           </div>
                           {sMeta ? (
                             <div className="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/40 text-[10px] font-semibold text-emerald-300 truncate">
-                              + Combo: {sMeta.emoji} {sMeta.label}
+                              {t('+ Combo:', '+ کمبو:')} {sMeta.emoji}{' '}
+                              {isUrdu ? sMeta.urdu : sMeta.label}
                             </div>
                           ) : (
                             <div className="text-[10px] text-slate-500">
-                              Single Action
+                              {t('Single Action', 'سنگل ایکشن')}
                             </div>
                           )}
                         </div>
 
                         <div className="flex items-center justify-between pt-1 border-t border-slate-800/80">
                           <span className="text-[10px] text-sky-300">
-                            {expMeta?.emoji} {expMeta?.label}
+                            {expMeta?.emoji}{' '}
+                            {isUrdu ? expMeta?.urdu : expMeta?.label}
                           </span>
                           <div className="flex items-center gap-0.5">
                             <button
@@ -1133,13 +1181,18 @@ export const StickmanSubCanvasModal: React.FC<StickmanSubCanvasModalProps> = ({
               <div className="p-3.5 rounded-xl bg-slate-900/85 border border-slate-700/80 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-bold text-amber-300">
-                    Edit Step {selectedStep.index + 1} · اسٹیپ کی دوہری موشن اور وقت سیٹ کریں
+                    {t(
+                      `Edit Step ${selectedStep.index + 1} — Set Dual Motion & Duration`,
+                      `اسٹیپ ${selectedStep.index + 1} ایڈٹ کریں — دوہری موشن اور وقت سیٹ کریں`
+                    )}
                   </span>
 
                   <div className="flex items-center gap-3">
                     {/* Duration Stepper */}
                     <div className="flex items-center gap-1.5 text-[11px]">
-                      <span className="text-slate-400">Duration:</span>
+                      <span className="text-slate-400">
+                        {t('Duration:', 'وقت:')}
+                      </span>
                       <input
                         type="number"
                         min={0.5}
@@ -1156,12 +1209,12 @@ export const StickmanSubCanvasModal: React.FC<StickmanSubCanvasModalProps> = ({
                         }
                         className="w-16 px-2 py-1 rounded bg-slate-950 border border-slate-700 text-xs font-mono text-amber-300"
                       />
-                      <span className="text-slate-400">sec</span>
+                      <span className="text-slate-400">{t('sec', 'سیکنڈ')}</span>
                     </div>
 
                     {/* Step Expression */}
                     <div className="flex items-center gap-1.5 text-[11px]">
-                      <span className="text-slate-400">Face:</span>
+                      <span className="text-slate-400">{t('Face:', 'چہرہ:')}</span>
                       <select
                         value={selectedStep.expression || 'smile'}
                         onChange={(e) =>
@@ -1173,7 +1226,7 @@ export const StickmanSubCanvasModal: React.FC<StickmanSubCanvasModalProps> = ({
                       >
                         {STEP_EXPRESSIONS.map((exp) => (
                           <option key={exp.id} value={exp.id}>
-                            {exp.emoji} {exp.label}
+                            {exp.emoji} {isUrdu ? exp.urdu : exp.label}
                           </option>
                         ))}
                       </select>
@@ -1187,24 +1240,29 @@ export const StickmanSubCanvasModal: React.FC<StickmanSubCanvasModalProps> = ({
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between">
                       <span className="text-[11px] font-semibold text-slate-200">
-                        1. Primary Action · پہلی موشن
+                        {t('1. Primary Action', '1. پہلی موشن')}
                       </span>
                       <div className="flex gap-1">
-                        {(['all', 'basic', 'exercise', 'finance'] as const).map(
-                          (g) => (
-                            <button
-                              key={g}
-                              onClick={() => setActionFilter(g)}
-                              className={`px-1.5 py-0.5 rounded text-[9px] font-semibold cursor-pointer ${
-                                actionFilter === g
-                                  ? 'bg-sky-500 text-slate-950'
-                                  : 'bg-slate-950 text-slate-400'
-                              }`}
-                            >
-                              {g.toUpperCase()}
-                            </button>
-                          )
-                        )}
+                        {(
+                          [
+                            { id: 'all', en: 'ALL', ur: 'تمام' },
+                            { id: 'basic', en: 'BASIC', ur: 'عام' },
+                            { id: 'exercise', en: 'EXERCISE', ur: 'ورزش' },
+                            { id: 'finance', en: 'FINANCE', ur: 'پیسے' },
+                          ] as const
+                        ).map((g) => (
+                          <button
+                            key={g.id}
+                            onClick={() => setActionFilter(g.id)}
+                            className={`px-1.5 py-0.5 rounded text-[9px] font-semibold cursor-pointer ${
+                              actionFilter === g.id
+                                ? 'bg-sky-500 text-slate-950'
+                                : 'bg-slate-950 text-slate-400'
+                            }`}
+                          >
+                            {t(g.en, g.ur)}
+                          </button>
+                        ))}
                       </div>
                     </div>
 
@@ -1225,7 +1283,7 @@ export const StickmanSubCanvasModal: React.FC<StickmanSubCanvasModalProps> = ({
                                 : 'bg-slate-950 text-slate-200 border-slate-800 hover:bg-slate-800'
                             }`}
                           >
-                            {act.emoji} {act.label}
+                            {act.emoji} {isUrdu ? act.urdu : act.label}
                           </button>
                         );
                       })}
@@ -1235,7 +1293,10 @@ export const StickmanSubCanvasModal: React.FC<StickmanSubCanvasModalProps> = ({
                   {/* Simultaneous 2nd Body Motion (2-in-1 Combo!) */}
                   <div className="space-y-1.5">
                     <span className="text-[11px] font-semibold text-emerald-300 block">
-                      2. Combine 2nd Action (2-in-1) · دوسری موشن ساتھ ملائیں
+                      {t(
+                        '2. Combine 2nd Action (2-in-1)',
+                        '2. دوسری موشن ساتھ ملائیں (2-in-1)'
+                      )}
                     </span>
                     <div className="grid grid-cols-2 gap-1 max-h-36 overflow-y-auto pr-0.5">
                       {COMBO_QUICK_OVERLAYS.map((ov) => {
@@ -1257,7 +1318,7 @@ export const StickmanSubCanvasModal: React.FC<StickmanSubCanvasModalProps> = ({
                                 : 'bg-slate-950 text-slate-200 border-slate-800 hover:bg-slate-800'
                             }`}
                           >
-                            {ov.emoji} {ov.label}
+                            {ov.emoji} {isUrdu ? ov.urdu : ov.label}
                           </button>
                         );
                       })}
@@ -1272,15 +1333,18 @@ export const StickmanSubCanvasModal: React.FC<StickmanSubCanvasModalProps> = ({
         {/* Footer Action Bar */}
         <div className="px-5 py-3 border-t border-slate-800 bg-[#090D16] flex items-center justify-between gap-4 shrink-0">
           <div className="text-xs text-slate-400">
-            Total Flow Graph:{' '}
+            {t('Total Flow Graph:', 'کل فلو گراف:')}{' '}
             <span className="text-white font-semibold">
-              {steps.length} Steps
+              {t(`${steps.length} Steps`, `${steps.length} اسٹیپس`)}
             </span>{' '}
             ·{' '}
             <span className="text-amber-300 font-mono">
               {totalFlowDuration.toFixed(1)}s
             </span>{' '}
-            (Static Position on Main Canvas · صرف یہی اسٹک مین چلے گا)
+            {t(
+              '(Static Position on Main Canvas)',
+              '(مین کینوس پر اپنی جگہ صرف یہی اسٹک مین چلے گا)'
+            )}
           </div>
 
           <div className="flex items-center gap-2.5">
@@ -1288,7 +1352,7 @@ export const StickmanSubCanvasModal: React.FC<StickmanSubCanvasModalProps> = ({
               onClick={onClose}
               className="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-xs font-medium cursor-pointer"
             >
-              Cancel
+              {t('Cancel', 'منسوخ کریں')}
             </button>
             <button
               onClick={handleCommit}
@@ -1297,8 +1361,14 @@ export const StickmanSubCanvasModal: React.FC<StickmanSubCanvasModalProps> = ({
               <Check className="w-4 h-4" />
               <span>
                 {existingItem
-                  ? 'Save Flow Graph to Stickman · محفوظ کریں'
-                  : 'Add Stickman + Flow to Main Canvas · مین کینوس پر ایڈ کریں'}
+                  ? t(
+                      'Save Flow Graph to Stickman',
+                      'اسٹک مین میں فلو گراف محفوظ کریں'
+                    )
+                  : t(
+                      'Add Stickman + Flow to Main Canvas',
+                      'اسٹک مین اور فلو مین کینوس پر ایڈ کریں'
+                    )}
               </span>
             </button>
           </div>

@@ -42,6 +42,7 @@ import {
   StickmanThickness,
   StickmanWardrobe,
 } from '../types/studio';
+import { useLanguage } from '../context/LanguageContext';
 
 export const FACE_EXPRESSION_LIST: {
   id: StickmanExpression;
@@ -86,6 +87,7 @@ export const FaceExpressionControlPanel: React.FC<
   onOpenSubCanvasForItem,
   openWardrobeSignal,
 }) => {
+  const { isUrdu, t } = useLanguage();
   const [studioMode, setStudioMode] = useState<'body' | 'face' | 'wardrobe'>('body');
   const [wardrobeVariety, setWardrobeVariety] = useState<
     'all' | 'gents' | 'ladies' | 'child'
@@ -317,10 +319,13 @@ export const FaceExpressionControlPanel: React.FC<
           </div>
           <div>
             <h3 className="text-xs font-semibold text-white">
-              Face & Body Motion Studio · فیس اور باڈی موشن
+              {t('Face & Body Motion Studio', 'فیس اور باڈی موشن اسٹوڈیو')}
             </h3>
             <p className="text-[11px] text-slate-400 mt-1 leading-relaxed">
-              کینوس پر کوئی بھی اسٹک مین ایڈ کریں اور پھر اسے دوڑنا (Run)، چلنا (Walk)، بیٹھنا (Sit)، ناچنا، ورزش، یا کوئی بھی فیس ایکسپریشن اور حقیقی (Realistic) روپ دیں۔
+              {t(
+                'Add any stickman to the canvas to control running, walking, sitting, dancing, exercises, facial expressions, wardrobe, or realistic style.',
+                'کینوس پر کوئی بھی اسٹک مین ایڈ کریں اور پھر اسے دوڑنا، چلنا، بیٹھنا، ناچنا، ورزش، یا کوئی بھی فیس ایکسپریشن اور حقیقی روپ دیں۔'
+              )}
             </p>
           </div>
           <button
@@ -328,7 +333,9 @@ export const FaceExpressionControlPanel: React.FC<
             className="w-full py-2 px-3 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-semibold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
           >
             <UserPlus className="w-4 h-4" />
-            <span>+ Add White Stickman to Stage</span>
+            <span>
+              {t('+ Add White Stickman to Stage', '+ اسٹیج پر سفید اسٹک مین ایڈ کریں')}
+            </span>
           </button>
         </div>
       </div>
@@ -354,15 +361,18 @@ export const FaceExpressionControlPanel: React.FC<
         <div className="flex items-center justify-between gap-2">
           <span className="flex items-center gap-1.5 text-xs font-semibold text-sky-200">
             <Activity className="w-3.5 h-3.5 text-sky-400" />
-            <span>Face & Body Studio</span>
+            <span>{t('Face & Body Studio', 'فیس اور باڈی اسٹوڈیو')}</span>
           </span>
           <button
             onClick={handleResetAll}
-            title="Reset face & body motion settings to default"
+            title={t(
+              'Reset face & body motion settings to default',
+              'فیس اور باڈی سیٹنگز ری سیٹ کریں'
+            )}
             className="flex items-center gap-1 px-2 py-0.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10px] text-slate-300 cursor-pointer"
           >
             <RotateCcw className="w-2.5 h-2.5" />
-            <span>Reset</span>
+            <span>{t('Reset', 'ری سیٹ')}</span>
           </button>
         </div>
 
@@ -380,7 +390,10 @@ export const FaceExpressionControlPanel: React.FC<
           <div className="flex-1 min-w-0 space-y-1.5">
             <div className="flex items-center justify-between gap-1">
               <label className="text-[10px] text-sky-300 font-semibold block">
-                Selected Only · صرف منتخب اسٹک مین ({stickmenOnStage.length})
+                {t(
+                  `Selected Only (${stickmenOnStage.length})`,
+                  `صرف منتخب اسٹک مین (${stickmenOnStage.length})`
+                )}
               </label>
             </div>
             <select
@@ -390,12 +403,15 @@ export const FaceExpressionControlPanel: React.FC<
             >
               {stickmenOnStage.map((st, idx) => (
                 <option key={st.instanceId} value={st.instanceId}>
-                  #{idx + 1} · {st.label}
+                  #{idx + 1} · {isUrdu ? st.urduLabel : st.label}
                 </option>
               ))}
             </select>
             <div className="text-[10px] text-emerald-300/90 leading-tight">
-              صرف سلیکٹڈ اسٹک مین کی باڈی اور فیس تبدیل ہوگا، باقی سب علیحدہ رہیں گے۔
+              {t(
+                'Changes apply only to the selected stickman; all others stay independent.',
+                'صرف سلیکٹڈ اسٹک مین کی باڈی اور فیس تبدیل ہوگا، باقی سب علیحدہ رہیں گے۔'
+              )}
             </div>
           </div>
         </div>
@@ -409,9 +425,14 @@ export const FaceExpressionControlPanel: React.FC<
                 FACE_EXPRESSION_LIST.find(
                   (e) => e.id === (st.faceExpression || 'smile')
                 )?.emoji || '🙂';
-              const actLabel =
-                STICKMAN_BODY_ACTIONS.find((a) => a.id === st.bodyAction)
-                  ?.label || 'Default';
+              const actMeta = STICKMAN_BODY_ACTIONS.find(
+                (a) => a.id === st.bodyAction
+              );
+              const actLabel = actMeta
+                ? isUrdu
+                  ? actMeta.urdu
+                  : actMeta.label
+                : t('Default', 'ڈیفالٹ');
               return (
                 <button
                   key={st.instanceId}
@@ -441,7 +462,7 @@ export const FaceExpressionControlPanel: React.FC<
                 : 'bg-slate-900 text-slate-300 border-slate-700 hover:text-white'
             }`}
           >
-            🤍 Stickman · اسٹک مین
+            🤍 {t('Stickman', 'اسٹک مین')}
           </button>
           <button
             onClick={() => applyPatch({ characterRenderStyle: 'realistic' })}
@@ -451,7 +472,7 @@ export const FaceExpressionControlPanel: React.FC<
                 : 'bg-slate-900 text-slate-300 border-slate-700 hover:text-white'
             }`}
           >
-            🧑 Realistic · حقیقی
+            🧑 {t('Realistic', 'حقیقی')}
           </button>
         </div>
 
@@ -462,7 +483,9 @@ export const FaceExpressionControlPanel: React.FC<
             className="w-full py-1.5 px-2.5 rounded-lg bg-gradient-to-r from-sky-500/25 to-emerald-500/25 hover:from-sky-500/40 hover:to-emerald-500/40 border border-sky-400/50 text-sky-100 text-[11px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
           >
             <GitBranch className="w-3.5 h-3.5 text-sky-300" />
-            <span>Open Sub-Canvas Flow Graph · سب-کینوس گراف</span>
+            <span>
+              {t('Open Sub-Canvas Flow Graph', 'سب-کینوس فلو گراف کھولیں')}
+            </span>
           </button>
         )}
 
@@ -477,7 +500,7 @@ export const FaceExpressionControlPanel: React.FC<
             }`}
           >
             <Activity className="w-3 h-3 shrink-0" />
-            <span>Body</span>
+            <span>{t('Body', 'باڈی')}</span>
           </button>
           <button
             onClick={() => setStudioMode('wardrobe')}
@@ -488,7 +511,7 @@ export const FaceExpressionControlPanel: React.FC<
             }`}
           >
             <Shirt className="w-3 h-3 shrink-0" />
-            <span>Hair/Cloth</span>
+            <span>{t('Hair/Cloth', 'بال/کپڑے')}</span>
           </button>
           <button
             onClick={() => setStudioMode('face')}
@@ -499,7 +522,7 @@ export const FaceExpressionControlPanel: React.FC<
             }`}
           >
             <Smile className="w-3 h-3 shrink-0" />
-            <span>Face</span>
+            <span>{t('Face', 'چہرہ')}</span>
           </button>
         </div>
       </div>
@@ -509,9 +532,9 @@ export const FaceExpressionControlPanel: React.FC<
           {/* BODY MOTION CONTROL SECTION */}
           <div className="space-y-2.5">
             <div className="flex items-center justify-between text-xs font-semibold text-slate-200">
-              <span>1. Select Body Motion · جسم کی حرکت</span>
+              <span>{t('1. Select Body Motion', '1. جسم کی حرکت منتخب کریں')}</span>
               <span className="text-[10px] font-mono text-emerald-400 uppercase">
-                {liveBodyAction || 'default'}
+                {liveBodyAction || t('default', 'ڈیفالٹ')}
               </span>
             </div>
 
@@ -519,10 +542,10 @@ export const FaceExpressionControlPanel: React.FC<
             <div className="grid grid-cols-4 gap-1">
               {(
                 [
-                  { id: 'basic', label: 'Basic (20)' },
-                  { id: 'exercise', label: 'Gym (14)' },
-                  { id: 'finance', label: 'Money (16)' },
-                  { id: 'all', label: 'All (50)' },
+                  { id: 'basic', label: t('Basic (20)', 'بنیادی (20)') },
+                  { id: 'exercise', label: t('Gym (14)', 'ورزش (14)') },
+                  { id: 'finance', label: t('Money (16)', 'مالیات (16)') },
+                  { id: 'all', label: t('All (50)', 'سب (50)') },
                 ] as const
               ).map((grp) => (
                 <button
@@ -556,15 +579,8 @@ export const FaceExpressionControlPanel: React.FC<
                   >
                     <span className="text-sm leading-none">{act.emoji}</span>
                     <div className="min-w-0 leading-tight">
-                      <div className="text-[11px] truncate">{act.label}</div>
-                      <div
-                        className={`text-[10px] truncate ${
-                          isSelected || isLive
-                            ? 'text-slate-900'
-                            : 'text-slate-400'
-                        }`}
-                      >
-                        {act.urdu}
+                      <div className="text-[11px] truncate">
+                        {isUrdu ? act.urdu : act.label}
                       </div>
                     </div>
                   </button>
@@ -575,7 +591,7 @@ export const FaceExpressionControlPanel: React.FC<
             {/* 2-in-1 Simultaneous Combined Motion Picker */}
             <div className="p-2.5 rounded-lg bg-sky-950/25 border border-sky-500/30 space-y-1.5">
               <div className="flex items-center justify-between text-[11px] font-semibold text-sky-300">
-                <span>1B. 2-in-1 Combo Action · دوہری موشن ساتھ</span>
+                <span>{t('1B. 2-in-1 Combo Action', '1B. دوہری موشن ساتھ')}</span>
                 {liveSecondaryAction && (
                   <span className="text-[10px] text-emerald-300 font-mono">
                     +{liveSecondaryAction}
@@ -592,7 +608,9 @@ export const FaceExpressionControlPanel: React.FC<
                 }
                 className="w-full px-2 py-1.5 rounded bg-slate-950 border border-slate-700 text-[11px] text-white cursor-pointer"
               >
-                <option value="">None (Single Action Only)</option>
+                <option value="">
+                  {t('None (Single Action Only)', 'کوئی نہیں (صرف ایک موشن)')}
+                </option>
                 {(
                   [
                     'thinking',
@@ -612,7 +630,7 @@ export const FaceExpressionControlPanel: React.FC<
                   if (!meta) return null;
                   return (
                     <option key={sid} value={sid}>
-                      + {meta.emoji} {meta.label} ({meta.urdu})
+                      + {meta.emoji} {isUrdu ? meta.urdu : meta.label}
                     </option>
                   );
                 })}
@@ -623,14 +641,14 @@ export const FaceExpressionControlPanel: React.FC<
             <div className="p-2.5 rounded-lg bg-slate-900/90 border border-slate-800 space-y-1.5">
               <div className="flex items-center gap-1.5 text-[11px] font-semibold text-emerald-300">
                 <MoveRight className="w-3.5 h-3.5" />
-                <span>2. Screen Path · اسکرین پر چلنا یا دوڑنا</span>
+                <span>{t('2. Screen Path', '2. اسکرین پر چلنا یا دوڑنا')}</span>
               </div>
               <div className="grid grid-cols-3 gap-1">
                 {(
                   [
-                    { id: 'stationary', label: 'In-Place' },
-                    { id: 'move-right', label: 'Walk/Run →' },
-                    { id: 'move-left', label: '← Walk/Run' },
+                    { id: 'stationary', label: t('In-Place', 'اپنی جگہ') },
+                    { id: 'move-right', label: t('Walk/Run →', 'دائیں ←') },
+                    { id: 'move-left', label: t('← Walk/Run', '→ بائیں') },
                   ] as { id: MotionPreset; label: string }[]
                 ).map((mp) => {
                   const active = activeStickman?.motionPreset === mp.id;
@@ -654,21 +672,21 @@ export const FaceExpressionControlPanel: React.FC<
             {/* Body Size Quick Toggle */}
             <div className="p-2.5 rounded-lg bg-slate-900/90 border border-slate-800 space-y-1.5">
               <span className="text-[11px] font-semibold text-slate-200 block">
-                3. Body Thickness · جسم پتلا یا موٹا کریں
+                {t('3. Body Thickness', '3. جسم پتلا یا موٹا کریں')}
               </span>
               <div className="grid grid-cols-4 gap-1">
                 {(
                   [
-                    { id: undefined, label: 'Auto' },
-                    { id: 'thin', label: 'Thin' },
-                    { id: 'med', label: 'Med' },
-                    { id: 'thick', label: 'Thick' },
+                    { id: undefined, label: t('Auto', 'آٹو') },
+                    { id: 'thin', label: t('Thin', 'پتلا') },
+                    { id: 'med', label: t('Med', 'درمیانہ') },
+                    { id: 'thick', label: t('Thick', 'موٹا') },
                   ] as { id: StickmanThickness | undefined; label: string }[]
                 ).map((bld) => {
                   const active = activeStickman?.stickmanBuild === bld.id;
                   return (
                     <button
-                      key={bld.label}
+                      key={bld.id || 'auto'}
                       onClick={() => applyPatch({ stickmanBuild: bld.id })}
                       className={`py-1 px-1 rounded text-[10px] font-medium border cursor-pointer ${
                         active
@@ -688,7 +706,7 @@ export const FaceExpressionControlPanel: React.FC<
               <div className="flex items-center justify-between">
                 <span className="flex items-center gap-1.5 text-xs font-semibold text-emerald-200">
                   <Clock className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>4. Timeline Motions · وقت پر موشن بدلیں</span>
+                  <span>{t('4. Timeline Motions', '4. وقت پر موشن بدلیں')}</span>
                 </span>
                 <span className="font-mono text-[10px] text-emerald-300 tabular-nums">
                   @{currentTime.toFixed(1)}s
@@ -696,7 +714,10 @@ export const FaceExpressionControlPanel: React.FC<
               </div>
 
               <p className="text-[10px] text-slate-400 leading-snug">
-                مختلف وقت پر جسم کی موشن سیٹ کریں (جیسے 0s پر چلنا، 2s پر دوڑنا اور 5s پر بیٹھنا — فیس ایکسپریشن وہی رہے گا)۔
+                {t(
+                  'Set body motions at specific times (e.g. walk at 0s, run at 2s, sit at 5s — face expression stays preserved).',
+                  'مختلف وقت پر جسم کی موشن سیٹ کریں (جیسے 0s پر چلنا، 2s پر دوڑنا اور 5s پر بیٹھنا — فیس ایکسپریشن وہی رہے گا)۔'
+                )}
               </p>
 
               <div className="flex items-center gap-1.5">
@@ -709,7 +730,7 @@ export const FaceExpressionControlPanel: React.FC<
                 >
                   {STICKMAN_BODY_ACTIONS.map((a) => (
                     <option key={a.id} value={a.id}>
-                      {a.emoji} {a.label} ({a.urdu})
+                      {a.emoji} {isUrdu ? a.urdu : a.label}
                     </option>
                   ))}
                 </select>
@@ -719,7 +740,9 @@ export const FaceExpressionControlPanel: React.FC<
                   className="px-2.5 py-1.5 rounded bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-[11px] flex items-center gap-1 cursor-pointer shrink-0"
                 >
                   <Plus className="w-3.5 h-3.5" />
-                  <span>At {currentTime.toFixed(1)}s</span>
+                  <span>
+                    {t(`At ${currentTime.toFixed(1)}s`, `${currentTime.toFixed(1)}s پر`)}
+                  </span>
                 </button>
               </div>
 
@@ -761,13 +784,13 @@ export const FaceExpressionControlPanel: React.FC<
                       >
                         {STICKMAN_BODY_ACTIONS.map((a) => (
                           <option key={a.id} value={a.id}>
-                            {a.emoji} {a.label}
+                            {a.emoji} {isUrdu ? a.urdu : a.label}
                           </option>
                         ))}
                       </select>
                       <button
                         onClick={() => handleDeleteBodyCue(cue.id)}
-                        title="Remove body motion cue"
+                        title={t('Remove body motion cue', 'موشن کیو ہٹائیں')}
                         className="p-1 rounded bg-rose-950/60 hover:bg-rose-600 text-rose-300 hover:text-white cursor-pointer"
                       >
                         <Trash2 className="w-3 h-3" />
@@ -804,15 +827,15 @@ export const FaceExpressionControlPanel: React.FC<
                 {/* Variety Filter: All | Gents | Ladies | Child */}
                 <div className="space-y-1.5">
                   <div className="text-[11px] font-semibold text-amber-300">
-                    Category Variety · مردانہ / زنانہ / بچوں کی ورائٹیز
+                    {t('Category Variety', 'مردانہ / زنانہ / بچوں کی ورائٹیز')}
                   </div>
                   <div className="grid grid-cols-4 gap-1">
                     {(
                       [
-                        { id: 'all', label: 'All' },
-                        { id: 'gents', label: 'Gents' },
-                        { id: 'ladies', label: 'Ladies' },
-                        { id: 'child', label: 'Child' },
+                        { id: 'all', label: t('All', 'سب') },
+                        { id: 'gents', label: t('Gents', 'مردانہ') },
+                        { id: 'ladies', label: t('Ladies', 'زنانہ') },
+                        { id: 'child', label: t('Child', 'بچے') },
                       ] as const
                     ).map((vf) => (
                       <button
@@ -833,7 +856,7 @@ export const FaceExpressionControlPanel: React.FC<
                 {/* Quick Full Outfit Presets */}
                 <div className="p-2.5 rounded-lg bg-slate-900/90 border border-slate-800 space-y-1.5">
                   <span className="text-[10px] font-semibold text-slate-300 block">
-                    Quick Full Looks · مکمل لک ایک کلک میں
+                    {t('Quick Full Looks', 'مکمل لک ایک کلک میں')}
                   </span>
                   <div className="grid grid-cols-2 gap-1">
                     {WARDROBE_QUICK_LOOKS.filter(
@@ -849,15 +872,12 @@ export const FaceExpressionControlPanel: React.FC<
                             stickmanWardrobe: { ...ql.wardrobe },
                           })
                         }
-                        className="px-2 py-1 rounded bg-slate-950 hover:bg-slate-800 border border-slate-700 text-left flex items-center gap-1.5 cursor-pointer"
+                        className="px-2 py-1.5 rounded bg-slate-950 hover:bg-slate-800 border border-slate-700 text-left flex items-center gap-1.5 cursor-pointer"
                       >
                         <span className="text-xs">{ql.emoji}</span>
                         <div className="min-w-0 leading-tight">
                           <div className="text-[10px] font-medium text-slate-200 truncate">
-                            {ql.label}
-                          </div>
-                          <div className="text-[9px] text-slate-400 truncate">
-                            {ql.urdu}
+                            {isUrdu ? ql.urdu : ql.label}
                           </div>
                         </div>
                       </button>
@@ -868,9 +888,14 @@ export const FaceExpressionControlPanel: React.FC<
                 {/* 1. HAIRSTYLE SELECTOR + COLOR */}
                 <div className="p-2.5 rounded-lg bg-slate-900/80 border border-slate-800 space-y-2">
                   <div className="flex items-center justify-between text-xs font-semibold text-sky-200">
-                    <span>1. Hairstyle · ہیئر اسٹائل</span>
+                    <span>{t('1. Hairstyle', '1. ہیئر اسٹائل')}</span>
                     <span className="text-[10px] font-mono text-sky-400">
-                      {STICKMAN_HAIR_OPTIONS.find((h) => h.id === activeHair)?.label}
+                      {(() => {
+                        const found = STICKMAN_HAIR_OPTIONS.find(
+                          (h) => h.id === activeHair
+                        );
+                        return found ? (isUrdu ? found.urdu : found.label) : '';
+                      })()}
                     </span>
                   </div>
 
@@ -894,13 +919,8 @@ export const FaceExpressionControlPanel: React.FC<
                         >
                           <span className="text-xs leading-none">{h.emoji}</span>
                           <div className="min-w-0 leading-tight">
-                            <div className="text-[10px] truncate">{h.label}</div>
-                            <div
-                              className={`text-[9px] truncate ${
-                                active ? 'text-slate-900' : 'text-slate-400'
-                              }`}
-                            >
-                              {h.urdu}
+                            <div className="text-[10px] truncate">
+                              {isUrdu ? h.urdu : h.label}
                             </div>
                           </div>
                         </button>
@@ -910,7 +930,9 @@ export const FaceExpressionControlPanel: React.FC<
 
                   {/* Hair Color Swatches */}
                   <div className="flex items-center gap-1 flex-wrap pt-1">
-                    <span className="text-[10px] text-slate-400 mr-1">Color:</span>
+                    <span className="text-[10px] text-slate-400 mr-1">
+                      {t('Color:', 'رنگ:')}
+                    </span>
                     {HAIR_COLOR_PRESETS.map((c) => (
                       <button
                         key={c}
@@ -927,7 +949,7 @@ export const FaceExpressionControlPanel: React.FC<
                       type="color"
                       value={wd.hairColor || '#1E293B'}
                       onChange={(e) => updateWardrobe({ hairColor: e.target.value })}
-                      title="Custom Hair Color"
+                      title={t('Custom Hair Color', 'بالوں کا رنگ')}
                       className="w-5 h-5 rounded bg-transparent border-0 cursor-pointer"
                     />
                   </div>
@@ -936,9 +958,14 @@ export const FaceExpressionControlPanel: React.FC<
                 {/* 2. CLOTHES / OUTFIT SELECTOR + COLORS */}
                 <div className="p-2.5 rounded-lg bg-slate-900/80 border border-slate-800 space-y-2">
                   <div className="flex items-center justify-between text-xs font-semibold text-emerald-200">
-                    <span>2. Clothes · کپڑے / کلاتھ</span>
+                    <span>{t('2. Clothes', '2. کپڑے / کلاتھ')}</span>
                     <span className="text-[10px] font-mono text-emerald-400">
-                      {STICKMAN_CLOTH_OPTIONS.find((c) => c.id === activeCloth)?.label}
+                      {(() => {
+                        const found = STICKMAN_CLOTH_OPTIONS.find(
+                          (c) => c.id === activeCloth
+                        );
+                        return found ? (isUrdu ? found.urdu : found.label) : '';
+                      })()}
                     </span>
                   </div>
 
@@ -964,13 +991,8 @@ export const FaceExpressionControlPanel: React.FC<
                         >
                           <span className="text-xs leading-none">{cl.emoji}</span>
                           <div className="min-w-0 leading-tight">
-                            <div className="text-[10px] truncate">{cl.label}</div>
-                            <div
-                              className={`text-[9px] truncate ${
-                                active ? 'text-slate-900' : 'text-slate-400'
-                              }`}
-                            >
-                              {cl.urdu}
+                            <div className="text-[10px] truncate">
+                              {isUrdu ? cl.urdu : cl.label}
                             </div>
                           </div>
                         </button>
@@ -981,7 +1003,9 @@ export const FaceExpressionControlPanel: React.FC<
                   {/* Outfit Colors (Top/Dress & Pants/Skirt) */}
                   <div className="space-y-1.5 pt-1">
                     <div className="flex items-center gap-1 flex-wrap">
-                      <span className="text-[10px] text-slate-400 mr-1">Top:</span>
+                      <span className="text-[10px] text-slate-400 mr-1">
+                        {t('Top:', 'شرٹ:')}
+                      </span>
                       {CLOTH_COLOR_PRESETS.map((c) => (
                         <button
                           key={c}
@@ -1000,12 +1024,14 @@ export const FaceExpressionControlPanel: React.FC<
                         onChange={(e) =>
                           updateWardrobe({ clothColor: e.target.value })
                         }
-                        title="Custom Shirt/Dress Color"
+                        title={t('Custom Shirt/Dress Color', 'شرٹ یا ڈریس کا رنگ')}
                         className="w-5 h-5 rounded bg-transparent border-0 cursor-pointer"
                       />
                     </div>
                     <div className="flex items-center gap-1 flex-wrap">
-                      <span className="text-[10px] text-slate-400 mr-1">Pants:</span>
+                      <span className="text-[10px] text-slate-400 mr-1">
+                        {t('Pants:', 'پینٹ:')}
+                      </span>
                       {CLOTH_COLOR_PRESETS.map((c) => (
                         <button
                           key={c}
@@ -1024,7 +1050,7 @@ export const FaceExpressionControlPanel: React.FC<
                         onChange={(e) =>
                           updateWardrobe({ clothSecondaryColor: e.target.value })
                         }
-                        title="Custom Pants/Skirt/Trim Color"
+                        title={t('Custom Pants/Skirt Color', 'پینٹ یا شلوار کا رنگ')}
                         className="w-5 h-5 rounded bg-transparent border-0 cursor-pointer"
                       />
                     </div>
@@ -1034,9 +1060,14 @@ export const FaceExpressionControlPanel: React.FC<
                 {/* 3. SHOES SELECTOR + COLOR */}
                 <div className="p-2.5 rounded-lg bg-slate-900/80 border border-slate-800 space-y-2">
                   <div className="flex items-center justify-between text-xs font-semibold text-rose-200">
-                    <span>3. Shoes · شوز / جوتے</span>
+                    <span>{t('3. Shoes', '3. شوز / جوتے')}</span>
                     <span className="text-[10px] font-mono text-rose-400">
-                      {STICKMAN_SHOE_OPTIONS.find((s) => s.id === activeShoe)?.label}
+                      {(() => {
+                        const found = STICKMAN_SHOE_OPTIONS.find(
+                          (s) => s.id === activeShoe
+                        );
+                        return found ? (isUrdu ? found.urdu : found.label) : '';
+                      })()}
                     </span>
                   </div>
 
@@ -1060,13 +1091,8 @@ export const FaceExpressionControlPanel: React.FC<
                         >
                           <span className="text-xs leading-none">{sh.emoji}</span>
                           <div className="min-w-0 leading-tight">
-                            <div className="text-[10px] truncate">{sh.label}</div>
-                            <div
-                              className={`text-[9px] truncate ${
-                                active ? 'text-slate-900' : 'text-slate-400'
-                              }`}
-                            >
-                              {sh.urdu}
+                            <div className="text-[10px] truncate">
+                              {isUrdu ? sh.urdu : sh.label}
                             </div>
                           </div>
                         </button>
@@ -1076,7 +1102,9 @@ export const FaceExpressionControlPanel: React.FC<
 
                   {/* Shoe Color Swatches */}
                   <div className="flex items-center gap-1 flex-wrap pt-1">
-                    <span className="text-[10px] text-slate-400 mr-1">Color:</span>
+                    <span className="text-[10px] text-slate-400 mr-1">
+                      {t('Color:', 'رنگ:')}
+                    </span>
                     {SHOE_COLOR_PRESETS.map((c) => (
                       <button
                         key={c}
@@ -1093,7 +1121,7 @@ export const FaceExpressionControlPanel: React.FC<
                       type="color"
                       value={wd.shoeColor || '#0F172A'}
                       onChange={(e) => updateWardrobe({ shoeColor: e.target.value })}
-                      title="Custom Shoe Color"
+                      title={t('Custom Shoe Color', 'جوتوں کا رنگ')}
                       className="w-5 h-5 rounded bg-transparent border-0 cursor-pointer"
                     />
                   </div>
@@ -1107,7 +1135,7 @@ export const FaceExpressionControlPanel: React.FC<
           {/* FACE EXPRESSION CONTROL SECTION */}
           <div className="space-y-2">
             <div className="flex items-center justify-between text-xs font-semibold text-slate-200">
-              <span>1. Choose Expression · تاثرات منتخب کریں</span>
+              <span>{t('1. Choose Expression', '1. تاثرات منتخب کریں')}</span>
               <span className="text-[10px] font-mono text-sky-400 uppercase">
                 {liveExpression}
               </span>
@@ -1129,15 +1157,8 @@ export const FaceExpressionControlPanel: React.FC<
                   >
                     <span className="text-sm leading-none">{exp.emoji}</span>
                     <div className="min-w-0 leading-tight">
-                      <div className="text-[11px] truncate">{exp.label}</div>
-                      <div
-                        className={`text-[10px] truncate ${
-                          isSelected || isLive
-                            ? 'text-slate-900'
-                            : 'text-slate-400'
-                        }`}
-                      >
-                        {exp.urdu}
+                      <div className="text-[11px] truncate">
+                        {isUrdu ? exp.urdu : exp.label}
                       </div>
                     </div>
                   </button>
@@ -1150,13 +1171,13 @@ export const FaceExpressionControlPanel: React.FC<
           <div className="p-3 rounded-lg bg-slate-900/90 border border-slate-800 space-y-3">
             <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
               <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-              <span>2. Customize Eyes, Mouth & Tilt · چہرے کی سیٹنگ</span>
+              <span>{t('2. Customize Eyes, Mouth & Tilt', '2. چہرے کی سیٹنگ')}</span>
             </div>
 
             <div>
               <div className="flex items-center justify-between text-[11px] mb-1">
                 <span className="text-slate-300">
-                  Eye Size · آنکھوں کا سائز
+                  {t('Eye Size', 'آنکھوں کا سائز')}
                 </span>
                 <span className="font-mono text-sky-300 tabular-nums">
                   {Math.round(eyeScale * 100)}%
@@ -1177,7 +1198,9 @@ export const FaceExpressionControlPanel: React.FC<
 
             <div>
               <div className="flex items-center justify-between text-[11px] mb-1">
-                <span className="text-slate-300">Mouth Size · منہ کا سائز</span>
+                <span className="text-slate-300">
+                  {t('Mouth Size', 'منہ کا سائز')}
+                </span>
                 <span className="font-mono text-sky-300 tabular-nums">
                   {Math.round(mouthScale * 100)}%
                 </span>
@@ -1198,7 +1221,7 @@ export const FaceExpressionControlPanel: React.FC<
             <div>
               <div className="flex items-center justify-between text-[11px] mb-1">
                 <span className="text-slate-300">
-                  Head Tilt · سر کا جھکاؤ
+                  {t('Head Tilt', 'سر کا جھکاؤ')}
                 </span>
                 <span className="font-mono text-amber-300 tabular-nums">
                   {headTiltDeg > 0 ? `+${headTiltDeg}°` : `${headTiltDeg}°`}
@@ -1227,7 +1250,11 @@ export const FaceExpressionControlPanel: React.FC<
                 }`}
               >
                 <Eye className="w-3 h-3" />
-                <span>Blink {autoBlink ? 'ON' : 'OFF'}</span>
+                <span>
+                  {autoBlink
+                    ? t('Blink ON', 'پلک آن')
+                    : t('Blink OFF', 'پلک آف')}
+                </span>
               </button>
 
               <button
@@ -1240,7 +1267,7 @@ export const FaceExpressionControlPanel: React.FC<
                     : 'bg-slate-950 border-slate-800 text-slate-400'
                 }`}
               >
-                😊 Blush
+                😊 {t('Blush', 'بلش')}
               </button>
 
               <button
@@ -1251,7 +1278,7 @@ export const FaceExpressionControlPanel: React.FC<
                     : 'bg-slate-950 border-slate-800 text-slate-400'
                 }`}
               >
-                💧 Sweat
+                💧 {t('Sweat', 'پسینہ')}
               </button>
             </div>
           </div>
@@ -1261,7 +1288,7 @@ export const FaceExpressionControlPanel: React.FC<
             <div className="flex items-center justify-between">
               <span className="flex items-center gap-1.5 text-xs font-semibold text-indigo-200">
                 <Clock className="w-3.5 h-3.5 text-indigo-400" />
-                <span>3. Timeline Expressions · وقت پر فیس بدلیں</span>
+                <span>{t('3. Timeline Expressions', '3. وقت پر فیس بدلیں')}</span>
               </span>
               <span className="font-mono text-[10px] text-indigo-300 tabular-nums">
                 @{currentTime.toFixed(1)}s
@@ -1278,7 +1305,7 @@ export const FaceExpressionControlPanel: React.FC<
               >
                 {FACE_EXPRESSION_LIST.map((exp) => (
                   <option key={exp.id} value={exp.id}>
-                    {exp.emoji} {exp.label} ({exp.urdu})
+                    {exp.emoji} {isUrdu ? exp.urdu : exp.label}
                   </option>
                 ))}
               </select>
@@ -1288,7 +1315,9 @@ export const FaceExpressionControlPanel: React.FC<
                 className="px-2.5 py-1.5 rounded bg-indigo-500 hover:bg-indigo-400 text-slate-950 font-semibold text-[11px] flex items-center gap-1 cursor-pointer shrink-0"
               >
                 <Plus className="w-3.5 h-3.5" />
-                <span>At {currentTime.toFixed(1)}s</span>
+                <span>
+                  {t(`At ${currentTime.toFixed(1)}s`, `${currentTime.toFixed(1)}s پر`)}
+                </span>
               </button>
             </div>
 
@@ -1330,13 +1359,13 @@ export const FaceExpressionControlPanel: React.FC<
                     >
                       {FACE_EXPRESSION_LIST.map((exp) => (
                         <option key={exp.id} value={exp.id}>
-                          {exp.emoji} {exp.label}
+                          {exp.emoji} {isUrdu ? exp.urdu : exp.label}
                         </option>
                       ))}
                     </select>
                     <button
                       onClick={() => handleDeleteCue(cue.id)}
-                      title="Remove expression cue"
+                      title={t('Remove expression cue', 'ایکسپریشن کیو ہٹائیں')}
                       className="p-1 rounded bg-rose-950/60 hover:bg-rose-600 text-rose-300 hover:text-white cursor-pointer"
                     >
                       <Trash2 className="w-3 h-3" />
