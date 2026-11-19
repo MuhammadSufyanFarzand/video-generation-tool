@@ -15,15 +15,27 @@ import {
   Camera,
   Smile,
   GitBranch,
+  Car,
+  Layers,
 } from 'lucide-react';
 import { MOTION_OBJECTS_CATALOG } from './data/motionObjectsCatalog';
 import {
   createDemoVoiceoverTrack,
   decodeAudioFileToTrack,
 } from './engine/audioWaveformUtils';
+import {
+  createDefaultVehicleMount,
+  isDriverCharacterObjectId,
+  isVehicleObjectId,
+} from './engine/vehicleDriverSync';
 import { InspectorPanel } from './components/InspectorPanel';
 import { ObjectLibrarySidebar } from './components/ObjectLibrarySidebar';
 import { StageViewport } from './components/StageViewport';
+import {
+  buildCanvasItemsFromStudioFlow,
+  MultiActionFlowStudio,
+  StudioFlowActor,
+} from './components/MultiActionFlowStudio';
 import {
   buildCuesFromFlowSteps,
   StickmanSubCanvasModal,
@@ -161,6 +173,7 @@ export default function App() {
   const [appendSequentially, setAppendSequentially] = useState<boolean>(true);
   const [showAllWhenPaused, setShowAllWhenPaused] = useState<boolean>(true);
   const [rightPanelTab, setRightPanelTab] = useState<'inspector' | 'face-control'>('inspector');
+  const [canvasWorkspaceView, setCanvasWorkspaceView] = useState<'stage' | 'flow-studio'>('stage');
   const [openFaceSignal, setOpenFaceSignal] = useState<number>(0);
   const [subCanvasState, setSubCanvasState] = useState<{
     isOpen: boolean;
@@ -178,6 +191,7 @@ export default function App() {
   const [isExportingVideo, setIsExportingVideo] = useState<boolean>(false);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const currentTimeRef = useRef<number>(0);
   const audioElementRef = useRef<HTMLAudioElement | null>(null);
   const headerVoiceInputRef = useRef<HTMLInputElement | null>(null);
   const headerBgInputRef = useRef<HTMLInputElement | null>(null);
@@ -220,12 +234,23 @@ export default function App() {
 
   // Keep candle clamped inside [0, lastAnimationEnd] whenever clips are shortened or deleted
   useEffect(() => {
-    setCurrentTime((prev) =>
-      prev > lastAnimationEnd ? lastAnimationEnd : prev
-    );
+    setCurrentTime((prev) => {
+      const clamped = prev > lastAnimationEnd ? lastAnimationEnd : prev;
+      currentTimeRef.current = clamped;
+      return clamped;
+    });
   }, [lastAnimationEnd]);
 
-  // Timeline playback RAF loop (stops strictly at lastAnimationEnd)
+  // Keep ref in sync whenever user scrubs or jumps while paused
+  useEffect(() => {
+    if (!isPlaying) {
+      currentTimeRef.current = currentTime;
+    }
+  }, [currentTime, isPlaying]);
+
+  // High-precision silky-smooth 60fps+ playback clock:
+  // Advances currentTimeRef every native animation frame without forcing 60Hz full React tree re-renders!
+  // Syncs timeline scrubber UI cleanly at ~20Hz so StageViewport runs locked 60fps with zero stutter.
   useEffect(() => {
     if (!isPlaying) {
       if (audioElementRef.current) {
@@ -236,32 +261,41 @@ export default function App() {
 
     let rafId = 0;
     let lastTick = performance.now();
+    let lastUiSync = lastTick;
 
     if (audioElementRef.current && audioTrack) {
       audioElementRef.current.currentTime = Math.min(
         audioTrack.duration,
-        currentTime
+        currentTimeRef.current
       );
-      if (currentTime < audioTrack.duration) {
+      if (currentTimeRef.current < audioTrack.duration) {
         audioElementRef.current.play().catch(() => {});
       }
     }
 
     const step = (now: number) => {
-      const dt = (now - lastTick) / 1000;
+      // Clamp dt to 50ms max so background tab switches never cause huge jumps
+      const dt = Math.min(0.05, Math.max(0, (now - lastTick) / 1000));
       lastTick = now;
 
-      setCurrentTime((prev) => {
-        const next = prev + dt;
-        if (next >= lastAnimationEnd) {
-          setIsPlaying(false);
-          if (audioElementRef.current) {
-            audioElementRef.current.pause();
-          }
-          return lastAnimationEnd;
+      const next = currentTimeRef.current + dt;
+      if (next >= lastAnimationEnd) {
+        currentTimeRef.current = lastAnimationEnd;
+        setCurrentTime(lastAnimationEnd);
+        setIsPlaying(false);
+        if (audioElementRef.current) {
+          audioElementRef.current.pause();
         }
-        return next;
-      });
+        return;
+      }
+
+      currentTimeRef.current = next;
+
+      // Throttle React state sync to ~20fps so timeline playhead glides smoothly without stalling canvas
+      if (now - lastUiSync >= 50) {
+        lastUiSync = now;
+        setCurrentTime(next);
+      }
 
       rafId = requestAnimationFrame(step);
     };
@@ -658,6 +692,278 @@ export default function App() {
     if (selectedInstanceId === id) {
       setSelectedInstanceId(null);
     }
+    // Also dismount any driver who was riding a deleted vehicle
+    setItems((prev) =>
+      prev.map((it) =>
+        it.vehicleMount?.vehicleInstanceId === id
+          ? { ...it, vehicleMount: undefined }
+          : it
+      )
+    );
+  };
+
+  // Pair an existing Character/Stickman with an existing Vehicle so they drive together smoothly
+  const handleMountDriverToVehicle = (
+    driverInstanceId: string,
+    vehicleInstanceId: string
+  ) => {
+    const driver = items.find((i) => i.instanceId === driverInstanceId);
+    const vehicle = items.find((i) => i.instanceId === vehicleInstanceId);
+    if (!driver || !vehicle) return;
+
+    const mount = createDefaultVehicleMount(vehicle);
+    const syncedStart = vehicle.startTime;
+    const syncedEnd = Math.max(vehicle.endTime, driver.endTime);
+
+    setItems((prev) =>
+      prev.map((it) => {
+        if (it.instanceId === driverInstanceId) {
+          return {
+            ...it,
+            vehicleMount: mount,
+            bodyAction: 'driving',
+            x: vehicle.x,
+            y: vehicle.y,
+            startTime: syncedStart,
+            endTime: syncedEnd,
+            trackIndex:
+              it.trackIndex === vehicle.trackIndex
+                ? vehicle.trackIndex + 1
+                : it.trackIndex,
+          };
+        }
+        if (it.instanceId === vehicleInstanceId) {
+          return {
+            ...it,
+            endTime: syncedEnd,
+            motionPreset:
+              it.motionPreset === 'stationary' ? 'move-right' : it.motionPreset,
+          };
+        }
+        return it;
+      })
+    );
+
+    if (syncedEnd > totalDuration) {
+      setTotalDuration(Math.ceil(syncedEnd + 1));
+    }
+    setTrackCount((prev) => Math.max(prev, vehicle.trackIndex + 2));
+    setSelectedInstanceId(vehicleInstanceId);
+    showToast(
+      t(
+        `Paired "${driver.label}" with "${vehicle.label}" — ready to drive together!`,
+        `"${driver.urduLabel}" اور "${vehicle.urduLabel}" اکٹھے ہو گئے — اب ساتھ گاڑی چلائیں!`
+      )
+    );
+  };
+
+  // Dismount a paired driver back onto the stage independently
+  const handleDismountDriver = (driverInstanceId: string) => {
+    const driver = items.find((i) => i.instanceId === driverInstanceId);
+    if (!driver) return;
+    const parentVeh = driver.vehicleMount
+      ? items.find((i) => i.instanceId === driver.vehicleMount?.vehicleInstanceId)
+      : undefined;
+
+    setItems((prev) =>
+      prev.map((it) =>
+        it.instanceId === driverInstanceId
+          ? {
+              ...it,
+              vehicleMount: undefined,
+              bodyAction: it.bodyAction === 'driving' ? 'standing' : it.bodyAction,
+              x: parentVeh ? Math.max(0.1, parentVeh.x - 0.14) : it.x,
+              y: parentVeh ? parentVeh.y : it.y,
+            }
+          : it
+      )
+    );
+    showToast(
+      t(
+        `Dismounted "${driver.label}" from vehicle`,
+        `"${driver.urduLabel}" کو گاڑی سے الگ کر دیا گیا`
+      )
+    );
+  };
+
+  // 1-Click Quick Pair: creates a matching Stickman Driver or Sports Car and immediately mounts them together!
+  const handleQuickPairWithNew = (sourceInstanceId: string) => {
+    const source = items.find((i) => i.instanceId === sourceInstanceId);
+    if (!source) return;
+
+    const isSourceVeh = isVehicleObjectId(source.objectId);
+    const newId = `pair-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+
+    if (isSourceVeh) {
+      const stickmanDef =
+        MOTION_OBJECTS_CATALOG.find((o) => o.id === 'stickman-med-standing') ||
+        MOTION_OBJECTS_CATALOG.find((o) => o.category === 'stickman_studio');
+      if (!stickmanDef) return;
+
+      const mount = createDefaultVehicleMount(source);
+      const newDriver: CanvasSceneItem = {
+        instanceId: newId,
+        objectId: stickmanDef.id,
+        label: 'Driver Stickman',
+        urduLabel: 'ڈرائیور اسٹک مین',
+        trackIndex: source.trackIndex + 1,
+        x: source.x,
+        y: source.y,
+        scale: 1.15,
+        rotation: 0,
+        flipX: source.flipX,
+        strokeColor: '#F8FAFC',
+        accentColor: '#FFFFFF',
+        strokeWidth: 3.1,
+        sketchStyle: defaultSketchStyle,
+        faceExpression: 'happy',
+        bodyAction: 'driving',
+        animSpeed: 1.25,
+        motionPreset: source.motionPreset === 'stationary' ? 'move-right' : source.motionPreset,
+        entryEffect: 'pop',
+        vehicleMount: mount,
+        startTime: source.startTime,
+        endTime: source.endTime,
+      };
+
+      setTrackCount((prev) => Math.max(prev, source.trackIndex + 2));
+      setItems((prev) => [
+        ...prev.map((it) =>
+          it.instanceId === source.instanceId && it.motionPreset === 'stationary'
+            ? { ...it, motionPreset: 'move-right' as const }
+            : it
+        ),
+        newDriver,
+      ]);
+      setSelectedInstanceId(source.instanceId);
+      showToast(
+        t(
+          `Added Driver Stickman into "${source.label}" — driving together!`,
+          `"${source.urduLabel}" میں ڈرائیور اسٹک مین بٹھا دیا گیا!`
+        )
+      );
+    } else {
+      const carDef =
+        MOTION_OBJECTS_CATALOG.find((o) => o.id === 'sports-car') ||
+        MOTION_OBJECTS_CATALOG.find((o) => o.category === 'vehicles');
+      if (!carDef) return;
+
+      const newVehicle: CanvasSceneItem = {
+        instanceId: newId,
+        objectId: carDef.id,
+        label: carDef.name,
+        urduLabel: carDef.urduName,
+        trackIndex: source.trackIndex,
+        x: source.x,
+        y: Math.min(0.75, source.y + 0.04),
+        scale: 1.35,
+        rotation: 0,
+        flipX: false,
+        strokeColor: '#F8FAFC',
+        accentColor: carDef.defaultAccentColor,
+        strokeWidth: 3.1,
+        sketchStyle: defaultSketchStyle,
+        animSpeed: 1.3,
+        motionPreset: 'move-right',
+        entryEffect: 'pop',
+        startTime: source.startTime,
+        endTime: Math.max(source.endTime, source.startTime + 4),
+      };
+
+      const mount = createDefaultVehicleMount(newVehicle);
+      setTrackCount((prev) => Math.max(prev, source.trackIndex + 2));
+      setItems((prev) => [
+        ...prev.map((it) =>
+          it.instanceId === source.instanceId
+            ? {
+                ...it,
+                vehicleMount: mount,
+                bodyAction: 'driving' as const,
+                trackIndex: source.trackIndex + 1,
+                startTime: newVehicle.startTime,
+                endTime: newVehicle.endTime,
+              }
+            : it
+        ),
+        newVehicle,
+      ]);
+      if (newVehicle.endTime > totalDuration) {
+        setTotalDuration(Math.ceil(newVehicle.endTime + 1));
+      }
+      setSelectedInstanceId(newVehicle.instanceId);
+      showToast(
+        t(
+          `Paired "${source.label}" with "${carDef.name}" — driving together!`,
+          `"${source.urduLabel}" اور "${carDef.urduName}" کو اکٹھا کر دیا گیا!`
+        )
+      );
+    }
+  };
+
+  // Commit complete Multi-Action Flow Studio choreography onto Main Canvas & Timeline
+  const handleCommitMultiActionFlow = (
+    actors: StudioFlowActor[],
+    mode: 'replace' | 'append'
+  ) => {
+    if (actors.length === 0) return;
+
+    const startOffset =
+      mode === 'replace'
+        ? 0
+        : appendSequentially && items.length > 0
+          ? Number(Math.max(...items.map((i) => i.endTime)).toFixed(1))
+          : 0;
+    const startTrack = mode === 'replace' ? 0 : 0;
+
+    const existingIdSet =
+      mode === 'append'
+        ? new Set(items.map((i) => i.instanceId))
+        : undefined;
+
+    const generated = buildCanvasItemsFromStudioFlow(
+      actors,
+      startTrack,
+      startOffset,
+      mode === 'replace',
+      existingIdSet
+    );
+    const maxEnd = Math.max(...generated.map((g) => g.endTime));
+    const maxTrack = Math.max(...generated.map((g) => g.trackIndex));
+
+    if (mode === 'replace') {
+      setItems(generated);
+      setTotalDuration(Math.max(8, Math.ceil(maxEnd + 1)));
+    } else {
+      setItems((prev) => {
+        const seen = new Set(prev.map((p) => p.instanceId));
+        const safeAdded = generated.map((g, idx) =>
+          seen.has(g.instanceId)
+            ? {
+                ...g,
+                instanceId: `${g.instanceId}-u${idx}-${Math.random().toString(36).slice(2, 6)}`,
+              }
+            : g
+        );
+        return [...prev, ...safeAdded];
+      });
+      if (maxEnd > totalDuration) {
+        setTotalDuration(Math.ceil(maxEnd + 1));
+      }
+    }
+
+    setTrackCount((prev) => Math.max(prev, maxTrack + 1));
+    setSelectedInstanceId(generated[0]?.instanceId || null);
+    setCanvasWorkspaceView('stage');
+    currentTimeRef.current = startOffset;
+    setCurrentTime(startOffset);
+    setIsPlaying(true);
+
+    showToast(
+      t(
+        `Applied Multi-Action Flow (${generated.length} actors, ${maxEnd.toFixed(1)}s) to Main Canvas!`,
+        `ملٹیپل ایکشن فلو (${generated.length} کردار، ${maxEnd.toFixed(1)}s) مین کینوس پر ایڈ ہو گیا!`
+      )
+    );
   };
 
   const handleDuplicateItem = (
@@ -867,6 +1173,7 @@ export default function App() {
     if (cursor > totalDuration) {
       setTotalDuration(Math.ceil(cursor + 1));
     }
+    currentTimeRef.current = 0;
     setCurrentTime(0);
     showToast(
       t(
@@ -926,6 +1233,7 @@ export default function App() {
       if (track.duration > totalDuration) {
         setTotalDuration(Math.ceil(track.duration));
       }
+      currentTimeRef.current = 0;
       setCurrentTime(0);
       showToast(
         t(
@@ -1016,6 +1324,7 @@ export default function App() {
     presetId: 'city-drive' | 'time-story' | 'voice-explainer'
   ) => {
     setIsPlaying(false);
+    currentTimeRef.current = 0;
     setCurrentTime(0);
     if (presetId === 'city-drive') {
       setItems(INITIAL_SCENE_ITEMS);
@@ -1194,6 +1503,7 @@ export default function App() {
     try {
       setIsExportingVideo(true);
       setSelectedInstanceId(null);
+      currentTimeRef.current = 0;
       setCurrentTime(0);
       setIsPlaying(true);
 
@@ -1381,66 +1691,107 @@ export default function App() {
           }}
         />
 
-        {/* Center: Stage Toolbar + Interactive Full HD 2D Motion Canvas */}
+        {/* Center: Canvas Workspace Switcher (Main Stage vs Multi-Action Flow Studio) */}
         <main className="flex-1 flex flex-col min-w-0 bg-[#080C14]">
-          {/* Sub-Toolbar for Stage Display, Background Image Upload & Quick Clear */}
-          <div className="h-10 px-4 border-b border-slate-800/80 bg-[#0A0E19] flex items-center justify-between gap-4 text-xs shrink-0 overflow-x-auto">
-            <div className="flex items-center gap-2.5 text-slate-400 whitespace-nowrap">
-              <span className="font-medium text-slate-200">
-                {aspectRatio === '9:16'
-                  ? t(
-                      '2160×3840 Ultra-HD 4K · YouTube Shorts (9:16)',
-                      '2160×3840 الٹرا ایچ ڈی 4K · شارٹس (9:16)'
+          {/* Sub-Toolbar for Workspace Switch, Drive Together Quick Pair, Background & Camera */}
+          <div className="h-10 px-3.5 border-b border-slate-800/80 bg-[#0A0E19] flex items-center justify-between gap-3 text-xs shrink-0 overflow-x-auto">
+            <div className="flex items-center gap-2 text-slate-400 whitespace-nowrap">
+              {/* Segmented Workspace Mode Switch directly inside Canvas */}
+              <div className="flex items-center p-0.5 rounded-md bg-slate-950 border border-slate-800">
+                <button
+                  onClick={() => setCanvasWorkspaceView('stage')}
+                  className={`flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium cursor-pointer transition-colors whitespace-nowrap ${
+                    canvasWorkspaceView === 'stage'
+                      ? 'bg-slate-800 text-white font-semibold'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  <Layers className="w-3.5 h-3.5 text-sky-400" />
+                  <span>{t('Main Stage', 'مین کینوس')}</span>
+                </button>
+                <button
+                  onClick={() => {
+                    setIsPlaying(false);
+                    setCanvasWorkspaceView('flow-studio');
+                  }}
+                  className={`flex items-center gap-1.5 px-2.5 py-1 rounded text-xs font-medium cursor-pointer transition-colors whitespace-nowrap ${
+                    canvasWorkspaceView === 'flow-studio'
+                      ? 'bg-amber-500 text-slate-950 font-semibold'
+                      : 'text-amber-300 hover:text-amber-200'
+                  }`}
+                >
+                  <GitBranch className="w-3.5 h-3.5" />
+                  <span>
+                    {t('Multi-Action Flow Studio', 'ملٹیپل ایکشن فلو اسٹوڈیو')}
+                  </span>
+                </button>
+              </div>
+
+              {/* 1-Click Pair Vehicle + Character on Canvas whenever both exist unmounted */}
+              {canvasWorkspaceView === 'stage' && (() => {
+                const freeVeh = items.find(
+                  (v) =>
+                    isVehicleObjectId(v.objectId) &&
+                    !items.some(
+                      (d) => d.vehicleMount?.vehicleInstanceId === v.instanceId
                     )
-                  : aspectRatio === '1:1'
-                    ? t(
-                        '2880×2880 Ultra-HD 4K · Square (1:1)',
-                        '2880×2880 الٹرا ایچ ڈی 4K · اسکوائر (1:1)'
+                );
+                const freeDrv = items.find(
+                  (d) =>
+                    isDriverCharacterObjectId(d.objectId) && !d.vehicleMount
+                );
+                if (!freeVeh || !freeDrv) return null;
+                return (
+                  <button
+                    onClick={() =>
+                      handleMountDriverToVehicle(
+                        freeDrv.instanceId,
+                        freeVeh.instanceId
                       )
-                    : t(
-                        '3840×2160 Ultra-HD 4K · YouTube Long (16:9)',
-                        '3840×2160 الٹرا ایچ ڈی 4K · لانگ ویڈیو (16:9)'
-                      )}
-              </span>
-              <span aria-hidden="true">·</span>
-              <button
-                onClick={() => handleOpenSubCanvasForNew()}
-                className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/50 text-emerald-200 font-semibold cursor-pointer transition-colors"
-              >
-                <GitBranch className="w-3.5 h-3.5 text-emerald-300" />
-                <span>{t('Sub-Canvas Flow', 'سب-کینوس گراف')}</span>
-              </button>
-              <button
-                onClick={() => headerBgInputRef.current?.click()}
-                className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-indigo-600/25 hover:bg-indigo-600/40 border border-indigo-500/40 text-indigo-200 font-medium cursor-pointer transition-colors"
-              >
-                <ImageIcon className="w-3.5 h-3.5 text-indigo-400" />
-                <span>{t('+ Background', '+ بیک گراؤنڈ')}</span>
-              </button>
-              <button
-                onClick={() => handleAddCameraClip('zoom-in')}
-                className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-cyan-600/25 hover:bg-cyan-600/40 border border-cyan-500/40 text-cyan-200 font-medium cursor-pointer transition-colors"
-              >
-                <Camera className="w-3.5 h-3.5 text-cyan-400" />
-                <span>{t('+ Camera', '+ کیمرہ')}</span>
-              </button>
-              <button
-                onClick={() => {
-                  setRightPanelTab('face-control');
-                  setOpenFaceSignal((s) => s + 1);
-                }}
-                className={`flex items-center gap-1.5 px-2.5 py-1 rounded border font-medium cursor-pointer transition-colors ${
-                  rightPanelTab === 'face-control'
-                    ? 'bg-sky-500 border-sky-300 text-slate-950 font-semibold shadow-sm'
-                    : 'bg-sky-600/25 hover:bg-sky-600/40 border-sky-500/40 text-sky-200'
-                }`}
-              >
-                <Smile className="w-3.5 h-3.5" />
-                <span>{t('Face & Body', 'فیس و باڈی')}</span>
-              </button>
+                    }
+                    className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/50 text-amber-200 font-semibold cursor-pointer transition-colors whitespace-nowrap"
+                  >
+                    <Car className="w-3.5 h-3.5 text-amber-400" />
+                    <span>{t('Drive Together', 'ساتھ گاڑی چلائیں')}</span>
+                  </button>
+                );
+              })()}
+
+              {canvasWorkspaceView === 'stage' && (
+                <>
+                  <button
+                    onClick={() => headerBgInputRef.current?.click()}
+                    className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-indigo-600/25 hover:bg-indigo-600/40 border border-indigo-500/40 text-indigo-200 font-medium cursor-pointer transition-colors whitespace-nowrap"
+                  >
+                    <ImageIcon className="w-3.5 h-3.5 text-indigo-400" />
+                    <span>{t('+ Background', '+ بیک گراؤنڈ')}</span>
+                  </button>
+                  <button
+                    onClick={() => handleAddCameraClip('zoom-in')}
+                    className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-cyan-600/25 hover:bg-cyan-600/40 border border-cyan-500/40 text-cyan-200 font-medium cursor-pointer transition-colors whitespace-nowrap"
+                  >
+                    <Camera className="w-3.5 h-3.5 text-cyan-400" />
+                    <span>{t('+ Camera', '+ کیمرہ')}</span>
+                  </button>
+                  <button
+                    onClick={() => {
+                      setRightPanelTab('face-control');
+                      setOpenFaceSignal((s) => s + 1);
+                    }}
+                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded border font-medium cursor-pointer transition-colors whitespace-nowrap ${
+                      rightPanelTab === 'face-control'
+                        ? 'bg-sky-500 border-sky-300 text-slate-950 font-semibold shadow-sm'
+                        : 'bg-sky-600/25 hover:bg-sky-600/40 border-sky-500/40 text-sky-200'
+                    }`}
+                  >
+                    <Smile className="w-3.5 h-3.5" />
+                    <span>{t('Face & Body', 'فیس و باڈی')}</span>
+                  </button>
+                </>
+              )}
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 shrink-0">
               {statusBanner && (
                 <div className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-emerald-950/80 border border-emerald-500/40 text-emerald-300 text-xs">
                   <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
@@ -1448,58 +1799,75 @@ export default function App() {
                 </div>
               )}
 
-              <button
-                onClick={() => setShowAllWhenPaused((prev) => !prev)}
-                className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-300 text-xs cursor-pointer whitespace-nowrap shrink-0"
-              >
-                {showAllWhenPaused ? (
-                  <>
-                    <Eye className="w-3.5 h-3.5 text-amber-400" />
-                    <span>{t('Preview All Objects', 'تمام آبجیکٹس دکھائیں')}</span>
-                  </>
-                ) : (
-                  <>
-                    <EyeOff className="w-3.5 h-3.5 text-slate-400" />
-                    <span>{t('Strict Timestamp Only', 'صرف ٹائم اسٹیمپ')}</span>
-                  </>
-                )}
-              </button>
+              {canvasWorkspaceView === 'stage' && (
+                <>
+                  <button
+                    onClick={() => setShowAllWhenPaused((prev) => !prev)}
+                    className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-300 text-xs cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    {showAllWhenPaused ? (
+                      <>
+                        <Eye className="w-3.5 h-3.5 text-amber-400" />
+                        <span>{t('Preview All', 'سب دکھائیں')}</span>
+                      </>
+                    ) : (
+                      <>
+                        <EyeOff className="w-3.5 h-3.5 text-slate-400" />
+                        <span>{t('Timestamp Only', 'صرف ٹائم اسٹیمپ')}</span>
+                      </>
+                    )}
+                  </button>
 
-              {items.length > 0 && (
-                <button
-                  onClick={() => {
-                    setItems([]);
-                    setSelectedInstanceId(null);
-                  }}
-                  className="flex items-center gap-1 px-2.5 py-1 rounded bg-slate-900 hover:bg-rose-950/60 border border-slate-800 text-slate-400 hover:text-rose-300 text-xs cursor-pointer whitespace-nowrap shrink-0"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                  <span>{t('Clear Stage', 'اسٹیج صاف کریں')}</span>
-                </button>
+                  {items.length > 0 && (
+                    <button
+                      onClick={() => {
+                        setItems([]);
+                        setSelectedInstanceId(null);
+                      }}
+                      className="flex items-center gap-1 px-2.5 py-1 rounded bg-slate-900 hover:bg-rose-950/60 border border-slate-800 text-slate-400 hover:text-rose-300 text-xs cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>{t('Clear', 'صاف کریں')}</span>
+                    </button>
+                  )}
+                </>
               )}
             </div>
           </div>
 
-          {/* Interactive Full HD 2D Motion Canvas */}
-          <StageViewport
-            items={items}
-            backgroundClips={backgroundClips}
-            cameraClips={cameraClips}
-            selectedInstanceId={selectedInstanceId}
-            onSelectInstance={setSelectedInstanceId}
-            onUpdateItem={handleUpdateItem}
-            onDuplicateItem={handleDuplicateItem}
-            onDeleteItem={handleDeleteItem}
-            onDropNewObject={handleDropNewObject}
-            onDropBackgroundFile={(file) => handleAddBackgroundFiles([file])}
-            aspectRatio={aspectRatio}
-            currentTime={currentTime}
-            isPlaying={isPlaying}
-            isExportingVideo={isExportingVideo}
-            backgroundConfig={backgroundConfig}
-            showAllWhenPaused={showAllWhenPaused}
-            canvasRef={canvasRef}
-          />
+          {/* Center Viewport: Main Interactive 2D Motion Stage OR Embedded Multi-Action Flow Studio */}
+          {canvasWorkspaceView === 'flow-studio' ? (
+            <MultiActionFlowStudio
+              canvasItems={items}
+              defaultSketchStyle={defaultSketchStyle}
+              onCommitFlowToCanvas={handleCommitMultiActionFlow}
+              onReturnToStage={() => setCanvasWorkspaceView('stage')}
+            />
+          ) : (
+            <StageViewport
+              items={items}
+              backgroundClips={backgroundClips}
+              cameraClips={cameraClips}
+              selectedInstanceId={selectedInstanceId}
+              onSelectInstance={setSelectedInstanceId}
+              onUpdateItem={handleUpdateItem}
+              onDuplicateItem={handleDuplicateItem}
+              onDeleteItem={handleDeleteItem}
+              onDropNewObject={handleDropNewObject}
+              onDropBackgroundFile={(file) => handleAddBackgroundFiles([file])}
+              onMountDriverToVehicle={handleMountDriverToVehicle}
+              onDismountDriver={handleDismountDriver}
+              onQuickPairWithNew={handleQuickPairWithNew}
+              aspectRatio={aspectRatio}
+              currentTime={currentTime}
+              currentTimeRef={currentTimeRef}
+              isPlaying={isPlaying}
+              isExportingVideo={isExportingVideo}
+              backgroundConfig={backgroundConfig}
+              showAllWhenPaused={showAllWhenPaused}
+              canvasRef={canvasRef}
+            />
+          )}
         </main>
 
         {/* Right: Screen Size, Camera Movement Manager, Timeline Background Manager, Object Size, Color/No-Color & Multi-Copy Inspector */}
@@ -1510,6 +1878,9 @@ export default function App() {
           onUpdateItem={handleUpdateItem}
           onQuickAddStickman={handleQuickAddStickman}
           onOpenSubCanvasForItem={handleOpenSubCanvasForItem}
+          onMountDriverToVehicle={handleMountDriverToVehicle}
+          onDismountDriver={handleDismountDriver}
+          onQuickPairWithNew={handleQuickPairWithNew}
           onDeleteItem={handleDeleteItem}
           onDuplicateItem={handleDuplicateItem}
           onDiversifyCopiesMovement={handleDiversifyCopiesMovement}
@@ -1581,6 +1952,7 @@ export default function App() {
         maxPlayheadTime={lastAnimationEnd}
         onSeek={(time) => {
           const clamped = Math.max(0, Math.min(lastAnimationEnd, time));
+          currentTimeRef.current = clamped;
           setCurrentTime(clamped);
           if (audioElementRef.current && audioTrack) {
             audioElementRef.current.currentTime = Math.min(
@@ -1593,7 +1965,8 @@ export default function App() {
         isPlaying={isPlaying}
         onTogglePlay={() => {
           setIsPlaying((prev) => {
-            if (!prev && currentTime >= lastAnimationEnd - 0.02) {
+            if (!prev && currentTimeRef.current >= lastAnimationEnd - 0.02) {
+              currentTimeRef.current = 0;
               setCurrentTime(0);
               if (audioElementRef.current) {
                 audioElementRef.current.currentTime = 0;
@@ -1604,6 +1977,7 @@ export default function App() {
         }}
         onResetPlayhead={() => {
           setIsPlaying(false);
+          currentTimeRef.current = 0;
           setCurrentTime(0);
           if (audioElementRef.current) {
             audioElementRef.current.pause();

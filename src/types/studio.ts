@@ -27,6 +27,7 @@ export type StickmanAction =
   | 'standing'
   | 'walking'
   | 'running'
+  | 'driving'
   | 'waving'
   | 'sitting'
   | 'thinking'
@@ -82,6 +83,7 @@ export interface StickmanBodyCue {
   action: StickmanAction;
   secondaryAction?: StickmanAction;
   expression?: StickmanExpression;
+  motionPreset?: MotionPreset;
 }
 
 export type StickmanExpression =
@@ -254,10 +256,25 @@ export interface CanvasSceneItem {
   /** Stage translation path over clip duration */
   motionPreset: MotionPreset;
   entryEffect: EntryExitEffect;
+  /** Optional vehicle pairing link so this character sits in/on and drives a vehicle in locked sync */
+  vehicleMount?: VehicleMountLink;
   /** Clip start timestamp in seconds */
   startTime: number;
   /** Clip end timestamp in seconds */
   endTime: number;
+}
+
+export interface VehicleMountLink {
+  /** Instance ID of the target vehicle item on the stage */
+  vehicleInstanceId: string;
+  /** Local horizontal seat offset inside the vehicle coordinate system */
+  offsetX?: number;
+  /** Local vertical seat offset inside the vehicle coordinate system */
+  offsetY?: number;
+  /** Relative scale multiplier for the driver seated in the vehicle */
+  driverScale?: number;
+  /** Whether to clip the driver's lower body inside an enclosed cabin window */
+  clipLowerBody?: boolean;
 }
 
 export type BackgroundFitMode = 'cover' | 'contain' | 'stretch';

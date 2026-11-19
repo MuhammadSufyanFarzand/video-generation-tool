@@ -27,6 +27,8 @@ import {
   Camera,
   Shirt,
   Smile,
+  Car,
+  Unlink2,
 } from 'lucide-react';
 import {
   AspectRatioPreset,
@@ -54,6 +56,11 @@ import {
 
 import { FaceExpressionControlPanel } from './FaceExpressionControlPanel';
 import { useLanguage } from '../context/LanguageContext';
+import {
+  getVehicleSeatProfile,
+  isDriverCharacterObjectId,
+  isVehicleObjectId,
+} from '../engine/vehicleDriverSync';
 
 const STICKMAN_EXPRESSION_OPTIONS: {
   id: StickmanExpression;
@@ -80,6 +87,9 @@ interface InspectorPanelProps {
   onUpdateItem: (id: string, patch: Partial<CanvasSceneItem>) => void;
   onQuickAddStickman: () => void;
   onOpenSubCanvasForItem?: (item: CanvasSceneItem) => void;
+  onMountDriverToVehicle?: (driverInstanceId: string, vehicleInstanceId: string) => void;
+  onDismountDriver?: (driverInstanceId: string) => void;
+  onQuickPairWithNew?: (sourceInstanceId: string) => void;
   onDeleteItem: (id: string) => void;
   onDuplicateItem: (
     id: string,
@@ -171,6 +181,9 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onUpdateItem,
   onQuickAddStickman,
   onOpenSubCanvasForItem,
+  onMountDriverToVehicle,
+  onDismountDriver,
+  onQuickPairWithNew,
   onDeleteItem,
   onDuplicateItem,
   onDiversifyCopiesMovement,
@@ -848,6 +861,253 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 </button>
               </div>
             </div>
+
+            {/* Vehicle + Driver Pairing ("Drive Together") Section */}
+            {onMountDriverToVehicle &&
+              onDismountDriver &&
+              onQuickPairWithNew &&
+              (isVehicleObjectId(selectedItem.objectId) ||
+                isDriverCharacterObjectId(selectedItem.objectId)) && (() => {
+                const isSelVeh = isVehicleObjectId(selectedItem.objectId);
+                const stageVehicles = allItems.filter((it) =>
+                  isVehicleObjectId(it.objectId)
+                );
+                const stageDrivers = allItems.filter((it) =>
+                  isDriverCharacterObjectId(it.objectId)
+                );
+                const pairedDriver = isSelVeh
+                  ? allItems.find(
+                      (it) =>
+                        it.vehicleMount?.vehicleInstanceId ===
+                        selectedItem.instanceId
+                    )
+                  : selectedItem;
+                const pairedVehicle = isSelVeh
+                  ? selectedItem
+                  : selectedItem.vehicleMount
+                    ? allItems.find(
+                        (it) =>
+                          it.instanceId ===
+                          selectedItem.vehicleMount?.vehicleInstanceId
+                      )
+                    : undefined;
+                const isCurrentlyPaired = Boolean(
+                  pairedDriver?.vehicleMount && pairedVehicle
+                );
+                const seatDefaults = pairedVehicle
+                  ? getVehicleSeatProfile(pairedVehicle.objectId)
+                  : null;
+
+                return (
+                  <div className="p-3 rounded-lg bg-amber-500/10 border border-amber-500/35 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-amber-300 flex items-center gap-1.5">
+                        <Car className="w-3.5 h-3.5 text-amber-400" />
+                        <span>
+                          {t('Drive Vehicle Together', 'گاڑی اور ڈرائیور اکٹھے چلائیں')}
+                        </span>
+                      </span>
+                      {isCurrentlyPaired && pairedDriver && (
+                        <button
+                          onClick={() => onDismountDriver(pairedDriver.instanceId)}
+                          className="flex items-center gap-1 px-2 py-0.5 rounded bg-slate-900 hover:bg-rose-700 border border-slate-700 text-[10px] text-slate-200 hover:text-white cursor-pointer"
+                        >
+                          <Unlink2 className="w-3 h-3" />
+                          <span>{t('Dismount', 'الگ کریں')}</span>
+                        </button>
+                      )}
+                    </div>
+
+                    {isSelVeh ? (
+                      <div className="space-y-2">
+                        <select
+                          value={pairedDriver?.instanceId || ''}
+                          onChange={(e) => {
+                            if (e.target.value === '') {
+                              if (pairedDriver) {
+                                onDismountDriver(pairedDriver.instanceId);
+                              }
+                            } else if (e.target.value === '__new__') {
+                              onQuickPairWithNew(selectedItem.instanceId);
+                            } else {
+                              onMountDriverToVehicle(
+                                e.target.value,
+                                selectedItem.instanceId
+                              );
+                            }
+                          }}
+                          className="w-full px-2 py-1.5 rounded bg-slate-950 border border-amber-500/40 text-xs text-white cursor-pointer"
+                        >
+                          <option value="">
+                            {t('No Driver (Empty Vehicle)', 'کوئی ڈرائیور نہیں (خالی گاڑی)')}
+                          </option>
+                          {stageDrivers.map((d) => (
+                            <option key={d.instanceId} value={d.instanceId}>
+                              {t('Driver:', 'ڈرائیور:')} {isUrdu ? d.urduLabel : d.label}
+                            </option>
+                          ))}
+                          <option value="__new__">
+                            {t('+ Add New Stickman Driver', '+ نیا اسٹک مین ڈرائیور ایڈ کریں')}
+                          </option>
+                        </select>
+
+                        {!isCurrentlyPaired && (
+                          <button
+                            onClick={() =>
+                              stageDrivers.length > 0
+                                ? onMountDriverToVehicle(
+                                    stageDrivers[0].instanceId,
+                                    selectedItem.instanceId
+                                  )
+                                : onQuickPairWithNew(selectedItem.instanceId)
+                            }
+                            className="w-full py-1.5 px-2.5 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs cursor-pointer"
+                          >
+                            {stageDrivers.length > 0
+                              ? t('Pair & Start Driving Together', 'جوڑیں اور ساتھ چلانا شروع کریں')
+                              : t('+ Add Stickman & Drive Together', '+ اسٹک مین بٹھائیں اور ساتھ چلائیں')}
+                          </button>
+                        )}
+                      </div>
+                    ) : (
+                      <div className="space-y-2">
+                        <select
+                          value={pairedVehicle?.instanceId || ''}
+                          onChange={(e) => {
+                            if (e.target.value === '') {
+                              onDismountDriver(selectedItem.instanceId);
+                            } else if (e.target.value === '__new__') {
+                              onQuickPairWithNew(selectedItem.instanceId);
+                            } else {
+                              onMountDriverToVehicle(
+                                selectedItem.instanceId,
+                                e.target.value
+                              );
+                            }
+                          }}
+                          className="w-full px-2 py-1.5 rounded bg-slate-950 border border-amber-500/40 text-xs text-white cursor-pointer"
+                        >
+                          <option value="">
+                            {t('On Foot (Not Driving)', 'پیدل (بغیر گاڑی)')}
+                          </option>
+                          {stageVehicles.map((v) => (
+                            <option key={v.instanceId} value={v.instanceId}>
+                              {t('Drive:', 'چلائیں:')} {isUrdu ? v.urduLabel : v.label}
+                            </option>
+                          ))}
+                          <option value="__new__">
+                            {t('+ Add New Car & Drive', '+ نئی کار ایڈ کر کے چلائیں')}
+                          </option>
+                        </select>
+
+                        {!isCurrentlyPaired && (
+                          <button
+                            onClick={() =>
+                              stageVehicles.length > 0
+                                ? onMountDriverToVehicle(
+                                    selectedItem.instanceId,
+                                    stageVehicles[0].instanceId
+                                  )
+                                : onQuickPairWithNew(selectedItem.instanceId)
+                            }
+                            className="w-full py-1.5 px-2.5 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs cursor-pointer"
+                          >
+                            {stageVehicles.length > 0
+                              ? t('Board Vehicle & Drive Together', 'گاڑی میں بٹھائیں اور ساتھ چلائیں')
+                              : t('+ Add Car & Drive Together', '+ کار ایڈ کر کے ساتھ چلائیں')}
+                          </button>
+                        )}
+                      </div>
+                    )}
+
+                    {/* Fine-Tune Driver Seat Position & Size when paired */}
+                    {isCurrentlyPaired && pairedDriver?.vehicleMount && seatDefaults && (
+                      <div className="grid grid-cols-3 gap-2 pt-2 border-t border-amber-500/20 text-[10px] text-slate-300">
+                        <label className="block">
+                          <span className="font-mono tabular-nums">
+                            {t('Seat X', 'سیٹ X')}:{' '}
+                            {Math.round(
+                              pairedDriver.vehicleMount.offsetX ?? seatDefaults.offsetX
+                            )}
+                          </span>
+                          <input
+                            type="range"
+                            min={-60}
+                            max={60}
+                            step={1}
+                            value={
+                              pairedDriver.vehicleMount.offsetX ?? seatDefaults.offsetX
+                            }
+                            onChange={(e) =>
+                              onUpdateItem(pairedDriver.instanceId, {
+                                vehicleMount: {
+                                  ...pairedDriver.vehicleMount!,
+                                  offsetX: Number(e.target.value),
+                                },
+                              })
+                            }
+                            className="w-full accent-amber-400 cursor-pointer"
+                          />
+                        </label>
+                        <label className="block">
+                          <span className="font-mono tabular-nums">
+                            {t('Seat Y', 'سیٹ Y')}:{' '}
+                            {Math.round(
+                              pairedDriver.vehicleMount.offsetY ?? seatDefaults.offsetY
+                            )}
+                          </span>
+                          <input
+                            type="range"
+                            min={-70}
+                            max={50}
+                            step={1}
+                            value={
+                              pairedDriver.vehicleMount.offsetY ?? seatDefaults.offsetY
+                            }
+                            onChange={(e) =>
+                              onUpdateItem(pairedDriver.instanceId, {
+                                vehicleMount: {
+                                  ...pairedDriver.vehicleMount!,
+                                  offsetY: Number(e.target.value),
+                                },
+                              })
+                            }
+                            className="w-full accent-amber-400 cursor-pointer"
+                          />
+                        </label>
+                        <label className="block">
+                          <span className="font-mono tabular-nums">
+                            {t('Size', 'سائز')}:{' '}
+                            {(
+                              pairedDriver.vehicleMount.driverScale ??
+                              seatDefaults.driverScale
+                            ).toFixed(2)}
+                          </span>
+                          <input
+                            type="range"
+                            min={0.22}
+                            max={1.1}
+                            step={0.02}
+                            value={
+                              pairedDriver.vehicleMount.driverScale ??
+                              seatDefaults.driverScale
+                            }
+                            onChange={(e) =>
+                              onUpdateItem(pairedDriver.instanceId, {
+                                vehicleMount: {
+                                  ...pairedDriver.vehicleMount!,
+                                  driverScale: Number(e.target.value),
+                                },
+                              })
+                            }
+                            className="w-full accent-amber-400 cursor-pointer"
+                          />
+                        </label>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
             {/* Stickman Face Expression & Body Build Switcher */}
             {(selectedItem.objectId.startsWith('stickman-') ||

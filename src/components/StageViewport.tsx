@@ -10,12 +10,19 @@ import {
   Trash2,
   MoveRight,
   Video,
+  Car,
+  Unlink2,
 } from 'lucide-react';
 import { draw2DMotionObject } from '../engine/draw2DMotionObject';
 import {
   isStickmanObjectId,
   STICKMAN_BODY_ACTIONS,
 } from '../engine/renderers/renderStickmen';
+import {
+  computeMountedDriverTransform,
+  isDriverCharacterObjectId,
+  isVehicleObjectId,
+} from '../engine/vehicleDriverSync';
 import {
   AspectRatioPreset,
   BackgroundClipItem,
@@ -42,8 +49,12 @@ interface StageViewportProps {
   onDeleteItem: (id: string) => void;
   onDropNewObject: (objectId: string, normX: number, normY: number) => void;
   onDropBackgroundFile?: (file: File) => void;
+  onMountDriverToVehicle?: (driverInstanceId: string, vehicleInstanceId: string) => void;
+  onDismountDriver?: (driverInstanceId: string) => void;
+  onQuickPairWithNew?: (sourceInstanceId: string) => void;
   aspectRatio: AspectRatioPreset;
   currentTime: number;
+  currentTimeRef?: React.MutableRefObject<number>;
   isPlaying: boolean;
   isExportingVideo: boolean;
   backgroundConfig: CanvasBackgroundConfig;
@@ -52,7 +63,7 @@ interface StageViewportProps {
 }
 
 /**
- * Ultra-High Resolution 4K UHD Internal Canvas Dimensions for Razor-Sharp Vector Rendering
+ * Crisp Full-HD 1080p 60fps Internal Canvas Dimensions (4x faster pixel fill than 4K while remaining razor-sharp!)
  */
 export function getStageDimensions(aspectRatio: AspectRatioPreset): {
   width: number;
@@ -62,30 +73,60 @@ export function getStageDimensions(aspectRatio: AspectRatioPreset): {
 } {
   if (aspectRatio === '9:16') {
     return {
-      width: 2160,
-      height: 3840,
-      hdScale: 3.0,
-      label: '2160×3840 · Ultra-HD 4K Shorts (9:16)',
+      width: 1080,
+      height: 1920,
+      hdScale: 1.5,
+      label: '1080×1920 · Full HD 60fps Shorts (9:16)',
     };
   }
   if (aspectRatio === '1:1') {
     return {
-      width: 2880,
-      height: 2880,
-      hdScale: 3.0,
-      label: '2880×2880 · Ultra-HD 4K Square (1:1)',
+      width: 1440,
+      height: 1440,
+      hdScale: 1.5,
+      label: '1440×1440 · Full HD 60fps Square (1:1)',
     };
   }
   return {
-    width: 3840,
-    height: 2160,
-    hdScale: 3.0,
-    label: '3840×2160 · Ultra-HD 4K Video (16:9)',
+    width: 1920,
+    height: 1080,
+    hdScale: 1.5,
+    label: '1920×1080 · Full HD 60fps Video (16:9)',
   };
 }
 
 /**
- * Computes the animated stage position, scale, and opacity of a CanvasSceneItem at a given timestamp
+ * Exact C²-Continuous Smooth Cruise Curve:
+ * Gently accelerates during the first 14% (zero jerk at start/junction),
+ * glides at silky constant velocity across the middle 72%,
+ * and smoothly decelerates over the final 14%.
+ * Velocity profile on ramp: v(r) = 3r² - 2r³, exact integral F(r) = r³ - 0.5r⁴ (F(1) = 0.5).
+ * Returns normalized position [0..1] and normalized speed [0..1] with zero discontinuities.
+ */
+function smoothCruiseCurve(uRaw: number): { pos: number; vel: number } {
+  const u = Math.max(0, Math.min(1, uRaw));
+  const ramp = 0.14;
+  const cruiseVel = 1 / (1 - ramp);
+  if (u < ramp) {
+    const r = u / ramp;
+    const r2 = r * r;
+    const pos = cruiseVel * ramp * (r2 * r - 0.5 * r2 * r2);
+    const vel = 3 * r2 - 2 * r2 * r;
+    return { pos: Math.max(0, Math.min(1, pos)), vel };
+  }
+  if (u > 1 - ramp) {
+    const r = (1 - u) / ramp;
+    const r2 = r * r;
+    const pos = 1 - cruiseVel * ramp * (r2 * r - 0.5 * r2 * r2);
+    const vel = 3 * r2 - 2 * r2 * r;
+    return { pos: Math.max(0, Math.min(1, pos)), vel };
+  }
+  const midPos = 0.5 * cruiseVel * ramp + (u - ramp) * cruiseVel;
+  return { pos: Math.max(0, Math.min(1, midPos)), vel: 1 };
+}
+
+/**
+ * Computes the animated stage position, scale, natural motion tilt, and opacity of a CanvasSceneItem at a given timestamp
  */
 export function computeItemStageTransform(
   item: CanvasSceneItem,
@@ -100,68 +141,144 @@ export function computeItemStageTransform(
   const isWithinTimestamp =
     currentTime >= item.startTime && currentTime <= item.endTime;
 
-  const clipProgress = isPlaying
+  // Smooth continuous progress [0..1] across clip lifetime (consistent when playing OR scrubbing so pressing Play NEVER teleports!)
+  const clipProgress = isWithinTimestamp
     ? Math.max(0, Math.min(1, (currentTime - item.startTime) / duration))
-    : isWithinTimestamp
-      ? Math.max(0, Math.min(1, (currentTime - item.startTime) / duration))
-      : 0.35;
+    : currentTime < item.startTime
+      ? 0
+      : 1;
 
-  // Continuous intrinsic animation time so wheels/clocks ALWAYS spin on canvas immediately
+  // Continuous intrinsic animation clock (wheels, helicopter blades, stickman legs)
   const intrinsicTime =
-    Math.max(0, isPlaying ? currentTime - item.startTime : liveIntrinsicClock) *
-    item.animSpeed;
+    (isPlaying
+      ? Math.max(0, currentTime - item.startTime)
+      : liveIntrinsicClock) * item.animSpeed;
 
   let drawX = item.x * stageWidth;
   let drawY = item.y * stageHeight;
-  let extraScale = 1;
+  let extraScaleX = 1;
+  let extraScaleY = 1;
+  let extraRotationDeg = 0;
   let alpha = 1;
 
-  // Objects stay 100% static in place unless explicitly given a non-stationary movement path AND playing/scrubbing.
-  // Never oscillate idle/paused objects back-and-forth on liveIntrinsicClock!
-  const shouldApplyPathOffset =
-    isPlaying || (isWithinTimestamp && currentTime > item.startTime + 0.01);
-
-  if (item.motionPreset === 'move-right' && shouldApplyPathOffset) {
-    const travelSpan = stageWidth * 0.38;
-    drawX = item.x * stageWidth + (clipProgress - 0.5) * travelSpan;
-  } else if (item.motionPreset === 'move-left' && shouldApplyPathOffset) {
-    const travelSpan = stageWidth * 0.38;
-    drawX = item.x * stageWidth + (0.5 - clipProgress) * travelSpan;
-  } else if (item.motionPreset === 'float-up' && shouldApplyPathOffset) {
-    const travelSpan = stageHeight * 0.34;
-    drawY = item.y * stageHeight + (0.5 - clipProgress) * travelSpan;
-  } else if (item.motionPreset === 'bounce-in' && isPlaying) {
-    const bounceOffset = Math.abs(Math.sin(intrinsicTime * 3.5)) * 26 * hdScale;
-    drawY = item.y * stageHeight - bounceOffset;
-  } else if (item.motionPreset === 'orbit-pulse' && isPlaying) {
-    drawX = item.x * stageWidth + Math.cos(intrinsicTime * 2.2) * 22 * hdScale;
-    drawY = item.y * stageHeight + Math.sin(intrinsicTime * 2.2) * 16 * hdScale;
-    extraScale = 1 + Math.sin(intrinsicTime * 3.2) * 0.08;
-  }
-
-  // Smooth entry/exit transitions when playing
-  const timeSinceStart = currentTime - item.startTime;
-  const timeUntilEnd = item.endTime - currentTime;
-  if (isPlaying && timeSinceStart >= 0 && timeSinceStart < 0.3) {
-    const p = timeSinceStart / 0.3;
-    if (item.entryEffect === 'pop') {
-      extraScale *= 0.35 + 0.65 * Math.sin((p * Math.PI) / 2);
-      alpha = p;
-    } else if (item.entryEffect === 'fade') {
-      alpha = p;
-    } else if (item.entryEffect === 'slide') {
-      drawY += (1 - p) * 60 * hdScale;
-      alpha = p;
+  // Resolve active step motionPreset & progress if multi-step flow cues specify per-step paths
+  let activeMotionPreset: MotionPreset = item.motionPreset;
+  let activeProgress = clipProgress;
+  let autoDirectionFlip: boolean | null = null;
+  if (item.bodyActionCues && item.bodyActionCues.length > 0) {
+    const sortedCues = [...item.bodyActionCues].sort((a, b) => a.time - b.time);
+    const hasPerStepMotion = sortedCues.some((c) => c.motionPreset !== undefined);
+    if (hasPerStepMotion) {
+      let activeIdx = 0;
+      for (let ci = 0; ci < sortedCues.length; ci++) {
+        if (currentTime >= sortedCues[ci].time - 0.001) {
+          activeIdx = ci;
+        }
+      }
+      const curCue = sortedCues[activeIdx];
+      if (curCue.motionPreset) {
+        activeMotionPreset = curCue.motionPreset;
+        const stepStart = curCue.time;
+        const stepEnd =
+          activeIdx < sortedCues.length - 1
+            ? sortedCues[activeIdx + 1].time
+            : Math.max(stepStart + (curCue.duration || 1), item.endTime);
+        const stepDur = Math.max(0.2, stepEnd - stepStart);
+        activeProgress = Math.max(
+          0,
+          Math.min(1, (currentTime - stepStart) / stepDur)
+        );
+        if (sortedCues.length > 1) {
+          if (curCue.motionPreset === 'move-left') autoDirectionFlip = true;
+          else if (curCue.motionPreset === 'move-right') autoDirectionFlip = false;
+        }
+      }
     }
   }
-  if (isPlaying && timeUntilEnd >= 0 && timeUntilEnd < 0.2) {
-    alpha *= Math.max(0, timeUntilEnd / 0.2);
+
+  // Apply movement path consistently using C² smoothCruiseCurve for butter-smooth acceleration, steady glide, and soft stop!
+  if (activeMotionPreset === 'move-right') {
+    const { pos, vel } = smoothCruiseCurve(activeProgress);
+    const travelSpan = stageWidth * 0.48;
+    drawX = item.x * stageWidth + (pos - 0.5) * travelSpan;
+    // Subtle natural road/flight ride & slight forward aerodynamic lean while cruising
+    drawY =
+      item.y * stageHeight + Math.sin(intrinsicTime * 4.8) * 1.2 * hdScale * vel;
+    extraRotationDeg = 1.2 * vel;
+  } else if (activeMotionPreset === 'move-left') {
+    const { pos, vel } = smoothCruiseCurve(activeProgress);
+    const travelSpan = stageWidth * 0.48;
+    drawX = item.x * stageWidth + (0.5 - pos) * travelSpan;
+    drawY =
+      item.y * stageHeight + Math.sin(intrinsicTime * 4.8) * 1.2 * hdScale * vel;
+    extraRotationDeg = -1.2 * vel;
+  } else if (activeMotionPreset === 'float-up') {
+    const { pos, vel } = smoothCruiseCurve(activeProgress);
+    const travelSpan = stageHeight * 0.4;
+    drawY = item.y * stageHeight + (0.5 - pos) * travelSpan;
+    // Gentle buoyant horizontal drift & tilt like a real ascending balloon/helicopter/rocket
+    drawX =
+      item.x * stageWidth + Math.sin(intrinsicTime * 2.2) * 10 * hdScale * vel;
+    extraRotationDeg = Math.cos(intrinsicTime * 2.2) * 2.4 * vel;
+  } else if (activeMotionPreset === 'bounce-in' && (isPlaying || isWithinTimestamp)) {
+    const phase = (isPlaying ? intrinsicTime : activeProgress * duration * item.animSpeed) * 3.2;
+    const rawSin = Math.abs(Math.sin(phase));
+    // Parabolic gravity curve for lifelike hopping + soft landing squash-and-stretch
+    const arc = Math.pow(rawSin, 0.78);
+    const bounceOffset = arc * 26 * hdScale;
+    drawY = item.y * stageHeight - bounceOffset;
+    const impactSquash = Math.max(0, 1 - rawSin * 4.5);
+    extraScaleX = 1 + impactSquash * 0.08;
+    extraScaleY = 1 - impactSquash * 0.08;
+  } else if (activeMotionPreset === 'orbit-pulse' && (isPlaying || isWithinTimestamp)) {
+    const orbitClock = isPlaying
+      ? intrinsicTime * 2.0
+      : activeProgress * duration * item.animSpeed * 2.0;
+    drawX = item.x * stageWidth + Math.cos(orbitClock) * 26 * hdScale;
+    drawY = item.y * stageHeight + Math.sin(orbitClock) * 16 * hdScale;
+    const breathe = 1 + Math.sin(orbitClock * 1.4) * 0.05;
+    extraScaleX = breathe;
+    extraScaleY = breathe;
+    extraRotationDeg = -Math.sin(orbitClock) * 3.0;
+  }
+
+  // Smooth entry/exit transitions when playing (respecting direction of travel so horizontal movers NEVER jerk vertically!)
+  const timeSinceStart = currentTime - item.startTime;
+  const timeUntilEnd = item.endTime - currentTime;
+  if (isPlaying && timeSinceStart >= 0 && timeSinceStart < 0.28) {
+    const p = timeSinceStart / 0.28;
+    const easeOut = 1 - Math.pow(1 - p, 3);
+    if (item.entryEffect === 'pop') {
+      const popS = 0.55 + 0.45 * easeOut;
+      extraScaleX *= popS;
+      extraScaleY *= popS;
+      alpha = easeOut;
+    } else if (item.entryEffect === 'fade') {
+      alpha = easeOut;
+    } else if (item.entryEffect === 'slide') {
+      if (item.motionPreset === 'move-right') {
+        drawX -= (1 - easeOut) * 32 * hdScale;
+      } else if (item.motionPreset === 'move-left') {
+        drawX += (1 - easeOut) * 32 * hdScale;
+      } else {
+        drawY += (1 - easeOut) * 42 * hdScale;
+      }
+      alpha = easeOut;
+    }
+  }
+  if (isPlaying && timeUntilEnd >= 0 && timeUntilEnd < 0.22) {
+    const outEase = Math.max(0, timeUntilEnd / 0.22);
+    alpha *= outEase * outEase;
   }
 
   return {
     drawX,
     drawY,
-    scale: item.scale * extraScale * hdScale,
+    scale: item.scale * hdScale,
+    scaleX: item.scale * extraScaleX * hdScale,
+    scaleY: item.scale * extraScaleY * hdScale,
+    extraRotationDeg,
+    flipX: autoDirectionFlip !== null ? autoDirectionFlip : item.flipX,
     alpha,
     intrinsicTime,
     isWithinTimestamp,
@@ -318,8 +435,12 @@ export const StageViewport: React.FC<StageViewportProps> = ({
   onDeleteItem,
   onDropNewObject,
   onDropBackgroundFile,
+  onMountDriverToVehicle,
+  onDismountDriver,
+  onQuickPairWithNew,
   aspectRatio,
   currentTime,
+  currentTimeRef,
   isPlaying,
   isExportingVideo,
   backgroundConfig,
@@ -351,8 +472,10 @@ export const StageViewport: React.FC<StageViewportProps> = ({
     | {
         mode: 'move';
         instanceId: string;
-        offsetX: number;
-        offsetY: number;
+        startStageX: number;
+        startStageY: number;
+        initialItemX: number;
+        initialItemY: number;
       }
     | {
         mode: 'resize';
@@ -383,12 +506,57 @@ export const StageViewport: React.FC<StageViewportProps> = ({
       (c) => currentTime >= c.startTime && currentTime <= c.endTime
     ) || null;
 
-  // Main 60fps Full-HD HTML5 Canvas Render Loop
+  // Keep latest reactive studio state in a ref so the 60fps canvas RAF loop NEVER restarts or stutters!
+  const renderStateRef = useRef({
+    items,
+    backgroundClips,
+    cameraClips,
+    selectedInstanceId,
+    hoveredInstanceId,
+    currentTime,
+    currentTimeRef,
+    isPlaying,
+    isExportingVideo,
+    backgroundConfig,
+    showAllWhenPaused,
+    stageWidth,
+    stageHeight,
+    hdScale,
+  });
+  renderStateRef.current = {
+    items,
+    backgroundClips,
+    cameraClips,
+    selectedInstanceId,
+    hoveredInstanceId,
+    currentTime,
+    currentTimeRef,
+    isPlaying,
+    isExportingVideo,
+    backgroundConfig,
+    showAllWhenPaused,
+    stageWidth,
+    stageHeight,
+    hdScale,
+  };
+
+  // Single Persistent 60fps Full-HD HTML5 Canvas Render Loop (Zero Effect Teardowns During Playback!)
   useEffect(() => {
     let rafId = 0;
-    const startWallClock = performance.now();
+    let lastNow = performance.now();
+    let liveIntrinsicClock = 0;
 
     const renderFrame = (now: number) => {
+      const dt = Math.min(0.05, Math.max(0, (now - lastNow) / 1000));
+      lastNow = now;
+      liveIntrinsicClock += dt;
+
+      const s = renderStateRef.current;
+      const liveTime =
+        s.isPlaying && s.currentTimeRef
+          ? s.currentTimeRef.current
+          : s.currentTime;
+
       const canvas = canvasRef.current;
       if (canvas) {
         const ctx = canvas.getContext('2d');
@@ -396,28 +564,27 @@ export const StageViewport: React.FC<StageViewportProps> = ({
           ctx.imageSmoothingEnabled = true;
           ctx.imageSmoothingQuality = 'high';
 
-          const liveIntrinsicClock = (now - startWallClock) / 1000;
-          ctx.clearRect(0, 0, stageWidth, stageHeight);
+          ctx.clearRect(0, 0, s.stageWidth, s.stageHeight);
 
           // 1. Base Stage Background Fill
-          if (backgroundConfig.mode === 'paper-white') {
+          if (s.backgroundConfig.mode === 'paper-white') {
             ctx.fillStyle = '#F8FAFC';
-            ctx.fillRect(0, 0, stageWidth, stageHeight);
-          } else if (backgroundConfig.mode === 'blueprint-dark') {
+            ctx.fillRect(0, 0, s.stageWidth, s.stageHeight);
+          } else if (s.backgroundConfig.mode === 'blueprint-dark') {
             ctx.fillStyle = '#0F172A';
-            ctx.fillRect(0, 0, stageWidth, stageHeight);
-          } else if (backgroundConfig.mode === 'warm-sketch') {
+            ctx.fillRect(0, 0, s.stageWidth, s.stageHeight);
+          } else if (s.backgroundConfig.mode === 'warm-sketch') {
             ctx.fillStyle = '#18181B';
-            ctx.fillRect(0, 0, stageWidth, stageHeight);
-          } else if (backgroundConfig.mode === 'grid-board') {
+            ctx.fillRect(0, 0, s.stageWidth, s.stageHeight);
+          } else if (s.backgroundConfig.mode === 'grid-board') {
             ctx.fillStyle = '#0B1120';
-            ctx.fillRect(0, 0, stageWidth, stageHeight);
+            ctx.fillRect(0, 0, s.stageWidth, s.stageHeight);
           }
 
           // Apply Active Scene Camera Movement Transform (Zoom, Pan, Focus, Tilt)
           let activeCam: CameraClipItem | null = null;
-          for (const cam of cameraClips) {
-            if (currentTime >= cam.startTime && currentTime <= cam.endTime) {
+          for (const cam of s.cameraClips) {
+            if (liveTime >= cam.startTime && liveTime <= cam.endTime) {
               activeCam = cam;
             }
           }
@@ -426,27 +593,27 @@ export const StageViewport: React.FC<StageViewportProps> = ({
           if (activeCam) {
             const camTf = computeCameraStageTransform(
               activeCam,
-              currentTime,
+              liveTime,
               liveIntrinsicClock,
-              items,
-              isPlaying,
-              stageWidth,
-              stageHeight,
-              hdScale
+              s.items,
+              s.isPlaying,
+              s.stageWidth,
+              s.stageHeight,
+              s.hdScale
             );
             ctx.translate(
-              stageWidth / 2 + camTf.panX,
-              stageHeight / 2 + camTf.panY
+              s.stageWidth / 2 + camTf.panX,
+              s.stageHeight / 2 + camTf.panY
             );
             ctx.rotate(camTf.angleRad);
             ctx.scale(camTf.zoom, camTf.zoom);
             ctx.translate(-camTf.focusX, -camTf.focusY);
           }
 
-          // 1B. Render Active Timeline Background Image Clip (if any matches currentTime)
+          // 1B. Render Active Timeline Background Image Clip (if any matches liveTime)
           let activeBg: BackgroundClipItem | null = null;
-          for (const clip of backgroundClips) {
-            if (currentTime >= clip.startTime && currentTime <= clip.endTime) {
+          for (const clip of s.backgroundClips) {
+            if (liveTime >= clip.startTime && liveTime <= clip.endTime) {
               activeBg = clip;
             }
           }
@@ -461,20 +628,20 @@ export const StageViewport: React.FC<StageViewportProps> = ({
               const ih = img.naturalHeight;
 
               if (activeBg.fitMode === 'stretch') {
-                ctx.drawImage(img, 0, 0, stageWidth, stageHeight);
+                ctx.drawImage(img, 0, 0, s.stageWidth, s.stageHeight);
               } else if (activeBg.fitMode === 'contain') {
-                const scale = Math.min(stageWidth / iw, stageHeight / ih);
+                const scale = Math.min(s.stageWidth / iw, s.stageHeight / ih);
                 const dw = iw * scale;
                 const dh = ih * scale;
-                const dx = (stageWidth - dw) / 2;
-                const dy = (stageHeight - dh) / 2;
+                const dx = (s.stageWidth - dw) / 2;
+                const dy = (s.stageHeight - dh) / 2;
                 ctx.drawImage(img, dx, dy, dw, dh);
               } else {
-                const scale = Math.max(stageWidth / iw, stageHeight / ih);
+                const scale = Math.max(s.stageWidth / iw, s.stageHeight / ih);
                 const dw = iw * scale;
                 const dh = ih * scale;
-                const dx = (stageWidth - dw) / 2;
-                const dy = (stageHeight - dh) / 2;
+                const dx = (s.stageWidth - dw) / 2;
+                const dy = (s.stageHeight - dh) / 2;
                 ctx.drawImage(img, dx, dy, dw, dh);
               }
 
@@ -484,77 +651,170 @@ export const StageViewport: React.FC<StageViewportProps> = ({
 
           // Optional Sketch Grid ONLY when editing
           if (
-            backgroundConfig.showSketchGrid &&
-            !isExportingVideo &&
-            !isPlaying &&
+            s.backgroundConfig.showSketchGrid &&
+            !s.isExportingVideo &&
+            !s.isPlaying &&
             !activeBg
           ) {
             ctx.save();
             ctx.strokeStyle =
-              backgroundConfig.mode === 'paper-white'
+              s.backgroundConfig.mode === 'paper-white'
                 ? 'rgba(148, 163, 184, 0.22)'
                 : 'rgba(148, 163, 184, 0.08)';
             ctx.lineWidth = 1.5;
-            const step = 90;
-            for (let x = step; x < stageWidth; x += step) {
+            const step = 60;
+            for (let x = step; x < s.stageWidth; x += step) {
               ctx.beginPath();
               ctx.moveTo(x, 0);
-              ctx.lineTo(x, stageHeight);
+              ctx.lineTo(x, s.stageHeight);
               ctx.stroke();
             }
-            for (let y = step; y < stageHeight; y += step) {
+            for (let y = step; y < s.stageHeight; y += step) {
               ctx.beginPath();
               ctx.moveTo(0, y);
-              ctx.lineTo(stageWidth, y);
+              ctx.lineTo(s.stageWidth, y);
               ctx.stroke();
             }
             ctx.restore();
           }
 
-          // 2. Render each High-Resolution 2D Motion Object (NO text labels or names!)
-          for (const item of items) {
-            const tf = computeItemStageTransform(
-              item,
-              currentTime,
-              isPlaying,
-              liveIntrinsicClock,
-              stageWidth,
-              stageHeight,
-              hdScale
-            );
+          // 2. Render each High-Resolution 2D Motion Object (with locked Vehicle + Driver sync!)
+          const itemById = new Map(s.items.map((it) => [it.instanceId, it]));
+          const baseTfCache = new Map<
+            string,
+            ReturnType<typeof computeItemStageTransform>
+          >();
 
-            if ((isPlaying || isExportingVideo) && !tf.isWithinTimestamp) {
+          for (const it of s.items) {
+            baseTfCache.set(
+              it.instanceId,
+              computeItemStageTransform(
+                it,
+                liveTime,
+                s.isPlaying,
+                liveIntrinsicClock,
+                s.stageWidth,
+                s.stageHeight,
+                s.hdScale
+              )
+            );
+          }
+
+          // Render unmounted objects first, and render mounted drivers right after their vehicle
+          const mountedByVehicle = new Map<string, CanvasSceneItem[]>();
+          const orderedRenderList: CanvasSceneItem[] = [];
+          for (const it of s.items) {
+            if (
+              it.vehicleMount &&
+              itemById.has(it.vehicleMount.vehicleInstanceId)
+            ) {
+              const list =
+                mountedByVehicle.get(it.vehicleMount.vehicleInstanceId) || [];
+              list.push(it);
+              mountedByVehicle.set(it.vehicleMount.vehicleInstanceId, list);
+            }
+          }
+          for (const it of s.items) {
+            if (
+              it.vehicleMount &&
+              itemById.has(it.vehicleMount.vehicleInstanceId)
+            ) {
+              continue;
+            }
+            orderedRenderList.push(it);
+            const riders = mountedByVehicle.get(it.instanceId);
+            if (riders) {
+              for (const r of riders) orderedRenderList.push(r);
+            }
+          }
+
+          for (const item of orderedRenderList) {
+            const mountedVeh = item.vehicleMount
+              ? itemById.get(item.vehicleMount.vehicleInstanceId)
+              : undefined;
+            const rawTf = baseTfCache.get(item.instanceId)!;
+
+            let drawX = rawTf.drawX;
+            let drawY = rawTf.drawY;
+            let scaleX = rawTf.scaleX;
+            let scaleY = rawTf.scaleY;
+            let totalRotDeg = item.rotation + rawTf.extraRotationDeg;
+            let drawFlipX = rawTf.flipX;
+            let drawAlpha = rawTf.alpha;
+            let intrinsicTime = rawTf.intrinsicTime;
+            let isWithinTimestamp = rawTf.isWithinTimestamp;
+            let clipLowerBody = false;
+            let clipBottomY = 14;
+
+            if (mountedVeh && item.vehicleMount) {
+              const vehTf = baseTfCache.get(mountedVeh.instanceId)!;
+              const synced = computeMountedDriverTransform(
+                mountedVeh,
+                {
+                  drawX: vehTf.drawX,
+                  drawY: vehTf.drawY,
+                  scaleX: vehTf.scaleX,
+                  scaleY: vehTf.scaleY,
+                  totalRotationDeg: mountedVeh.rotation + vehTf.extraRotationDeg,
+                  flipX: vehTf.flipX,
+                  alpha: vehTf.alpha,
+                  intrinsicTime: vehTf.intrinsicTime,
+                  isWithinTimestamp: vehTf.isWithinTimestamp,
+                },
+                item.vehicleMount
+              );
+              drawX = synced.drawX;
+              drawY = synced.drawY;
+              scaleX = synced.scaleX;
+              scaleY = synced.scaleY;
+              totalRotDeg = synced.totalRotationDeg;
+              drawFlipX = synced.flipX;
+              drawAlpha = synced.alpha;
+              intrinsicTime = synced.intrinsicTime;
+              isWithinTimestamp = synced.isWithinTimestamp;
+              clipLowerBody = synced.clipLowerBody;
+              clipBottomY = synced.clipBottomY;
+            }
+
+            if ((s.isPlaying || s.isExportingVideo) && !isWithinTimestamp) {
               continue;
             }
             if (
-              !isPlaying &&
-              !isExportingVideo &&
-              !tf.isWithinTimestamp &&
-              !showAllWhenPaused
+              !s.isPlaying &&
+              !s.isExportingVideo &&
+              !isWithinTimestamp &&
+              !s.showAllWhenPaused
             ) {
               continue;
             }
 
             const finalAlpha =
-              !isPlaying && !isExportingVideo && !tf.isWithinTimestamp
+              !s.isPlaying && !s.isExportingVideo && !isWithinTimestamp
                 ? 0.35
-                : tf.alpha;
+                : drawAlpha;
 
             ctx.save();
             ctx.globalAlpha = finalAlpha;
-            ctx.translate(tf.drawX, tf.drawY);
-            ctx.rotate((item.rotation * Math.PI) / 180);
-            ctx.scale(item.flipX ? -tf.scale : tf.scale, tf.scale);
+            ctx.translate(drawX, drawY);
+            ctx.rotate((totalRotDeg * Math.PI) / 180);
+            ctx.scale(drawFlipX ? -scaleX : scaleX, scaleY);
+
+            if (clipLowerBody) {
+              ctx.beginPath();
+              ctx.rect(-140, -160, 280, 160 + clipBottomY);
+              ctx.clip();
+            }
 
             const effectiveStroke =
-              backgroundConfig.mode === 'paper-white' &&
+              s.backgroundConfig.mode === 'paper-white' &&
               !activeBg &&
               item.strokeColor.toUpperCase() === '#F8FAFC'
                 ? '#0F172A'
                 : item.strokeColor;
 
             // Resolve timeline body action cue (supporting 2-in-1 secondary action & step expression)
-            let resolvedBodyAction = item.bodyAction;
+            let resolvedBodyAction =
+              item.bodyAction || (mountedVeh ? 'driving' : undefined);
             let resolvedSecondaryAction = item.secondaryBodyAction;
             let latestBodyCueExprTime = -1;
             let bodyCueExpr = undefined;
@@ -564,7 +824,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({
                 (a, b) => a.time - b.time
               );
               for (const cue of sortedBodyCues) {
-                if (currentTime >= cue.time - 0.001) {
+                if (liveTime >= cue.time - 0.001) {
                   resolvedBodyAction = cue.action;
                   resolvedSecondaryAction = cue.secondaryAction;
                   if (cue.expression) {
@@ -582,7 +842,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({
             if (cues && cues.length > 0) {
               const sortedCues = [...cues].sort((a, b) => a.time - b.time);
               for (const cue of sortedCues) {
-                if (currentTime >= cue.time - 0.001) {
+                if (liveTime >= cue.time - 0.001) {
                   resolvedFaceExpression = cue.expression;
                   latestFaceCueTime = cue.time;
                 }
@@ -595,7 +855,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({
             draw2DMotionObject({
               ctx,
               objectId: item.objectId,
-              t: tf.intrinsicTime,
+              t: intrinsicTime,
               strokeColor: effectiveStroke,
               accentColor: item.accentColor,
               strokeWidth: item.strokeWidth,
@@ -613,23 +873,25 @@ export const StageViewport: React.FC<StageViewportProps> = ({
 
             // 3. Draw Clean Resize & Rotate Bounding Box ONLY when paused & not exporting
             if (
-              !isPlaying &&
-              !isExportingVideo &&
-              (item.instanceId === selectedInstanceId ||
-                item.instanceId === hoveredInstanceId)
+              !s.isPlaying &&
+              !s.isExportingVideo &&
+              (item.instanceId === s.selectedInstanceId ||
+                item.instanceId === s.hoveredInstanceId)
             ) {
               const isHoverOnly =
-                item.instanceId === hoveredInstanceId &&
-                item.instanceId !== selectedInstanceId;
+                item.instanceId === s.hoveredInstanceId &&
+                item.instanceId !== s.selectedInstanceId;
               ctx.save();
-              ctx.translate(tf.drawX, tf.drawY);
-              ctx.rotate((item.rotation * Math.PI) / 180);
-              const boxRadius = 72 * item.scale * hdScale;
-              const rotStemLen = 34 * hdScale;
+              ctx.translate(drawX, drawY);
+              ctx.rotate((totalRotDeg * Math.PI) / 180);
+              const boxRadius = mountedVeh
+                ? Math.max(24 * s.hdScale, 44 * scaleX)
+                : 72 * item.scale * s.hdScale;
+              const rotStemLen = 34 * s.hdScale;
 
               ctx.strokeStyle = isHoverOnly ? '#38BDF8' : '#F59E0B';
-              ctx.lineWidth = isHoverOnly ? 2 * hdScale : 2 * hdScale;
-              ctx.setLineDash([8 * hdScale * 0.6, 6 * hdScale * 0.6]);
+              ctx.lineWidth = 2 * s.hdScale;
+              ctx.setLineDash([8 * s.hdScale * 0.6, 6 * s.hdScale * 0.6]);
               ctx.strokeRect(
                 -boxRadius,
                 -boxRadius,
@@ -641,16 +903,16 @@ export const StageViewport: React.FC<StageViewportProps> = ({
               if (!isHoverOnly) {
                 // Top Rotation Stem & Circular Drag-to-Rotate Handle
                 ctx.strokeStyle = '#38BDF8';
-                ctx.lineWidth = 2 * hdScale;
+                ctx.lineWidth = 2 * s.hdScale;
                 ctx.beginPath();
                 ctx.moveTo(0, -boxRadius);
                 ctx.lineTo(0, -boxRadius - rotStemLen);
                 ctx.stroke();
 
-                const rotRadius = 9 * hdScale;
+                const rotRadius = 9 * s.hdScale;
                 ctx.fillStyle = '#0F172A';
                 ctx.strokeStyle = '#38BDF8';
-                ctx.lineWidth = 2.2 * hdScale;
+                ctx.lineWidth = 2.2 * s.hdScale;
                 ctx.beginPath();
                 ctx.arc(0, -boxRadius - rotStemLen, rotRadius, 0, Math.PI * 2);
                 ctx.fill();
@@ -658,19 +920,19 @@ export const StageViewport: React.FC<StageViewportProps> = ({
 
                 // Inner curved rotation icon inside the top handle
                 ctx.strokeStyle = '#38BDF8';
-                ctx.lineWidth = 1.6 * hdScale;
+                ctx.lineWidth = 1.6 * s.hdScale;
                 ctx.beginPath();
                 ctx.arc(
                   0,
                   -boxRadius - rotStemLen,
-                  4.5 * hdScale,
+                  4.5 * s.hdScale,
                   -Math.PI * 0.75,
                   Math.PI * 0.5
                 );
                 ctx.stroke();
 
                 // 4 Interactive Corner Resize Handles
-                const cornerRadius = 7 * hdScale;
+                const cornerRadius = 7 * s.hdScale;
                 const corners = [
                   [-boxRadius, -boxRadius],
                   [boxRadius, -boxRadius],
@@ -680,7 +942,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({
                 for (const [cx, cy] of corners) {
                   ctx.fillStyle = '#0F172A';
                   ctx.strokeStyle = '#F59E0B';
-                  ctx.lineWidth = 2.2 * hdScale;
+                  ctx.lineWidth = 2.2 * s.hdScale;
                   ctx.beginPath();
                   ctx.arc(cx, cy, cornerRadius, 0, Math.PI * 2);
                   ctx.fill();
@@ -700,22 +962,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({
 
     rafId = requestAnimationFrame(renderFrame);
     return () => cancelAnimationFrame(rafId);
-  }, [
-    items,
-    backgroundClips,
-    cameraClips,
-    selectedInstanceId,
-    hoveredInstanceId,
-    currentTime,
-    isPlaying,
-    isExportingVideo,
-    backgroundConfig,
-    showAllWhenPaused,
-    stageWidth,
-    stageHeight,
-    hdScale,
-    canvasRef,
-  ]);
+  }, [canvasRef]);
 
   // Convert client mouse position to normalized and stage pixel coordinates (unclamped for free resize/move)
   const getRawStageCoords = (clientX: number, clientY: number) => {
@@ -757,8 +1004,17 @@ export const StageViewport: React.FC<StageViewportProps> = ({
 
     // 1. Check if user grabbed the Top ROTATE Handle or one of the 4 Corner RESIZE handles
     if (selectedItem) {
-      const ix = selectedItem.x * stageWidth;
-      const iy = selectedItem.y * stageHeight;
+      const selTf = computeItemStageTransform(
+        selectedItem,
+        currentTime,
+        false,
+        0,
+        stageWidth,
+        stageHeight,
+        hdScale
+      );
+      const ix = selTf.drawX;
+      const iy = selTf.drawY;
       const boxRadius = 72 * selectedItem.scale * hdScale;
       const rotStemLen = 34 * hdScale;
       const rad = (selectedItem.rotation * Math.PI) / 180;
@@ -808,33 +1064,84 @@ export const StageViewport: React.FC<StageViewportProps> = ({
       }
     }
 
-    // 2. Otherwise check hit test on object body to select & move
+    // 2. Otherwise check hit test on rendered object body (including mounted drivers) to select & move smoothly
+    const itemById = new Map(items.map((it) => [it.instanceId, it]));
     for (let i = items.length - 1; i >= 0; i--) {
       const item = items[i];
+      const mountedVeh = item.vehicleMount
+        ? itemById.get(item.vehicleMount.vehicleInstanceId)
+        : undefined;
+      const effItem = mountedVeh || item;
       const isVisible =
         showAllWhenPaused ||
-        (currentTime >= item.startTime && currentTime <= item.endTime);
+        (currentTime >= effItem.startTime && currentTime <= effItem.endTime);
       if (!isVisible) continue;
 
-      const ix = item.x * stageWidth;
-      const iy = item.y * stageHeight;
-      const hitRadius = Math.max(28 * hdScale, 72 * item.scale * hdScale);
+      let ix: number;
+      let iy: number;
+      let hitRadius: number;
+
+      if (mountedVeh && item.vehicleMount) {
+        const vTf = computeItemStageTransform(
+          mountedVeh,
+          currentTime,
+          false,
+          0,
+          stageWidth,
+          stageHeight,
+          hdScale
+        );
+        const synced = computeMountedDriverTransform(
+          mountedVeh,
+          {
+            drawX: vTf.drawX,
+            drawY: vTf.drawY,
+            scaleX: vTf.scaleX,
+            scaleY: vTf.scaleY,
+            totalRotationDeg: mountedVeh.rotation + vTf.extraRotationDeg,
+            flipX: vTf.flipX,
+            alpha: vTf.alpha,
+            intrinsicTime: 0,
+            isWithinTimestamp: vTf.isWithinTimestamp,
+          },
+          item.vehicleMount
+        );
+        ix = synced.drawX;
+        iy = synced.drawY;
+        hitRadius = Math.max(24 * hdScale, 42 * synced.scaleX);
+      } else {
+        const itemTf = computeItemStageTransform(
+          item,
+          currentTime,
+          false,
+          0,
+          stageWidth,
+          stageHeight,
+          hdScale
+        );
+        ix = itemTf.drawX;
+        iy = itemTf.drawY;
+        hitRadius = Math.max(28 * hdScale, 72 * item.scale * hdScale);
+      }
 
       if (
         Math.abs(stageX - ix) <= hitRadius &&
         Math.abs(stageY - iy) <= hitRadius
       ) {
-        // Alt+Click / Ctrl+Click immediately creates a duplicate copy on the canvas
         if (e.altKey || e.ctrlKey) {
           onDuplicateItem(item.instanceId, 1, 'parallel');
           return;
         }
         onSelectInstance(item.instanceId);
+        // Dragging a mounted driver smoothly moves its parent vehicle + driver together!
+        const dragTarget = mountedVeh || item;
         interactionRef.current = {
           mode: 'move',
-          instanceId: item.instanceId,
-          offsetX: stageX - ix,
-          offsetY: stageY - iy,
+          instanceId: dragTarget.instanceId,
+          startStageX: stageX,
+          startStageY: stageY,
+          initialItemX: dragTarget.x,
+          initialItemY: dragTarget.y,
         };
         e.currentTarget.setPointerCapture(e.pointerId);
         return;
@@ -856,8 +1163,17 @@ export const StageViewport: React.FC<StageViewportProps> = ({
             showAllWhenPaused ||
             (currentTime >= item.startTime && currentTime <= item.endTime);
           if (!isVisible) continue;
-          const ix = item.x * stageWidth;
-          const iy = item.y * stageHeight;
+          const itemTf = computeItemStageTransform(
+            item,
+            currentTime,
+            false,
+            0,
+            stageWidth,
+            stageHeight,
+            hdScale
+          );
+          const ix = itemTf.drawX;
+          const iy = itemTf.drawY;
           const hitRadius = Math.max(28 * hdScale, 72 * item.scale * hdScale);
           if (
             Math.abs(stageX - ix) <= hitRadius &&
@@ -897,19 +1213,15 @@ export const StageViewport: React.FC<StageViewportProps> = ({
         scale: Number(nextScale.toFixed(2)),
       });
     } else {
+      const deltaNormX = (stageX - interactionRef.current.startStageX) / stageWidth;
+      const deltaNormY = (stageY - interactionRef.current.startStageY) / stageHeight;
       const newNormX = Math.max(
         -0.4,
-        Math.min(
-          1.4,
-          (stageX - interactionRef.current.offsetX) / stageWidth
-        )
+        Math.min(1.4, interactionRef.current.initialItemX + deltaNormX)
       );
       const newNormY = Math.max(
         -0.4,
-        Math.min(
-          1.4,
-          (stageY - interactionRef.current.offsetY) / stageHeight
-        )
+        Math.min(1.4, interactionRef.current.initialItemY + deltaNormY)
       );
       onUpdateItem(interactionRef.current.instanceId, {
         x: Number(newNormX.toFixed(3)),
@@ -1162,6 +1474,186 @@ export const StageViewport: React.FC<StageViewportProps> = ({
               <div className="h-4 w-[1px] bg-slate-700" />
             </>
           )}
+
+          {/* Quick Vehicle + Driver "Drive Together" Pairing Controls right on Canvas */}
+          {onMountDriverToVehicle &&
+            onDismountDriver &&
+            onQuickPairWithNew &&
+            (isVehicleObjectId(selectedItem.objectId) ||
+              isDriverCharacterObjectId(selectedItem.objectId)) && (() => {
+              const isSelVehicle = isVehicleObjectId(selectedItem.objectId);
+              const stageVehicles = items.filter((it) =>
+                isVehicleObjectId(it.objectId)
+              );
+              const stageDrivers = items.filter((it) =>
+                isDriverCharacterObjectId(it.objectId)
+              );
+              const mountedDriverOfVeh = isSelVehicle
+                ? items.find(
+                    (it) =>
+                      it.vehicleMount?.vehicleInstanceId ===
+                      selectedItem.instanceId
+                  )
+                : null;
+              const mountedVehOfDriver =
+                !isSelVehicle && selectedItem.vehicleMount
+                  ? items.find(
+                      (it) =>
+                        it.instanceId ===
+                        selectedItem.vehicleMount?.vehicleInstanceId
+                    )
+                  : null;
+
+              return (
+                <>
+                  <div className="flex items-center gap-1.5">
+                    <Car className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                    {isSelVehicle ? (
+                      mountedDriverOfVeh ? (
+                        <>
+                          <span className="text-xs font-medium text-emerald-300 whitespace-nowrap">
+                            {t('Driver:', 'ڈرائیور:')}{' '}
+                            {isUrdu
+                              ? mountedDriverOfVeh.urduLabel
+                              : mountedDriverOfVeh.label}
+                          </span>
+                          <button
+                            onClick={() =>
+                              onDismountDriver(mountedDriverOfVeh.instanceId)
+                            }
+                            className="flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-rose-700 text-slate-200 hover:text-white text-[11px] font-medium cursor-pointer"
+                            title={t('Dismount Driver', 'ڈرائیور اتاریں')}
+                          >
+                            <Unlink2 className="w-3 h-3" />
+                            <span>{t('Dismount', 'الگ کریں')}</span>
+                          </button>
+                        </>
+                      ) : stageDrivers.length > 0 ? (
+                        <select
+                          value=""
+                          onChange={(e) => {
+                            if (e.target.value === '__new__') {
+                              onQuickPairWithNew(selectedItem.instanceId);
+                            } else if (e.target.value) {
+                              onMountDriverToVehicle(
+                                e.target.value,
+                                selectedItem.instanceId
+                              );
+                            }
+                          }}
+                          className="px-2 py-1 rounded bg-amber-500/20 border border-amber-400/50 text-xs text-amber-200 font-semibold cursor-pointer"
+                        >
+                          <option value="" className="bg-slate-900 text-white">
+                            {t(
+                              'Drive Together: Pick Driver...',
+                              'ساتھ چلائیں: ڈرائیور منتخب کریں...'
+                            )}
+                          </option>
+                          {stageDrivers.map((d) => (
+                            <option
+                              key={d.instanceId}
+                              value={d.instanceId}
+                              className="bg-slate-900 text-white"
+                            >
+                              {isUrdu ? d.urduLabel : d.label}
+                            </option>
+                          ))}
+                          <option
+                            value="__new__"
+                            className="bg-slate-900 text-emerald-300"
+                          >
+                            {t(
+                              '+ Add New Stickman Driver',
+                              '+ نیا اسٹک مین ڈرائیور ایڈ کریں'
+                            )}
+                          </option>
+                        </select>
+                      ) : (
+                        <button
+                          onClick={() =>
+                            onQuickPairWithNew(selectedItem.instanceId)
+                          }
+                          className="px-2.5 py-1 rounded bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/50 text-amber-200 text-xs font-semibold cursor-pointer whitespace-nowrap"
+                        >
+                          {t(
+                            '+ Add Driver & Drive Together',
+                            '+ ڈرائیور بٹھائیں اور ساتھ چلائیں'
+                          )}
+                        </button>
+                      )
+                    ) : mountedVehOfDriver ? (
+                      <>
+                        <span className="text-xs font-medium text-emerald-300 whitespace-nowrap">
+                          {t('Driving:', 'چلا رہا ہے:')}{' '}
+                          {isUrdu
+                            ? mountedVehOfDriver.urduLabel
+                            : mountedVehOfDriver.label}
+                        </span>
+                        <button
+                          onClick={() =>
+                            onDismountDriver(selectedItem.instanceId)
+                          }
+                          className="flex items-center gap-1 px-2 py-1 rounded bg-slate-800 hover:bg-rose-700 text-slate-200 hover:text-white text-[11px] font-medium cursor-pointer"
+                        >
+                          <Unlink2 className="w-3 h-3" />
+                          <span>{t('Dismount', 'اتاریں')}</span>
+                        </button>
+                      </>
+                    ) : stageVehicles.length > 0 ? (
+                      <select
+                        value=""
+                        onChange={(e) => {
+                          if (e.target.value === '__new__') {
+                            onQuickPairWithNew(selectedItem.instanceId);
+                          } else if (e.target.value) {
+                            onMountDriverToVehicle(
+                              selectedItem.instanceId,
+                              e.target.value
+                            );
+                          }
+                        }}
+                        className="px-2 py-1 rounded bg-amber-500/20 border border-amber-400/50 text-xs text-amber-200 font-semibold cursor-pointer"
+                      >
+                        <option value="" className="bg-slate-900 text-white">
+                          {t(
+                            'Drive Vehicle Together...',
+                            'گاڑی ساتھ چلائیں...'
+                          )}
+                        </option>
+                        {stageVehicles.map((v) => (
+                          <option
+                            key={v.instanceId}
+                            value={v.instanceId}
+                            className="bg-slate-900 text-white"
+                          >
+                            {isUrdu ? v.urduLabel : v.label}
+                          </option>
+                        ))}
+                        <option
+                          value="__new__"
+                          className="bg-slate-900 text-emerald-300"
+                        >
+                          {t(
+                            '+ Add New Car & Drive',
+                            '+ نئی کار ایڈ کر کے چلائیں'
+                          )}
+                        </option>
+                      </select>
+                    ) : (
+                      <button
+                        onClick={() =>
+                          onQuickPairWithNew(selectedItem.instanceId)
+                        }
+                        className="px-2.5 py-1 rounded bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/50 text-amber-200 text-xs font-semibold cursor-pointer whitespace-nowrap"
+                      >
+                        {t('+ Drive Car Together', '+ کار کے ساتھ چلائیں')}
+                      </button>
+                    )}
+                  </div>
+                  <div className="h-4 w-[1px] bg-slate-700" />
+                </>
+              );
+            })()}
 
           {/* Quick Per-Copy Movement Selector */}
           <div className="flex items-center gap-1.5">

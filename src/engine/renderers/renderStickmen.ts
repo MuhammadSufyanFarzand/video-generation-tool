@@ -26,6 +26,7 @@ export const STICKMAN_BODY_ACTIONS: StickmanActionMeta[] = [
   { id: 'standing', emoji: '🧍', label: 'Stand', urdu: 'کھڑا ہونا', group: 'basic' },
   { id: 'walking', emoji: '🚶', label: 'Walk', urdu: 'چلنا', group: 'basic' },
   { id: 'running', emoji: '🏃', label: 'Run', urdu: 'دوڑنا', group: 'basic' },
+  { id: 'driving', emoji: '🚗', label: 'Drive Vehicle', urdu: 'گاڑی چلانا', group: 'basic' },
   { id: 'sitting', emoji: '🪑', label: 'Sit', urdu: 'بیٹھنا', group: 'basic' },
   { id: 'waving', emoji: '👋', label: 'Wave', urdu: 'ہاتھ ہلانا', group: 'basic' },
   { id: 'jumping', emoji: '🤸', label: 'Jump', urdu: 'اچھلنا', group: 'basic' },
@@ -1148,8 +1149,59 @@ export function renderStickmanObject(
   }
 
   // =========================================================================
-  // 2. SITTING & DESK-BASED POSES (Standard + Financial)
+  // 2. DRIVING, SITTING & DESK-BASED POSES (Standard + Financial)
   // =========================================================================
+  if (act === 'driving') {
+    const steer = Math.sin(t * 4.5) * 3.2;
+    const roadBob = Math.sin(t * 10) * 1.1;
+    ctx.save();
+    ctx.translate(0, roadBob);
+
+    // Seated legs angled forward onto vehicle pedals
+    drawJointedLimb(-8, 16, 14, 15, 24, 38, dims.legW);
+    drawJointedLimb(-4, 16, 17, 17, 28, 39 + Math.sin(t * 5) * 1.5, dims.legW);
+
+    // Steering wheel & column in front of driver
+    ctx.save();
+    ctx.strokeStyle = isOutlineOnly ? outlineCol : '#94A3B8';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(22, -6);
+    ctx.lineTo(31, 6);
+    ctx.stroke();
+    ctx.strokeStyle = isOutlineOnly ? outlineCol : '#1E293B';
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.ellipse(22, -7, 4.5, 11, -0.35, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    // Upright seated driver torso leaning gently forward
+    drawTorso(-10, -21, 0.08);
+
+    // Back arm gripping steering wheel
+    drawJointedLimb(-8, -14, 6, -6, 20, -10 + steer * 0.5, dims.limbW);
+
+    // Front arm: supports 2-in-1 combo while driving (e.g. waving out window, talking, counting cash)
+    if (overlayAct === 'waving') {
+      const wave = Math.sin(t * 10) * 9;
+      drawJointedLimb(-6, -13, 6, -24, 14 + wave * 0.35, -39, dims.limbW);
+    } else if (overlayAct === 'talking') {
+      const g = Math.sin(t * 9) * 5;
+      drawJointedLimb(-6, -13, 8, -7, 18, -12 + g * 0.5, dims.limbW);
+    } else if (overlayAct === 'pointing') {
+      drawJointedLimb(-6, -13, 10, -13, 28, -16, dims.limbW);
+    } else {
+      // Second hand steering the wheel cleanly
+      drawJointedLimb(-6, -13, 8, -4, 23, -5 - steer * 0.6, dims.limbW);
+    }
+
+    drawUnifiedStickmanHead(-10, -37, 0.06);
+    drawComboOverlayDecor(-10, -37);
+    ctx.restore();
+    return true;
+  }
+
   if (act === 'sitting') {
     const tap = Math.sin(t * 4) * 3;
     ctx.save();
