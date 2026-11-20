@@ -11,6 +11,7 @@ import {
   Smile,
   Sparkles,
   Trash2,
+  User,
   UserPlus,
 } from 'lucide-react';
 import { draw2DMotionObject } from '../engine/draw2DMotionObject';
@@ -20,10 +21,15 @@ import {
 } from '../engine/renderers/renderStickmen';
 import {
   CLOTH_COLOR_PRESETS,
+  EYE_COLOR_PRESETS,
   HAIR_COLOR_PRESETS,
+  LIP_COLOR_PRESETS,
   SHOE_COLOR_PRESETS,
+  STICKMAN_BODY_TYPE_OPTIONS,
   STICKMAN_CLOTH_OPTIONS,
+  STICKMAN_EYE_OPTIONS,
   STICKMAN_HAIR_OPTIONS,
+  STICKMAN_LIP_OPTIONS,
   STICKMAN_SHOE_OPTIONS,
   WARDROBE_QUICK_LOOKS,
 } from '../data/stickmanWardrobeCatalog';
@@ -33,11 +39,14 @@ import {
   MotionPreset,
   StickmanAction,
   StickmanBodyCue,
+  StickmanBodyType,
   StickmanClothStyle,
   StickmanExpression,
   StickmanExpressionCue,
+  StickmanEyeStyle,
   StickmanFaceControls,
   StickmanHairStyle,
+  StickmanLipStyle,
   StickmanShoeStyle,
   StickmanThickness,
   StickmanWardrobe,
@@ -72,6 +81,7 @@ interface FaceExpressionControlPanelProps {
   onQuickAddStickman: () => void;
   onOpenSubCanvasForItem?: (item: CanvasSceneItem) => void;
   openWardrobeSignal?: number;
+  openBodySectionSignal?: number;
 }
 
 export const FaceExpressionControlPanel: React.FC<
@@ -86,9 +96,13 @@ export const FaceExpressionControlPanel: React.FC<
   onQuickAddStickman,
   onOpenSubCanvasForItem,
   openWardrobeSignal,
+  openBodySectionSignal,
 }) => {
   const { isUrdu, t } = useLanguage();
-  const [studioMode, setStudioMode] = useState<'body' | 'face' | 'wardrobe'>('body');
+  const [studioMode, setStudioMode] = useState<
+    'body' | 'body-parts' | 'wardrobe' | 'face'
+  >('body');
+  const [bodyPreviewZoom, setBodyPreviewZoom] = useState<'full' | 'face'>('full');
   const [wardrobeVariety, setWardrobeVariety] = useState<
     'all' | 'gents' | 'ladies' | 'child'
   >('all');
@@ -105,6 +119,12 @@ export const FaceExpressionControlPanel: React.FC<
       setStudioMode('wardrobe');
     }
   }, [openWardrobeSignal]);
+
+  useEffect(() => {
+    if (openBodySectionSignal && openBodySectionSignal > 0) {
+      setStudioMode('body-parts');
+    }
+  }, [openBodySectionSignal]);
 
   const stickmenOnStage = allItems.filter((item) =>
     isStickmanObjectId(item.objectId)
@@ -164,7 +184,10 @@ export const FaceExpressionControlPanel: React.FC<
       ctx.clearRect(0, 0, canvas.width, canvas.height);
 
       ctx.save();
-      if (studioMode === 'face') {
+      const zoomFace =
+        studioMode === 'face' ||
+        (studioMode === 'body-parts' && bodyPreviewZoom === 'face');
+      if (zoomFace) {
         ctx.translate(canvas.width / 2, canvas.height / 2 + 78);
         ctx.scale(2.1, 2.1);
       } else {
@@ -197,6 +220,7 @@ export const FaceExpressionControlPanel: React.FC<
     return () => cancelAnimationFrame(rafId);
   }, [
     studioMode,
+    bodyPreviewZoom,
     activeStickman?.objectId,
     activeStickman?.strokeColor,
     activeStickman?.accentColor,
@@ -489,33 +513,44 @@ export const FaceExpressionControlPanel: React.FC<
           </button>
         )}
 
-        {/* Studio Inner Sub-Tabs: Body Motion vs Wardrobe (Hair/Clothes/Shoes) vs Face Control */}
-        <div className="grid grid-cols-3 gap-1 p-1 rounded-lg bg-slate-950 border border-slate-800">
+        {/* Studio Inner Sub-Tabs: Motion | Body (Shapes, Eyes & Lips) | Outfit | Face */}
+        <div className="grid grid-cols-4 gap-1 p-1 rounded-lg bg-slate-950 border border-slate-800">
           <button
             onClick={() => setStudioMode('body')}
-            className={`py-1.5 px-1 rounded text-[10px] font-semibold transition-colors cursor-pointer flex items-center justify-center gap-1 ${
+            className={`py-1.5 px-1 rounded text-[10px] font-semibold transition-colors cursor-pointer flex items-center justify-center gap-0.5 whitespace-nowrap ${
               studioMode === 'body'
                 ? 'bg-emerald-500 text-slate-950 shadow-sm'
                 : 'text-slate-300 hover:text-white'
             }`}
           >
             <Activity className="w-3 h-3 shrink-0" />
+            <span>{t('Motion', 'موشن')}</span>
+          </button>
+          <button
+            onClick={() => setStudioMode('body-parts')}
+            className={`py-1.5 px-1 rounded text-[10px] font-semibold transition-colors cursor-pointer flex items-center justify-center gap-0.5 whitespace-nowrap ${
+              studioMode === 'body-parts'
+                ? 'bg-violet-500 text-white shadow-sm'
+                : 'text-violet-300 hover:text-white'
+            }`}
+          >
+            <User className="w-3 h-3 shrink-0" />
             <span>{t('Body', 'باڈی')}</span>
           </button>
           <button
             onClick={() => setStudioMode('wardrobe')}
-            className={`py-1.5 px-1 rounded text-[10px] font-semibold transition-colors cursor-pointer flex items-center justify-center gap-1 ${
+            className={`py-1.5 px-1 rounded text-[10px] font-semibold transition-colors cursor-pointer flex items-center justify-center gap-0.5 whitespace-nowrap ${
               studioMode === 'wardrobe'
                 ? 'bg-amber-500 text-slate-950 shadow-sm'
                 : 'text-amber-300 hover:text-white'
             }`}
           >
             <Shirt className="w-3 h-3 shrink-0" />
-            <span>{t('Hair/Cloth', 'بال/کپڑے')}</span>
+            <span>{t('Outfit', 'کپڑے')}</span>
           </button>
           <button
             onClick={() => setStudioMode('face')}
-            className={`py-1.5 px-1 rounded text-[10px] font-semibold transition-colors cursor-pointer flex items-center justify-center gap-1 ${
+            className={`py-1.5 px-1 rounded text-[10px] font-semibold transition-colors cursor-pointer flex items-center justify-center gap-0.5 whitespace-nowrap ${
               studioMode === 'face'
                 ? 'bg-sky-500 text-slate-950 shadow-sm'
                 : 'text-slate-300 hover:text-white'
@@ -542,10 +577,10 @@ export const FaceExpressionControlPanel: React.FC<
             <div className="grid grid-cols-4 gap-1">
               {(
                 [
-                  { id: 'basic', label: t('Basic (20)', 'بنیادی (20)') },
+                  { id: 'basic', label: t('Basic (21)', 'بنیادی (21)') },
                   { id: 'exercise', label: t('Gym (14)', 'ورزش (14)') },
                   { id: 'finance', label: t('Money (16)', 'مالیات (16)') },
-                  { id: 'all', label: t('All (50)', 'سب (50)') },
+                  { id: 'all', label: t('All (51)', 'سب (51)') },
                 ] as const
               ).map((grp) => (
                 <button
@@ -613,6 +648,7 @@ export const FaceExpressionControlPanel: React.FC<
                 </option>
                 {(
                   [
+                    'speaking',
                     'thinking',
                     'talking',
                     'reading',
@@ -801,6 +837,259 @@ export const FaceExpressionControlPanel: React.FC<
               )}
             </div>
           </div>
+        </>
+      ) : studioMode === 'body-parts' ? (
+        <>
+          {/* DEDICATED BODY PORTION: BODY TYPES (Thin, Bodybuilder, Fatty, Girl, Old Age, Child) + EYES + LIPS */}
+          {(() => {
+            const wd = activeStickman?.stickmanWardrobe || {};
+            const activeBodyType: StickmanBodyType = wd.bodyType || 'default';
+            const activeEyeStyle: StickmanEyeStyle = wd.eyeStyle || 'default';
+            const activeLipStyle: StickmanLipStyle = wd.lipStyle || 'default';
+            const isSpeakingNow =
+              liveBodyAction === 'speaking' ||
+              liveSecondaryAction === 'speaking';
+
+            return (
+              <div className="space-y-3.5">
+                {/* Preview Zoom Switcher (Full Body vs Face Zoom for Eyes/Lips) */}
+                <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-slate-900/90 border border-slate-800">
+                  <span className="text-[10px] font-semibold text-violet-300">
+                    {t('Preview Focus', 'پریویو زوم')}
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      onClick={() => setBodyPreviewZoom('full')}
+                      className={`px-2 py-0.5 rounded text-[10px] font-semibold cursor-pointer ${
+                        bodyPreviewZoom === 'full'
+                          ? 'bg-violet-500 text-white'
+                          : 'bg-slate-950 text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {t('Full Body', 'پوری باڈی')}
+                    </button>
+                    <button
+                      onClick={() => setBodyPreviewZoom('face')}
+                      className={`px-2 py-0.5 rounded text-[10px] font-semibold cursor-pointer ${
+                        bodyPreviewZoom === 'face'
+                          ? 'bg-violet-500 text-white'
+                          : 'bg-slate-950 text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {t('Eyes & Lips', 'آنکھیں و ہونٹ')}
+                    </button>
+                  </div>
+                </div>
+
+                {/* 1. BODY SHAPES / TYPES */}
+                <div className="p-2.5 rounded-lg bg-slate-900/80 border border-slate-800 space-y-2">
+                  <div className="flex items-center justify-between text-xs font-semibold text-violet-200">
+                    <span>{t('1. Body Shape', '1. باڈی شیپ / قسم')}</span>
+                    <span className="text-[10px] font-mono text-violet-400">
+                      {(() => {
+                        const found = STICKMAN_BODY_TYPE_OPTIONS.find(
+                          (b) => b.id === activeBodyType
+                        );
+                        return found ? (isUrdu ? found.urdu : found.label) : '';
+                      })()}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {STICKMAN_BODY_TYPE_OPTIONS.map((bt) => {
+                      const active = activeBodyType === bt.id;
+                      return (
+                        <button
+                          key={bt.id}
+                          onClick={() => {
+                            setBodyPreviewZoom('full');
+                            updateWardrobe({ bodyType: bt.id });
+                          }}
+                          className={`px-2 py-1.5 rounded text-left border cursor-pointer flex items-center gap-1.5 transition-colors ${
+                            active
+                              ? 'bg-violet-500 text-white font-semibold border-violet-300 shadow-sm'
+                              : 'bg-slate-950 border-slate-800 text-slate-200 hover:bg-slate-800'
+                          }`}
+                        >
+                          <span className="text-sm leading-none">{bt.emoji}</span>
+                          <div className="min-w-0 leading-tight">
+                            <div className="text-[10px] truncate">
+                              {isUrdu ? bt.urdu : bt.label}
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* 2. EYES STYLE + EYE COLOR */}
+                <div className="p-2.5 rounded-lg bg-slate-900/80 border border-slate-800 space-y-2">
+                  <div className="flex items-center justify-between text-xs font-semibold text-sky-200">
+                    <span>{t('2. Eyes Style', '2. آنکھیں (آئیز اسٹائل)')}</span>
+                    <span className="text-[10px] font-mono text-sky-400">
+                      {(() => {
+                        const found = STICKMAN_EYE_OPTIONS.find(
+                          (e) => e.id === activeEyeStyle
+                        );
+                        return found ? (isUrdu ? found.urdu : found.label) : '';
+                      })()}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-1 max-h-40 overflow-y-auto pr-0.5">
+                    {STICKMAN_EYE_OPTIONS.map((ey) => {
+                      const active = activeEyeStyle === ey.id;
+                      return (
+                        <button
+                          key={ey.id}
+                          onClick={() => {
+                            setBodyPreviewZoom('face');
+                            updateWardrobe({
+                              eyeStyle: ey.id,
+                              eyeColor: ey.defaultColor || wd.eyeColor,
+                            });
+                          }}
+                          className={`px-2 py-1.5 rounded text-left border cursor-pointer flex items-center gap-1.5 ${
+                            active
+                              ? 'bg-sky-500 text-slate-950 font-semibold border-sky-300'
+                              : 'bg-slate-950 border-slate-800 text-slate-200 hover:bg-slate-800'
+                          }`}
+                        >
+                          <span className="text-xs leading-none">{ey.emoji}</span>
+                          <div className="min-w-0 leading-tight">
+                            <div className="text-[10px] truncate">
+                              {isUrdu ? ey.urdu : ey.label}
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Eye Color Swatches */}
+                  <div className="flex items-center gap-1 flex-wrap pt-1">
+                    <span className="text-[10px] text-slate-400 mr-1">
+                      {t('Eye Color:', 'آنکھ کا رنگ:')}
+                    </span>
+                    {EYE_COLOR_PRESETS.map((c) => (
+                      <button
+                        key={c}
+                        onClick={() => {
+                          setBodyPreviewZoom('face');
+                          updateWardrobe({ eyeColor: c });
+                        }}
+                        style={{ backgroundColor: c }}
+                        className={`w-4 h-4 rounded-full border cursor-pointer ${
+                          wd.eyeColor === c
+                            ? 'border-amber-400 scale-110'
+                            : 'border-slate-600'
+                        }`}
+                      />
+                    ))}
+                    <input
+                      type="color"
+                      value={wd.eyeColor || '#2563EB'}
+                      onChange={(e) => {
+                        setBodyPreviewZoom('face');
+                        updateWardrobe({ eyeColor: e.target.value });
+                      }}
+                      title={t('Custom Eye Color', 'آنکھوں کا رنگ')}
+                      className="w-5 h-5 rounded bg-transparent border-0 cursor-pointer"
+                    />
+                  </div>
+                </div>
+
+                {/* 3. LIPS STYLE + LIP COLOR + LIVE SPEAK TEST */}
+                <div className="p-2.5 rounded-lg bg-slate-900/80 border border-slate-800 space-y-2">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="text-xs font-semibold text-rose-200">
+                      {t('3. Lips Style', '3. ہونٹ (لپس اسٹائل)')}
+                    </span>
+                    <button
+                      onClick={() => {
+                        setBodyPreviewZoom('face');
+                        applyPatch({
+                          bodyAction: isSpeakingNow ? 'standing' : 'speaking',
+                        });
+                      }}
+                      className={`px-2 py-0.5 rounded text-[10px] font-semibold border cursor-pointer transition-colors ${
+                        isSpeakingNow
+                          ? 'bg-emerald-500 text-slate-950 border-emerald-300'
+                          : 'bg-slate-950 text-emerald-300 border-emerald-500/40 hover:bg-emerald-500/20'
+                      }`}
+                    >
+                      {isSpeakingNow
+                        ? t('Speaking ON', 'بولنا آن')
+                        : t('Test Speak', 'بولنا چیک کریں')}
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-1 max-h-40 overflow-y-auto pr-0.5">
+                    {STICKMAN_LIP_OPTIONS.map((lp) => {
+                      const active = activeLipStyle === lp.id;
+                      return (
+                        <button
+                          key={lp.id}
+                          onClick={() => {
+                            setBodyPreviewZoom('face');
+                            updateWardrobe({
+                              lipStyle: lp.id,
+                              lipColor: lp.defaultColor || wd.lipColor,
+                            });
+                          }}
+                          className={`px-2 py-1.5 rounded text-left border cursor-pointer flex items-center gap-1.5 ${
+                            active
+                              ? 'bg-rose-500 text-white font-semibold border-rose-300'
+                              : 'bg-slate-950 border-slate-800 text-slate-200 hover:bg-slate-800'
+                          }`}
+                        >
+                          <span className="text-xs leading-none">{lp.emoji}</span>
+                          <div className="min-w-0 leading-tight">
+                            <div className="text-[10px] truncate">
+                              {isUrdu ? lp.urdu : lp.label}
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Lip Color Swatches */}
+                  <div className="flex items-center gap-1 flex-wrap pt-1">
+                    <span className="text-[10px] text-slate-400 mr-1">
+                      {t('Lip Color:', 'ہونٹ کا رنگ:')}
+                    </span>
+                    {LIP_COLOR_PRESETS.map((c) => (
+                      <button
+                        key={c}
+                        onClick={() => {
+                          setBodyPreviewZoom('face');
+                          updateWardrobe({ lipColor: c });
+                        }}
+                        style={{ backgroundColor: c }}
+                        className={`w-4 h-4 rounded-full border cursor-pointer ${
+                          wd.lipColor === c
+                            ? 'border-amber-400 scale-110'
+                            : 'border-slate-600'
+                        }`}
+                      />
+                    ))}
+                    <input
+                      type="color"
+                      value={wd.lipColor || '#E11D48'}
+                      onChange={(e) => {
+                        setBodyPreviewZoom('face');
+                        updateWardrobe({ lipColor: e.target.value });
+                      }}
+                      title={t('Custom Lip Color', 'ہونٹوں کا رنگ')}
+                      className="w-5 h-5 rounded bg-transparent border-0 cursor-pointer"
+                    />
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
         </>
       ) : studioMode === 'wardrobe' ? (
         <>

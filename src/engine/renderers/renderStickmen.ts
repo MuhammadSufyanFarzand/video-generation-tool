@@ -6,6 +6,8 @@ import {
 } from '../../types/studio';
 import { RenderParams } from './helpers';
 import {
+  drawCustomEyePair,
+  drawCustomLipsAndMouth,
   drawHairBackLayer,
   drawHairFrontLayer,
   drawOutfitTorso,
@@ -26,13 +28,14 @@ export const STICKMAN_BODY_ACTIONS: StickmanActionMeta[] = [
   { id: 'standing', emoji: '🧍', label: 'Stand', urdu: 'کھڑا ہونا', group: 'basic' },
   { id: 'walking', emoji: '🚶', label: 'Walk', urdu: 'چلنا', group: 'basic' },
   { id: 'running', emoji: '🏃', label: 'Run', urdu: 'دوڑنا', group: 'basic' },
+  { id: 'speaking', emoji: '🗣️', label: 'Speak (Moving Mouth)', urdu: 'بولنا (منہ ہلانا)', group: 'basic' },
   { id: 'driving', emoji: '🚗', label: 'Drive Vehicle', urdu: 'گاڑی چلانا', group: 'basic' },
   { id: 'sitting', emoji: '🪑', label: 'Sit', urdu: 'بیٹھنا', group: 'basic' },
   { id: 'waving', emoji: '👋', label: 'Wave', urdu: 'ہاتھ ہلانا', group: 'basic' },
   { id: 'jumping', emoji: '🤸', label: 'Jump', urdu: 'اچھلنا', group: 'basic' },
   { id: 'thinking', emoji: '🤔', label: 'Think', urdu: 'سوچنا', group: 'basic' },
   { id: 'pointing', emoji: '👉', label: 'Point', urdu: 'اشارہ کرنا', group: 'basic' },
-  { id: 'talking', emoji: '🗣️', label: 'Talk', urdu: 'بات کرنا', group: 'basic' },
+  { id: 'talking', emoji: '💬', label: 'Talk Gesture', urdu: 'بات کرنا', group: 'basic' },
   { id: 'working', emoji: '💻', label: 'Work / Laptop', urdu: 'لیپ ٹاپ کام', group: 'basic' },
   { id: 'presenting', emoji: '🎤', label: 'Present', urdu: 'پریزنٹیشن', group: 'basic' },
   { id: 'celebrating', emoji: '🎉', label: 'Celebrate', urdu: 'جشن منانا', group: 'basic' },
@@ -217,13 +220,83 @@ export function renderStickmanObject(
   const skinCol = isOutlineOnly ? 'transparent' : '#F7C29B';
   const outlineCol = mainStroke;
 
-  // Body proportions vary cleanly by Thin / Medium / Thick while keeping the SAME head & face!
+  const bodyType = wardrobe.bodyType;
+
+  // Resolve 2-in-1 Simultaneous Body Motion Combination early so head knows if character is speaking!
+  const rawPrimary: StickmanAction = bodyAction || spec.action;
+  const rawSecondary: StickmanAction | undefined =
+    secondaryBodyAction && secondaryBodyAction !== rawPrimary
+      ? secondaryBodyAction
+      : undefined;
+
+  const OVERLAY_PRIORITY: Partial<Record<StickmanAction, number>> = {
+    thinking: 1,
+    fin_thinking: 1,
+    speaking: 1,
+    talking: 1,
+    waving: 2,
+    pointing: 2,
+    presenting: 2,
+    laughing: 2,
+    celebrating: 2,
+    carrying: 2,
+    fin_counting: 2,
+    fin_moneybag: 2,
+    fin_paying: 2,
+    fin_bills: 2,
+    fin_earning: 2,
+    fin_rich: 2,
+    reading: 3,
+  };
+
+  let act: StickmanAction = rawPrimary;
+  let overlayAct: StickmanAction | undefined = rawSecondary;
+  if (rawSecondary) {
+    const p1 = OVERLAY_PRIORITY[rawPrimary] ?? 10;
+    const p2 = OVERLAY_PRIORITY[rawSecondary] ?? 10;
+    if (p1 < p2) {
+      act = rawSecondary;
+      overlayAct = rawPrimary;
+    }
+  }
+
+  const isSpeakingMouthActive =
+    act === 'speaking' ||
+    overlayAct === 'speaking' ||
+    act === 'talking' ||
+    overlayAct === 'talking';
+
+  // Body proportions adapt cleanly to dedicated Body Types (Thin, Bodybuilder, Fatty, Girl, Old Age, Child)
+  // or fall back to Thin / Medium / Thick build!
   const dims =
-    effectiveThickness === 'thin'
-      ? { limbW: 6.0, legW: 6.5, torsoW: 11, torsoH: 40, headR: 16.5 }
-      : effectiveThickness === 'med'
-        ? { limbW: 9.0, legW: 9.8, torsoW: 17, torsoH: 41, headR: 16.5 }
-        : { limbW: 13.0, legW: 14.5, torsoW: 26, torsoH: 43, headR: 16.5 };
+    bodyType === 'thin'
+      ? { limbW: 5.4, legW: 6.0, torsoW: 11, torsoH: 43, headR: 16.0 }
+      : bodyType === 'bodybuilder'
+        ? { limbW: 13.4, legW: 14.6, torsoW: 29, torsoH: 43, headR: 16.5 }
+        : bodyType === 'fatty'
+          ? { limbW: 11.8, legW: 13.4, torsoW: 32, torsoH: 43, headR: 17.6 }
+          : bodyType === 'girl'
+            ? { limbW: 6.6, legW: 7.8, torsoW: 17, torsoH: 41, headR: 16.0 }
+            : bodyType === 'old'
+              ? { limbW: 7.6, legW: 8.4, torsoW: 16, torsoH: 38, headR: 16.2 }
+              : bodyType === 'child'
+                ? { limbW: 6.4, legW: 7.0, torsoW: 14, torsoH: 32, headR: 18.2 }
+                : effectiveThickness === 'thin'
+                  ? { limbW: 6.0, legW: 6.5, torsoW: 11, torsoH: 40, headR: 16.5 }
+                  : effectiveThickness === 'med'
+                    ? { limbW: 9.0, legW: 9.8, torsoW: 17, torsoH: 41, headR: 16.5 }
+                    : { limbW: 13.0, legW: 14.5, torsoW: 26, torsoH: 43, headR: 16.5 };
+
+  // Child & Elderly global height framing so Child looks genuinely shorter & Elderly subtly stooped
+  const bodyRootOffsetY = bodyType === 'child' ? 12 : bodyType === 'old' ? 3 : 0;
+  const bodyRootScaleX = bodyType === 'child' ? 0.84 : 1;
+  const bodyRootScaleY = bodyType === 'child' ? 0.78 : bodyType === 'old' ? 0.94 : 1;
+
+  ctx.save();
+  if (bodyRootOffsetY !== 0 || bodyRootScaleX !== 1 || bodyRootScaleY !== 1) {
+    ctx.translate(0, bodyRootOffsetY);
+    ctx.scale(bodyRootScaleX, bodyRootScaleY);
+  }
 
   const getLimbColor = (isLeg: boolean) => {
     if (isLeg) {
@@ -412,10 +485,38 @@ export function renderStickmanObject(
       }
     }
 
-    // Same exact round head size & contour for every stickman (skin tone in Realistic mode)
+    // Counter-scale child head slightly so kid has authentic larger head-to-body ratio
+    if (bodyType === 'child') {
+      ctx.scale(1.12, 1.18);
+    }
+
+    // Same exact round head size & contour (slightly fuller cheeks for Fatty, skin tone in Realistic mode)
+    const headRx = bodyType === 'fatty' ? dims.headR * 1.1 : dims.headR;
+    const headRy = bodyType === 'fatty' ? dims.headR * 0.98 : dims.headR;
     ctx.beginPath();
-    ctx.arc(0, 0, dims.headR, 0, Math.PI * 2);
+    ctx.ellipse(0, 0, headRx, headRy, 0, 0, Math.PI * 2);
     fillAndStroke(isRealistic ? skinCol : bodyCol, outlineCol);
+
+    // Subtle facial age creases for Old Age body type
+    if (bodyType === 'old') {
+      ctx.save();
+      ctx.strokeStyle = isOutlineOnly ? outlineCol : 'rgba(15, 23, 42, 0.32)';
+      ctx.lineWidth = 1.0;
+      ctx.lineCap = 'round';
+      // Forehead worry/wisdom lines
+      ctx.beginPath();
+      ctx.moveTo(-6, -10.5);
+      ctx.quadraticCurveTo(0, -11.5, 6, -10.5);
+      ctx.moveTo(-4.5, -8.8);
+      ctx.quadraticCurveTo(0, -9.4, 4.5, -8.8);
+      // Nasolabial cheek smile creases
+      ctx.moveTo(-9.5, 2.2);
+      ctx.quadraticCurveTo(-11.2, 5.5, -9.2, 8.6);
+      ctx.moveTo(9.5, 2.2);
+      ctx.quadraticCurveTo(11.2, 5.5, 9.2, 8.6);
+      ctx.stroke();
+      ctx.restore();
+    }
 
     // Front hairstyle, bangs, cap, headband or beard (keeps facial expression 100% readable)
     drawHairFrontLayer(
@@ -483,9 +584,43 @@ export function renderStickmanObject(
       return;
     }
 
+    // Render custom Eyes & custom Lips / animated Speaking Mouth when selected or speaking!
+    let customEyesDrawn = false;
+    if (wardrobe.eyeStyle !== 'default' && activeExpr !== 'rich') {
+      withEyeScale(() => {
+        customEyesDrawn = drawCustomEyePair(
+          ctx,
+          wardrobe.eyeStyle,
+          wardrobe.eyeCol,
+          activeExpr,
+          blinkScale,
+          outlineCol,
+          isOutlineOnly,
+          bodyType === 'old'
+        );
+      });
+    }
+
+    let customLipsDrawn = false;
+    if (wardrobe.lipStyle !== 'default' || isSpeakingMouthActive) {
+      withMouthScale(() => {
+        customLipsDrawn = drawCustomLipsAndMouth(
+          ctx,
+          wardrobe.lipStyle,
+          wardrobe.lipCol,
+          activeExpr,
+          isSpeakingMouthActive,
+          t,
+          outlineCol,
+          isOutlineOnly,
+          fillAndStroke
+        );
+      });
+    }
+
     switch (activeExpr) {
       case 'happy': {
-        withEyeScale(() => {
+        if (!customEyesDrawn) withEyeScale(() => {
           ctx.lineWidth = 2.1;
           for (const ex of [-5.4, 5.4]) {
             ctx.beginPath();
@@ -493,7 +628,7 @@ export function renderStickmanObject(
             ctx.stroke();
           }
         });
-        withMouthScale(() => {
+        if (!customLipsDrawn) withMouthScale(() => {
           ctx.beginPath();
           ctx.moveTo(-6, 3.5);
           ctx.lineTo(6, 3.5);
@@ -512,7 +647,7 @@ export function renderStickmanObject(
       }
 
       case 'serious': {
-        withEyeScale(() => {
+        if (!customEyesDrawn) withEyeScale(() => {
           ctx.lineWidth = 1.9;
           ctx.beginPath();
           ctx.moveTo(-8.2, -6.2);
@@ -530,7 +665,7 @@ export function renderStickmanObject(
             ctx.restore();
           }
         });
-        withMouthScale(() => {
+        if (!customLipsDrawn) withMouthScale(() => {
           ctx.lineWidth = 2.1;
           ctx.beginPath();
           ctx.moveTo(-5, 6);
@@ -541,7 +676,7 @@ export function renderStickmanObject(
       }
 
       case 'thinking': {
-        withEyeScale(() => {
+        if (!customEyesDrawn) withEyeScale(() => {
           ctx.lineWidth = 1.8;
           ctx.beginPath();
           ctx.moveTo(-8.2, -7.2);
@@ -559,7 +694,7 @@ export function renderStickmanObject(
             ctx.restore();
           }
         });
-        withMouthScale(() => {
+        if (!customLipsDrawn) withMouthScale(() => {
           ctx.lineWidth = 2;
           ctx.beginPath();
           ctx.moveTo(-4.5, 6.2);
@@ -570,7 +705,7 @@ export function renderStickmanObject(
       }
 
       case 'sad': {
-        withEyeScale(() => {
+        if (!customEyesDrawn) withEyeScale(() => {
           ctx.lineWidth = 1.8;
           ctx.beginPath();
           ctx.moveTo(-8.4, -4.6);
@@ -588,7 +723,7 @@ export function renderStickmanObject(
             ctx.restore();
           }
         });
-        withMouthScale(() => {
+        if (!customLipsDrawn) withMouthScale(() => {
           ctx.lineWidth = 2.1;
           ctx.beginPath();
           ctx.arc(0, 9.5, 5, Math.PI + 0.35, -0.35);
@@ -598,7 +733,7 @@ export function renderStickmanObject(
       }
 
       case 'angry': {
-        withEyeScale(() => {
+        if (!customEyesDrawn) withEyeScale(() => {
           ctx.lineWidth = 2.1;
           ctx.beginPath();
           ctx.moveTo(-8.4, -7.6);
@@ -616,7 +751,7 @@ export function renderStickmanObject(
             ctx.restore();
           }
         });
-        withMouthScale(() => {
+        if (!customLipsDrawn) withMouthScale(() => {
           ctx.beginPath();
           ctx.arc(0, 9.8, 5, Math.PI + 0.4, -0.4);
           ctx.stroke();
@@ -625,7 +760,7 @@ export function renderStickmanObject(
       }
 
       case 'surprised': {
-        withEyeScale(() => {
+        if (!customEyesDrawn) withEyeScale(() => {
           ctx.lineWidth = 1.8;
           ctx.beginPath();
           ctx.arc(-5.2, -6.5, 3.2, Math.PI + 0.3, -0.3);
@@ -639,7 +774,7 @@ export function renderStickmanObject(
             ctx.fill();
           }
         });
-        withMouthScale(() => {
+        if (!customLipsDrawn) withMouthScale(() => {
           ctx.lineWidth = 2;
           ctx.beginPath();
           ctx.ellipse(0, 6.8, 3.3, 4.3, 0, 0, Math.PI * 2);
@@ -653,7 +788,7 @@ export function renderStickmanObject(
       }
 
       case 'tired': {
-        withEyeScale(() => {
+        if (!customEyesDrawn) withEyeScale(() => {
           ctx.lineWidth = 2;
           for (const ex of [-5.2, 5.2]) {
             ctx.beginPath();
@@ -665,7 +800,7 @@ export function renderStickmanObject(
             ctx.fill();
           }
         });
-        withMouthScale(() => {
+        if (!customLipsDrawn) withMouthScale(() => {
           ctx.beginPath();
           ctx.moveTo(-5.2, 6.2);
           ctx.quadraticCurveTo(-2, 4.2, 0, 6.2);
@@ -684,7 +819,7 @@ export function renderStickmanObject(
           ctx.fillText('$', -5.4, -1.8);
           ctx.fillText('$', 5.4, -1.8);
         });
-        withMouthScale(() => {
+        if (!customLipsDrawn) withMouthScale(() => {
           ctx.strokeStyle = outlineCol;
           ctx.lineWidth = 2.1;
           ctx.beginPath();
@@ -695,7 +830,7 @@ export function renderStickmanObject(
       }
 
       case 'wink': {
-        withEyeScale(() => {
+        if (!customEyesDrawn) withEyeScale(() => {
           ctx.beginPath();
           ctx.ellipse(-5.2, -2, 2.2, 2.7, 0, 0, Math.PI * 2);
           ctx.fill();
@@ -704,7 +839,7 @@ export function renderStickmanObject(
           ctx.arc(5.4, -1.5, 3, Math.PI + 0.25, -0.25);
           ctx.stroke();
         });
-        withMouthScale(() => {
+        if (!customLipsDrawn) withMouthScale(() => {
           ctx.beginPath();
           ctx.arc(0.5, 4.0, 5.4, 0.15, Math.PI - 0.25);
           ctx.stroke();
@@ -714,7 +849,7 @@ export function renderStickmanObject(
 
       case 'smile':
       default: {
-        withEyeScale(() => {
+        if (!customEyesDrawn) withEyeScale(() => {
           for (const ex of [-5.2, 5.2]) {
             ctx.save();
             ctx.translate(ex, -2);
@@ -725,7 +860,7 @@ export function renderStickmanObject(
             ctx.restore();
           }
         });
-        withMouthScale(() => {
+        if (!customLipsDrawn) withMouthScale(() => {
           ctx.lineWidth = 2.1;
           ctx.beginPath();
           ctx.arc(0, 4.2, 5.2, 0.2, Math.PI - 0.2);
@@ -755,9 +890,17 @@ export function renderStickmanObject(
     ctx.rotate(tilt);
     const hasCustomCloth = wardrobe.clothStyle !== 'none';
     const w =
-      isRealistic || hasCustomCloth
-        ? Math.max(dims.torsoW, 20)
-        : dims.torsoW;
+      bodyType === 'thin'
+        ? Math.min(dims.torsoW, 13)
+        : bodyType === 'bodybuilder'
+          ? Math.max(dims.torsoW, 28)
+          : bodyType === 'fatty'
+            ? Math.max(dims.torsoW, 30)
+            : bodyType === 'girl'
+              ? 18
+              : isRealistic || hasCustomCloth
+                ? Math.max(dims.torsoW, 20)
+                : dims.torsoW;
     const rad = isRealistic ? 9 : dims.torsoW / 2;
     drawOutfitTorso(
       ctx,
@@ -772,50 +915,36 @@ export function renderStickmanObject(
       isRealistic,
       isOutlineOnly,
       fillAndStroke,
-      t
+      t,
+      bodyType
     );
     ctx.restore();
   };
 
-  const shoulderOffset = (isRealistic ? Math.max(dims.torsoW, 22) : dims.torsoW) * 0.36;
-  const hipOffset = (isRealistic ? Math.max(dims.torsoW, 22) : dims.torsoW) * 0.26;
-
-  // Resolve 2-in-1 Simultaneous Body Motion Combination (base posture/locomotion + overlay action)
-  const rawPrimary: StickmanAction = bodyAction || spec.action;
-  const rawSecondary: StickmanAction | undefined =
-    secondaryBodyAction && secondaryBodyAction !== rawPrimary
-      ? secondaryBodyAction
-      : undefined;
-
-  const OVERLAY_PRIORITY: Partial<Record<StickmanAction, number>> = {
-    thinking: 1,
-    fin_thinking: 1,
-    talking: 1,
-    waving: 2,
-    pointing: 2,
-    presenting: 2,
-    laughing: 2,
-    celebrating: 2,
-    carrying: 2,
-    fin_counting: 2,
-    fin_moneybag: 2,
-    fin_paying: 2,
-    fin_bills: 2,
-    fin_earning: 2,
-    fin_rich: 2,
-    reading: 3,
-  };
-
-  let act: StickmanAction = rawPrimary;
-  let overlayAct: StickmanAction | undefined = rawSecondary;
-  if (rawSecondary) {
-    const p1 = OVERLAY_PRIORITY[rawPrimary] ?? 10;
-    const p2 = OVERLAY_PRIORITY[rawSecondary] ?? 10;
-    if (p1 < p2) {
-      act = rawSecondary;
-      overlayAct = rawPrimary;
-    }
-  }
+  const shoulderOffset =
+    bodyType === 'bodybuilder'
+      ? 15.5
+      : bodyType === 'fatty'
+        ? 12.2
+        : bodyType === 'girl'
+          ? 7.2
+          : bodyType === 'thin'
+            ? 5.2
+            : bodyType === 'child'
+              ? 6.4
+              : (isRealistic ? Math.max(dims.torsoW, 22) : dims.torsoW) * 0.36;
+  const hipOffset =
+    bodyType === 'fatty'
+      ? 11.2
+      : bodyType === 'bodybuilder'
+        ? 8.0
+        : bodyType === 'girl'
+          ? 7.8
+          : bodyType === 'thin'
+            ? 4.6
+            : bodyType === 'child'
+              ? 5.4
+              : (isRealistic ? Math.max(dims.torsoW, 22) : dims.torsoW) * 0.26;
 
   // Reusable open book helper for 'reading' primary or combo overlay
   const drawOpenBook = (bx: number, by: number, tiltAngle = -0.18) => {
@@ -937,6 +1066,7 @@ export function renderStickmanObject(
     ctx.font = 'bold 14px sans-serif';
     ctx.fillText('Zzz', -20, -26 + Math.sin(t * 2) * 3);
     ctx.restore();
+    ctx.restore();
     return true;
   }
 
@@ -976,6 +1106,7 @@ export function renderStickmanObject(
     drawJointedLimb(shX, shY, shX - 10 - dip * 7, 25 + dip * 4, shX - 4, 36, dims.limbW);
     drawUnifiedStickmanHead(shX - 16, shY - 8 - bodyLift * 0.05, 0.2);
     ctx.restore();
+    ctx.restore();
     return true;
   }
 
@@ -1001,6 +1132,7 @@ export function renderStickmanObject(
     // Forearm support on floor
     drawJointedLimb(-18, 13 + pulse, -22, 33, -34, 34, dims.limbW);
     drawUnifiedStickmanHead(-34, 2 + pulse, 0.12);
+    ctx.restore();
     ctx.restore();
     return true;
   }
@@ -1038,6 +1170,7 @@ export function renderStickmanObject(
     drawJointedLimb(shX, shY, shX + 4, shY - 12, headX + 6, headY - 6, dims.limbW);
     drawUnifiedStickmanHead(headX, headY, -torsoAngle * 0.35);
     ctx.restore();
+    ctx.restore();
     return true;
   }
 
@@ -1072,6 +1205,7 @@ export function renderStickmanObject(
 
     drawTorso(0, bodyY - 16, 0);
     drawUnifiedStickmanHead(0, bodyY - 32, 0);
+    ctx.restore();
     ctx.restore();
     return true;
   }
@@ -1115,6 +1249,7 @@ export function renderStickmanObject(
     drawJointedLimb(-4, -18, 12, -14, 26, -6, dims.limbW);
     drawUnifiedStickmanHead(-5, -40, 0.16);
     ctx.restore();
+    ctx.restore();
     return true;
   }
 
@@ -1144,6 +1279,7 @@ export function renderStickmanObject(
     drawTorso(0, -22, 0.18);
     drawJointedLimb(shoulderOffset, -16, 16 + runT * 0.4, -4, 18 + runT * 0.6, 4, dims.limbW);
     drawUnifiedStickmanHead(5, -38, 0.12);
+    ctx.restore();
     ctx.restore();
     return true;
   }
@@ -1182,11 +1318,11 @@ export function renderStickmanObject(
     // Back arm gripping steering wheel
     drawJointedLimb(-8, -14, 6, -6, 20, -10 + steer * 0.5, dims.limbW);
 
-    // Front arm: supports 2-in-1 combo while driving (e.g. waving out window, talking, counting cash)
+    // Front arm: supports 2-in-1 combo while driving (e.g. waving out window, speaking/talking, pointing)
     if (overlayAct === 'waving') {
       const wave = Math.sin(t * 10) * 9;
       drawJointedLimb(-6, -13, 6, -24, 14 + wave * 0.35, -39, dims.limbW);
-    } else if (overlayAct === 'talking') {
+    } else if (overlayAct === 'talking' || overlayAct === 'speaking') {
       const g = Math.sin(t * 9) * 5;
       drawJointedLimb(-6, -13, 8, -7, 18, -12 + g * 0.5, dims.limbW);
     } else if (overlayAct === 'pointing') {
@@ -1196,8 +1332,10 @@ export function renderStickmanObject(
       drawJointedLimb(-6, -13, 8, -4, 23, -5 - steer * 0.6, dims.limbW);
     }
 
-    drawUnifiedStickmanHead(-10, -37, 0.06);
+    const speakNod = isSpeakingMouthActive ? Math.sin(t * 6.5) * 0.045 : 0;
+    drawUnifiedStickmanHead(-10, -37, 0.06 + speakNod);
     drawComboOverlayDecor(-10, -37);
+    ctx.restore();
     ctx.restore();
     return true;
   }
@@ -1225,8 +1363,8 @@ export function renderStickmanObject(
     } else if (overlayAct === 'waving') {
       const wave = Math.sin(t * 10) * 10;
       drawJointedLimb(-10, -14, 14, -22, 20 + wave * 0.35, -38, dims.limbW);
-    } else if (overlayAct === 'talking') {
-      const g = Math.sin(t * 9) * 6;
+    } else if (overlayAct === 'talking' || overlayAct === 'speaking') {
+      const g = Math.sin(t * 8.5) * 5;
       drawJointedLimb(-10, -14, 8, -4, 18, -10 + g, dims.limbW);
     } else if (overlayAct === 'fin_counting') {
       const flip = Math.sin(t * 10) * 2.5;
@@ -1236,8 +1374,10 @@ export function renderStickmanObject(
     } else {
       drawJointedLimb(-10, -14, 4, -2, 16, 4, dims.limbW);
     }
-    drawUnifiedStickmanHead(-12, -37, overlayAct === 'reading' ? 0.12 : 0.05);
+    const sitSpeakNod = isSpeakingMouthActive ? Math.sin(t * 6.5) * 0.045 : 0;
+    drawUnifiedStickmanHead(-12, -37, (overlayAct === 'reading' ? 0.12 : 0.05) + sitSpeakNod);
     drawComboOverlayDecor(-12, -37);
+    ctx.restore();
     ctx.restore();
     return true;
   }
@@ -1282,8 +1422,9 @@ export function renderStickmanObject(
 
     const typeY = Math.sin(t * 16) * 2.5;
     drawJointedLimb(-12, -12, 2, -2, 18, 2 + typeY, dims.limbW);
-    drawUnifiedStickmanHead(-14, -37, 0.12);
+    drawUnifiedStickmanHead(-14, -37, 0.12 + (isSpeakingMouthActive ? Math.sin(t * 6.5) * 0.04 : 0));
     drawComboOverlayDecor(-14, -37);
+    ctx.restore();
     ctx.restore();
     return true;
   }
@@ -1313,8 +1454,9 @@ export function renderStickmanObject(
                 ? Math.abs(Math.sin(t * 8)) * 7
                 : -squatDepth + Math.sin(t * 2.5) * 1.3;
 
+  const elderHunch = bodyType === 'old' ? 0.15 : 0;
   const torsoTilt =
-    act === 'running'
+    (act === 'running'
       ? 0.2
       : act === 'sad' || act === 'fin_broke' || act === 'fin_debt'
         ? 0.18
@@ -1324,7 +1466,7 @@ export function renderStickmanObject(
             ? (squatDepth / 18) * 0.22
             : act === 'dancing'
               ? Math.sin(t * 8) * 0.1
-              : 0;
+              : 0) + elderHunch;
 
   // Goal stairs drawn beneath fin_goal
   if (act === 'fin_goal') {
@@ -1421,6 +1563,10 @@ export function renderStickmanObject(
     drawJointedLimb(-shoulderOffset, -16, -16, -2, 4, -4, dims.limbW);
   } else if (act === 'fin_broke') {
     drawJointedLimb(-shoulderOffset, -16, -22, 0, -16, 12, dims.limbW);
+  } else if (act === 'speaking') {
+    // Expressive natural left-hand speaking gesture
+    const gL = Math.sin(t * 6.8 + 1.2) * 5;
+    drawJointedLimb(-shoulderOffset, -16, -shoulderOffset - 12, -5, -shoulderOffset - 18, -11 + gL, dims.limbW);
   } else if (act === 'fin_debt') {
     drawJointedLimb(-shoulderOffset, -16, -22, -26, -16, -44, dims.limbW);
   } else {
@@ -1449,6 +1595,7 @@ export function renderStickmanObject(
       'waving',
       'pointing',
       'presenting',
+      'speaking',
       'talking',
       'reading',
       'carrying',
@@ -1482,6 +1629,10 @@ export function renderStickmanObject(
   } else if (armAct === 'pointing' || armAct === 'presenting') {
     const reach = Math.sin(t * 5) * 4;
     drawStickLimb(shoulderOffset, -16, 36 + reach, -18, dims.limbW);
+  } else if (armAct === 'speaking') {
+    // Conversational open-hand speaking cadence
+    const gR = Math.sin(t * 7.8) * 6;
+    drawJointedLimb(shoulderOffset, -16, shoulderOffset + 13, -6, shoulderOffset + 20, -13 + gR, dims.limbW);
   } else if (armAct === 'talking') {
     const g = Math.sin(t * 9) * 8;
     drawJointedLimb(shoulderOffset, -16, 22, -6, 30, -14 + g, dims.limbW);
@@ -1727,34 +1878,56 @@ export function renderStickmanObject(
     ctx.beginPath();
     ctx.roundRect(21, -44, 12, 12, 3);
     fillAndStroke(isOutlineOnly ? 'transparent' : '#FACC15', outlineCol);
+  } else if (bodyType === 'old' && (act === 'standing' || act === 'walking')) {
+    // Classic wooden walking cane for Old Age body type when standing/walking
+    const caneSway = act === 'walking' ? Math.sin(t * 7) * 4 : 0;
+    const handX = shoulderOffset + 12 + caneSway;
+    const handY = 6;
+    drawJointedLimb(shoulderOffset, -16, shoulderOffset + 8, -4, handX, handY, dims.limbW);
+    ctx.save();
+    ctx.strokeStyle = isOutlineOnly ? outlineCol : '#78350F';
+    ctx.lineWidth = 3.2;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(handX + 2.5, handY + 1, 4.2, Math.PI, 0);
+    ctx.moveTo(handX + 6.7, handY + 1);
+    ctx.lineTo(handX + 8.5, 50);
+    ctx.stroke();
+    ctx.restore();
   } else {
     drawStickLimb(shoulderOffset, -16, shoulderOffset + 9, 10, dims.limbW);
   }
 
   // --- UNIFIED HEAD & FACE ---
+  const elderHeadX = bodyType === 'old' ? 5 : 0;
+  const childHeadYOffset = bodyType === 'child' ? 4 : bodyType === 'old' ? 2 : 0;
   const headX =
-    act === 'sad' || act === 'fin_broke' || act === 'fin_debt'
+    (act === 'sad' || act === 'fin_broke' || act === 'fin_debt'
       ? 6
       : act === 'running'
         ? 6
-        : 0;
+        : 0) + elderHeadX;
   const headY =
-    act === 'sad' || act === 'fin_broke'
+    (act === 'sad' || act === 'fin_broke'
       ? -34
       : act === 'fin_debt'
         ? -28
-        : -39;
+        : -39) + childHeadYOffset;
+  const speakHeadCadence = isSpeakingMouthActive
+    ? Math.sin(t * 6.5) * 0.055
+    : 0;
   const headTilt =
-    act === 'sad' || act === 'fin_broke'
+    (act === 'sad' || act === 'fin_broke'
       ? 0.2
       : act === 'reading'
         ? 0.14 + Math.sin(t * 3) * 0.03
         : act === 'thinking' || act === 'fin_thinking'
           ? -0.1
-          : torsoTilt * 0.4;
+          : torsoTilt * 0.4) + speakHeadCadence;
   drawUnifiedStickmanHead(headX, headY, headTilt, false);
   drawComboOverlayDecor(headX, headY);
 
+  ctx.restore();
   ctx.restore();
   return true;
 }

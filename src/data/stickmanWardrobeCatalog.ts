@@ -1,6 +1,9 @@
 import {
+  StickmanBodyType,
   StickmanClothStyle,
+  StickmanEyeStyle,
   StickmanHairStyle,
+  StickmanLipStyle,
   StickmanShoeStyle,
   StickmanVarietyGroup,
   StickmanWardrobe,
@@ -238,4 +241,72 @@ export const SHOE_COLOR_PRESETS = [
   '#FACC15',
   '#6D28D9',
   '#06B6D4',
+];
+
+export interface BodyFeatureMeta<T extends string> {
+  id: T;
+  emoji: string;
+  label: string;
+  urdu: string;
+  defaultColor?: string;
+}
+
+export const STICKMAN_BODY_TYPE_OPTIONS: BodyFeatureMeta<StickmanBodyType>[] = [
+  { id: 'default', emoji: '🧍', label: 'Standard', urdu: 'نارمل باڈی' },
+  { id: 'thin', emoji: '🪶', label: 'Thin / Slim', urdu: 'تھن (پتلی باڈی)' },
+  { id: 'bodybuilder', emoji: '💪', label: 'Bodybuilder', urdu: 'باڈی بلڈر' },
+  { id: 'fatty', emoji: '🟠', label: 'Chubby / Fatty', urdu: 'فیٹی (موٹی باڈی)' },
+  { id: 'girl', emoji: '💃', label: 'Girl Shape', urdu: 'گرلز شیپ باڈی' },
+  { id: 'old', emoji: '👴', label: 'Old Age', urdu: 'اولڈ ایج (بزرگ)' },
+  { id: 'child', emoji: '🧒', label: 'Child Body', urdu: 'چائلڈ (بچے کی باڈی)' },
+];
+
+export const STICKMAN_EYE_OPTIONS: BodyFeatureMeta<StickmanEyeStyle>[] = [
+  { id: 'default', emoji: '👀', label: 'Classic', urdu: 'کلاسک آنکھیں', defaultColor: '#0F172A' },
+  { id: 'round', emoji: '👁️', label: 'Big Round', urdu: 'بڑی گول آنکھیں', defaultColor: '#2563EB' },
+  { id: 'almond', emoji: '🧿', label: 'Almond Natural', urdu: 'بادامی آنکھیں', defaultColor: '#451A03' },
+  { id: 'lashes', emoji: '✨', label: 'Long Lashes', urdu: 'لمبی پلکیں (گرلز)', defaultColor: '#1E293B' },
+  { id: 'sharp', emoji: '🦅', label: 'Sharp Intense', urdu: 'تیز آنکھیں', defaultColor: '#0F766E' },
+  { id: 'sleepy', emoji: '😌', label: 'Half-Lidded', urdu: 'نیم بند آنکھیں', defaultColor: '#334155' },
+  { id: 'anime', emoji: '🌟', label: 'Bright Sparkle', urdu: 'چمکدار آنکھیں', defaultColor: '#0284C7' },
+  { id: 'elder', emoji: '🧓', label: 'Old Age Wise', urdu: 'بزرگ آنکھیں', defaultColor: '#475569' },
+  { id: 'glasses', emoji: '👓', label: 'Round Glasses', urdu: 'چشمے والی آنکھیں', defaultColor: '#1E293B' },
+  { id: 'sunglasses', emoji: '🕶️', label: 'Sunglasses', urdu: 'سن گلاسز', defaultColor: '#0F172A' },
+];
+
+export const STICKMAN_LIP_OPTIONS: BodyFeatureMeta<StickmanLipStyle>[] = [
+  { id: 'default', emoji: '🙂', label: 'Classic Line', urdu: 'سادہ ہونٹ', defaultColor: '#0F172A' },
+  { id: 'natural', emoji: '👄', label: 'Natural Lips', urdu: 'نیچرل لپس', defaultColor: '#D9776C' },
+  { id: 'full', emoji: '💋', label: 'Full Plump', urdu: 'بھرے ہوئے ہونٹ', defaultColor: '#C9646A' },
+  { id: 'lipstick', emoji: '💄', label: 'Red Lipstick', urdu: 'ریڈ لپ اسٹک', defaultColor: '#E11D48' },
+  { id: 'soft-pink', emoji: '🌸', label: 'Soft Pink', urdu: 'گلابی ہونٹ', defaultColor: '#F472B6' },
+  { id: 'thin', emoji: '➖', label: 'Thin Subtle', urdu: 'باریک ہونٹ', defaultColor: '#B4534B' },
+  { id: 'bold', emoji: '🗣️', label: 'Bold Expressive', urdu: 'بولڈ ہونٹ', defaultColor: '#BE123C' },
+  { id: 'cute', emoji: '🎀', label: 'Small Cute', urdu: 'کیوٹ چھوٹے ہونٹ', defaultColor: '#FB7185' },
+  { id: 'mustache', emoji: '🥸', label: 'Mustache + Lips', urdu: 'مونچھ اور ہونٹ', defaultColor: '#1E293B' },
+  { id: 'beard-lips', emoji: '🧔', label: 'Beard + Lips', urdu: 'داڑھی اور ہونٹ', defaultColor: '#1E293B' },
+];
+
+export const EYE_COLOR_PRESETS = [
+  '#0F172A',
+  '#451A03',
+  '#2563EB',
+  '#0284C7',
+  '#15803D',
+  '#0F766E',
+  '#9333EA',
+  '#B45309',
+  '#475569',
+];
+
+export const LIP_COLOR_PRESETS = [
+  '#D9776C',
+  '#E11D48',
+  '#DC2626',
+  '#F472B6',
+  '#EC4899',
+  '#9F1239',
+  '#B4534B',
+  '#7C2D12',
+  '#1E293B',
 ];

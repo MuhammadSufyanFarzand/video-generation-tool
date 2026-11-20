@@ -35,6 +35,7 @@ export type StickmanAction =
   | 'jumping'
   | 'sad'
   | 'celebrating'
+  | 'speaking'
   | 'talking'
   | 'working'
   | 'fighting'
@@ -180,6 +181,39 @@ export type StickmanShoeStyle =
   | 'child-rainboots'
   | 'child-lightup';
 
+export type StickmanBodyType =
+  | 'default'
+  | 'thin'
+  | 'bodybuilder'
+  | 'fatty'
+  | 'girl'
+  | 'old'
+  | 'child';
+
+export type StickmanEyeStyle =
+  | 'default'
+  | 'round'
+  | 'almond'
+  | 'lashes'
+  | 'sharp'
+  | 'sleepy'
+  | 'anime'
+  | 'elder'
+  | 'glasses'
+  | 'sunglasses';
+
+export type StickmanLipStyle =
+  | 'default'
+  | 'natural'
+  | 'full'
+  | 'lipstick'
+  | 'soft-pink'
+  | 'thin'
+  | 'bold'
+  | 'cute'
+  | 'mustache'
+  | 'beard-lips';
+
 export interface StickmanWardrobe {
   hairStyle?: StickmanHairStyle;
   hairColor?: string;
@@ -188,6 +222,14 @@ export interface StickmanWardrobe {
   clothSecondaryColor?: string;
   shoeStyle?: StickmanShoeStyle;
   shoeColor?: string;
+  /** Distinct body silhouette / anatomy (Thin, Bodybuilder, Fatty, Girl, Old Age, Child) */
+  bodyType?: StickmanBodyType;
+  /** Distinct eye shape / style */
+  eyeStyle?: StickmanEyeStyle;
+  eyeColor?: string;
+  /** Distinct lip / mouth style */
+  lipStyle?: StickmanLipStyle;
+  lipColor?: string;
 }
 
 export type MotionPreset =

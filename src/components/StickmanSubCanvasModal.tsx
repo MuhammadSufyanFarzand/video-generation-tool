@@ -85,8 +85,9 @@ const COMBO_QUICK_OVERLAYS: {
   urdu: string;
 }[] = [
   { id: 'none', emoji: '➖', label: 'None (Single)', urdu: 'کوئی نہیں (سنگل)' },
+  { id: 'speaking', emoji: '🗣️', label: 'Speak (Moving Mouth)', urdu: 'بولنا (منہ ہلانا)' },
   { id: 'thinking', emoji: '🤔', label: 'Think', urdu: 'سوچنا' },
-  { id: 'talking', emoji: '🗣️', label: 'Talk', urdu: 'بات کرنا' },
+  { id: 'talking', emoji: '💬', label: 'Talk Gesture', urdu: 'بات کرنا' },
   { id: 'reading', emoji: '📖', label: 'Read Book', urdu: 'کتاب پڑھنا' },
   { id: 'fin_thinking', emoji: '💭', label: 'Think Money $', urdu: 'پیسوں کا سوچنا' },
   { id: 'waving', emoji: '👋', label: 'Wave', urdu: 'ہاتھ ہلانا' },

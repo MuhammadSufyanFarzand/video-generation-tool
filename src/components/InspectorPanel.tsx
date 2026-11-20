@@ -29,6 +29,7 @@ import {
   Smile,
   Car,
   Unlink2,
+  User,
 } from 'lucide-react';
 import {
   AspectRatioPreset,
@@ -41,16 +42,22 @@ import {
   MotionPreset,
   SketchStyleMode,
   StickmanAction,
+  StickmanBodyType,
   StickmanClothStyle,
   StickmanExpression,
+  StickmanEyeStyle,
   StickmanHairStyle,
+  StickmanLipStyle,
   StickmanShoeStyle,
   StickmanThickness,
 } from '../types/studio';
 import { STICKMAN_BODY_ACTIONS } from '../engine/renderers/renderStickmen';
 import {
+  STICKMAN_BODY_TYPE_OPTIONS,
   STICKMAN_CLOTH_OPTIONS,
+  STICKMAN_EYE_OPTIONS,
   STICKMAN_HAIR_OPTIONS,
+  STICKMAN_LIP_OPTIONS,
   STICKMAN_SHOE_OPTIONS,
 } from '../data/stickmanWardrobeCatalog';
 
@@ -220,6 +227,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   const bgReplaceInputRef = useRef<HTMLInputElement | null>(null);
   const [replacingBgId, setReplacingBgId] = useState<string | null>(null);
   const [openWardrobeSignal, setOpenWardrobeSignal] = useState<number>(0);
+  const [openBodySectionSignal, setOpenBodySectionSignal] = useState<number>(0);
 
   React.useEffect(() => {
     if (openFaceSignal > 0) {
@@ -375,6 +383,7 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             onQuickAddStickman={onQuickAddStickman}
             onOpenSubCanvasForItem={onOpenSubCanvasForItem}
             openWardrobeSignal={openWardrobeSignal}
+            openBodySectionSignal={openBodySectionSignal}
           />
         ) : (
           <>
@@ -1208,12 +1217,13 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                   </div>
 
                   {/* Quick One-Tap Motions */}
-                  <div className="grid grid-cols-4 gap-1">
+                  <div className="grid grid-cols-3 gap-1">
                     {(
                       [
                         { id: 'standing', label: t('Stand', 'کھڑا') },
                         { id: 'walking', label: t('Walk', 'چلنا') },
                         { id: 'running', label: t('Run', 'دوڑنا') },
+                        { id: 'speaking', label: t('Speak', 'بولنا') },
                         { id: 'sitting', label: t('Sit', 'بیٹھنا') },
                         { id: 'waving', label: t('Wave', 'ہاتھ ہلانا') },
                         { id: 'jumping', label: t('Jump', 'کودنا') },
@@ -1297,6 +1307,114 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                         </button>
                       );
                     })}
+                  </div>
+                </div>
+
+                {/* Dedicated Body Shape, Eyes & Lips Quick Switcher */}
+                <div className="pt-2 border-t border-sky-500/20 space-y-2">
+                  <div className="flex items-center justify-between gap-1">
+                    <span className="flex items-center gap-1 text-[11px] font-semibold text-violet-300">
+                      <User className="w-3.5 h-3.5 text-violet-400" />
+                      <span>{t('Body, Eyes & Lips', 'باڈی، آنکھیں اور ہونٹ')}</span>
+                    </span>
+                    <button
+                      onClick={() => {
+                        setOpenBodySectionSignal((s) => s + 1);
+                        onChangeTab('face-control');
+                      }}
+                      className="text-[10px] text-violet-300 hover:underline cursor-pointer shrink-0"
+                    >
+                      {t('Full Body Studio →', 'مکمل باڈی اسٹوڈیو →')}
+                    </button>
+                  </div>
+
+                  {/* Quick Body Shapes Grid */}
+                  <div className="grid grid-cols-2 gap-1">
+                    {STICKMAN_BODY_TYPE_OPTIONS.map((bt) => {
+                      const active =
+                        (selectedItem.stickmanWardrobe?.bodyType || 'default') ===
+                        bt.id;
+                      return (
+                        <button
+                          key={bt.id}
+                          onClick={() =>
+                            onUpdateItem(selectedItem.instanceId, {
+                              stickmanWardrobe: {
+                                ...(selectedItem.stickmanWardrobe || {}),
+                                bodyType: bt.id as StickmanBodyType,
+                              },
+                            })
+                          }
+                          className={`px-1.5 py-1 rounded text-[10px] font-medium border cursor-pointer flex items-center gap-1 truncate ${
+                            active
+                              ? 'bg-violet-500 text-white font-semibold border-violet-300'
+                              : 'bg-slate-900 border-slate-800 text-slate-200 hover:bg-slate-800'
+                          }`}
+                        >
+                          <span className="text-xs leading-none">{bt.emoji}</span>
+                          <span className="truncate">
+                            {isUrdu ? bt.urdu : bt.label}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Eyes & Lips Dropdowns */}
+                  <div className="space-y-1.5">
+                    <select
+                      value={selectedItem.stickmanWardrobe?.eyeStyle || 'default'}
+                      onChange={(e) => {
+                        const eyeStyle = e.target.value as StickmanEyeStyle;
+                        const meta = STICKMAN_EYE_OPTIONS.find(
+                          (ey) => ey.id === eyeStyle
+                        );
+                        onUpdateItem(selectedItem.instanceId, {
+                          stickmanWardrobe: {
+                            ...(selectedItem.stickmanWardrobe || {}),
+                            eyeStyle,
+                            eyeColor:
+                              meta?.defaultColor ||
+                              selectedItem.stickmanWardrobe?.eyeColor,
+                          },
+                        });
+                      }}
+                      className="w-full px-2 py-1.5 rounded bg-slate-950 border border-slate-700 text-[11px] text-sky-200 font-medium cursor-pointer"
+                    >
+                      {STICKMAN_EYE_OPTIONS.map((ey) => (
+                        <option key={ey.id} value={ey.id}>
+                          {ey.emoji} {t('Eyes:', 'آنکھیں:')}{' '}
+                          {isUrdu ? ey.urdu : ey.label}
+                        </option>
+                      ))}
+                    </select>
+
+                    <select
+                      value={selectedItem.stickmanWardrobe?.lipStyle || 'default'}
+                      onChange={(e) => {
+                        const lipStyle = e.target.value as StickmanLipStyle;
+                        const meta = STICKMAN_LIP_OPTIONS.find(
+                          (lp) => lp.id === lipStyle
+                        );
+                        onUpdateItem(selectedItem.instanceId, {
+                          stickmanWardrobe: {
+                            ...(selectedItem.stickmanWardrobe || {}),
+                            lipStyle,
+                            lipColor:
+                              meta?.defaultColor ||
+                              selectedItem.stickmanWardrobe?.lipColor,
+                          },
+                        });
+                      }}
+                      className="w-full px-2 py-1.5 rounded bg-slate-950 border border-slate-700 text-[11px] text-rose-200 font-medium cursor-pointer"
+                    >
+                      {STICKMAN_LIP_OPTIONS.map((lp) => (
+                        <option key={lp.id} value={lp.id}>
+                          {lp.emoji} {t('Lips:', 'ہونٹ:')}{' '}
+                          {isUrdu ? lp.urdu : lp.label}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                 </div>
 
