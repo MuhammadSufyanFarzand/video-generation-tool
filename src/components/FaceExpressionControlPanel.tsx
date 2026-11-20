@@ -82,6 +82,8 @@ interface FaceExpressionControlPanelProps {
   onOpenSubCanvasForItem?: (item: CanvasSceneItem) => void;
   openWardrobeSignal?: number;
   openBodySectionSignal?: number;
+  isLinkedToFlowStudio?: boolean;
+  onSendToFlowStudio?: (item: CanvasSceneItem) => void;
 }
 
 export const FaceExpressionControlPanel: React.FC<
@@ -97,6 +99,8 @@ export const FaceExpressionControlPanel: React.FC<
   onOpenSubCanvasForItem,
   openWardrobeSignal,
   openBodySectionSignal,
+  isLinkedToFlowStudio = false,
+  onSendToFlowStudio,
 }) => {
   const { isUrdu, t } = useLanguage();
   const [studioMode, setStudioMode] = useState<
@@ -432,13 +436,46 @@ export const FaceExpressionControlPanel: React.FC<
               ))}
             </select>
             <div className="text-[10px] text-emerald-300/90 leading-tight">
-              {t(
-                'Changes apply only to the selected stickman; all others stay independent.',
-                'صرف سلیکٹڈ اسٹک مین کی باڈی اور فیس تبدیل ہوگا، باقی سب علیحدہ رہیں گے۔'
-              )}
+              {isLinkedToFlowStudio
+                ? t(
+                    'Live-linked with Multi-Action Flow Studio — every body, eye, lip, outfit & motion tweak updates your storyboard instantly.',
+                    'ملٹی ایکشن فلو اسٹوڈیو کے ساتھ لائیو لنکڈ — باڈی، آنکھیں، ہونٹ، لباس اور موشن کی ہر تبدیلی فوراً فلو اسٹوڈیو میں اپڈیٹ ہوگی۔'
+                  )
+                : t(
+                    'Changes apply only to the selected stickman; all others stay independent.',
+                    'صرف سلیکٹڈ اسٹک مین کی باڈی اور فیس تبدیل ہوگا، باقی سب علیحدہ رہیں گے۔'
+                  )}
             </div>
           </div>
         </div>
+
+        {/* Bidirectional Link Action: Live Sync Banner OR 1-Click Send/Import into Multi-Action Flow Studio */}
+        {isLinkedToFlowStudio ? (
+          <div className="px-2.5 py-1.5 rounded-lg bg-amber-500/15 border border-amber-400/45 flex items-center justify-between gap-2 text-[11px] text-amber-200 font-medium">
+            <span className="flex items-center gap-1.5 truncate">
+              <GitBranch className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+              <span className="truncate">
+                {t('Synced Live ↔ Multi-Action Flow Studio', 'لائیو لنکڈ ↔ ملٹی ایکشن فلو اسٹوڈیو')}
+              </span>
+            </span>
+          </div>
+        ) : (
+          onSendToFlowStudio &&
+          activeStickman && (
+            <button
+              onClick={() => onSendToFlowStudio(activeStickman)}
+              className="w-full py-2 px-3 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+            >
+              <GitBranch className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">
+                {t(
+                  'Import Character to Multi-Action Flow Studio →',
+                  'اس کردار کو ملٹی ایکشن فلو اسٹوڈیو میں امپورٹ کریں →'
+                )}
+              </span>
+            </button>
+          )
+        )}
 
         {/* Quick Per-Character Switcher Cards when multiple stickmen exist */}
         {stickmenOnStage.length > 1 && (

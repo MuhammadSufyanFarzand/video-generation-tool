@@ -9,14 +9,17 @@ import {
   Download,
   GitBranch,
   Link2,
+  Maximize2,
   Pause,
   Play,
   Plus,
   RotateCcw,
+  Smile,
   Trash2,
   Unlink2,
   UserPlus,
   Users,
+  X,
 } from 'lucide-react';
 import { MOTION_OBJECTS_CATALOG } from '../data/motionObjectsCatalog';
 import { WARDROBE_QUICK_LOOKS } from '../data/stickmanWardrobeCatalog';
@@ -32,6 +35,12 @@ import {
   isVehicleObjectId,
 } from '../engine/vehicleDriverSync';
 import {
+  ChainedStepDescriptor,
+  evaluateChainedStepTransform,
+  getDefaultStepDistance,
+  smoothCruiseCurve,
+} from '../engine/chainedStepMotion';
+import {
   CanvasSceneItem,
   CharacterRenderStyle,
   MotionPreset,
@@ -39,6 +48,7 @@ import {
   StickmanAction,
   StickmanBodyCue,
   StickmanExpression,
+  StickmanFaceControls,
   StickmanThickness,
   StickmanWardrobe,
 } from '../types/studio';
@@ -51,6 +61,10 @@ export interface StudioFlowStep {
   expression: StickmanExpression;
   motionPreset: MotionPreset;
   duration: number;
+  /** Optional vehicle actor ID to board & drive during THIS step only (storyboard Walk -> Run -> Sit in Car!) */
+  mountVehicleActorId?: string;
+  /** Optional normalized stage travel distance (0.08 - 0.55) for moving steps */
+  stepDistance?: number;
 }
 
 export interface StudioFlowActor {
@@ -69,7 +83,8 @@ export interface StudioFlowActor {
   renderStyle: CharacterRenderStyle;
   thickness?: StickmanThickness;
   wardrobe?: StickmanWardrobe;
-  /** If set, this character sits in and drives the target vehicle actor inside the flow */
+  faceControls?: StickmanFaceControls;
+  /** If set, this character sits in and drives the target vehicle actor across the entire flow */
   pairedVehicleActorId?: string;
   seatOffsetX?: number;
   seatOffsetY?: number;
@@ -79,7 +94,18 @@ export interface StudioFlowActor {
 
 interface MultiActionFlowStudioProps {
   canvasItems: CanvasSceneItem[];
+  selectedCanvasItem?: CanvasSceneItem | null;
   defaultSketchStyle: SketchStyleMode;
+  /** Optional controlled state lifted into App.tsx for live bidirectional Face & Body sync */
+  actors?: StudioFlowActor[];
+  onChangeActors?: React.Dispatch<React.SetStateAction<StudioFlowActor[]>>;
+  selectedActorId?: string;
+  onSelectActorId?: (id: string) => void;
+  selectedStepId?: string;
+  onSelectStepId?: (id: string) => void;
+  onOpenFaceBodyStudio?: () => void;
+  onImportSelectedFromFaceBody?: () => void;
+  stageBackgroundUrl?: string | null;
   onCommitFlowToCanvas: (
     actors: StudioFlowActor[],
     mode: 'replace' | 'append'
@@ -167,30 +193,241 @@ const QUICK_HUMANS = [
 const uid = (prefix: string) =>
   `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
 
-/** Exact C²-Continuous smooth cruise easing matching StageViewport */
-function smoothCruise(uRaw: number): { pos: number; vel: number } {
-  const u = Math.max(0, Math.min(1, uRaw));
-  const ramp = 0.14;
-  const cruiseVel = 1 / (1 - ramp);
-  if (u < ramp) {
-    const r = u / ramp;
-    const r2 = r * r;
-    return {
-      pos: Math.max(0, Math.min(1, cruiseVel * ramp * (r2 * r - 0.5 * r2 * r2))),
-      vel: 3 * r2 - 2 * r2 * r,
-    };
-  }
-  if (u > 1 - ramp) {
-    const r = (1 - u) / ramp;
-    const r2 = r * r;
-    return {
-      pos: Math.max(0, Math.min(1, 1 - cruiseVel * ramp * (r2 * r - 0.5 * r2 * r2))),
-      vel: 3 * r2 - 2 * r2 * r,
-    };
-  }
+const DEFAULT_STEP_DURATION = 2.0;
+
+function clampStepDuration(raw: number): number {
+  if (!Number.isFinite(raw)) return DEFAULT_STEP_DURATION;
+  return Math.max(0.2, Math.min(60, Number(raw.toFixed(1))));
+}
+
+/**
+ * Storyboard Preset: Walk -> Continue Running (Zero Snap-Back!) -> Board Parked Car & Drive -> Dismount & Celebrate
+ */
+export function buildWalkRunDriveStoryboardPreset(
+  sketchStyle: SketchStyleMode
+): StudioFlowActor[] {
+  const carId = uid('veh');
+  const heroId = uid('hero');
+  const seat = getVehicleSeatProfile('sports-car');
+  return [
+    {
+      id: carId,
+      objectId: 'sports-car',
+      name: 'Sports Car',
+      urduName: 'اسپورٹس کار',
+      x: 0.56,
+      y: 0.66,
+      scale: 1.42,
+      flipX: false,
+      strokeColor: '#F8FAFC',
+      accentColor: '#F43F5E',
+      sketchStyle,
+      renderStyle: 'stickman',
+      steps: [
+        {
+          id: uid('st'),
+          action: 'standing',
+          expression: 'smile',
+          motionPreset: 'stationary',
+          duration: DEFAULT_STEP_DURATION * 2,
+        },
+        {
+          id: uid('st'),
+          action: 'standing',
+          expression: 'happy',
+          motionPreset: 'move-right',
+          stepDistance: 0.28,
+          duration: DEFAULT_STEP_DURATION,
+        },
+        {
+          id: uid('st'),
+          action: 'standing',
+          expression: 'happy',
+          motionPreset: 'stationary',
+          duration: DEFAULT_STEP_DURATION,
+        },
+      ],
+    },
+    {
+      id: heroId,
+      objectId: 'stickman-med-standing',
+      name: 'Story Stickman',
+      urduName: 'اسٹوری اسٹک مین',
+      x: 0.14,
+      y: 0.65,
+      scale: 1.25,
+      flipX: false,
+      strokeColor: '#F8FAFC',
+      accentColor: '#FFFFFF',
+      sketchStyle,
+      renderStyle: 'stickman',
+      seatOffsetX: seat.offsetX,
+      seatOffsetY: seat.offsetY,
+      driverScale: seat.driverScale,
+      steps: [
+        {
+          id: uid('st'),
+          action: 'walking',
+          secondaryAction: 'speaking',
+          expression: 'smile',
+          motionPreset: 'move-right',
+          stepDistance: 0.18,
+          duration: DEFAULT_STEP_DURATION,
+        },
+        {
+          id: uid('st'),
+          action: 'running',
+          expression: 'happy',
+          motionPreset: 'move-right',
+          stepDistance: 0.24,
+          duration: DEFAULT_STEP_DURATION,
+        },
+        {
+          id: uid('st'),
+          action: 'driving',
+          secondaryAction: 'waving',
+          expression: 'wink',
+          motionPreset: 'move-right',
+          mountVehicleActorId: carId,
+          duration: DEFAULT_STEP_DURATION,
+        },
+        {
+          id: uid('st'),
+          action: 'celebrating',
+          secondaryAction: 'speaking',
+          expression: 'happy',
+          motionPreset: 'stationary',
+          duration: DEFAULT_STEP_DURATION,
+        },
+      ],
+    },
+  ];
+}
+
+export function createInitialFlowActors(
+  sketchStyle: SketchStyleMode
+): StudioFlowActor[] {
+  return buildWalkRunDriveStoryboardPreset(sketchStyle);
+}
+
+/** Convert a Main Stage / Face & Body CanvasSceneItem into a StudioFlowActor preserving ALL customizations */
+export function createStudioActorFromCanvasItem(
+  it: CanvasSceneItem,
+  existingId?: string
+): StudioFlowActor {
+  const cues = it.bodyActionCues || [];
+  const steps: StudioFlowStep[] =
+    cues.length > 0
+      ? [...cues]
+          .sort((a, b) => a.time - b.time)
+          .map((c, idx, arr) => {
+            const nextT = idx < arr.length - 1 ? arr[idx + 1].time : it.endTime;
+            const dur =
+              c.duration ??
+              Math.max(0.5, Number((nextT - c.time).toFixed(1)));
+            return {
+              id: uid('st'),
+              action: c.action,
+              secondaryAction: c.secondaryAction,
+              expression: c.expression || it.faceExpression || 'smile',
+              motionPreset: c.motionPreset || it.motionPreset,
+              stepDistance: c.stepDistance,
+              duration: dur,
+            };
+          })
+      : [
+          {
+            id: uid('st'),
+            action: it.bodyAction || 'walking',
+            secondaryAction: it.secondaryBodyAction,
+            expression: it.faceExpression || 'smile',
+            motionPreset:
+              it.motionPreset === 'stationary' ? 'move-right' : it.motionPreset,
+            stepDistance: 0.2,
+            duration: DEFAULT_STEP_DURATION,
+          },
+          {
+            id: uid('st'),
+            action: 'running',
+            expression: 'happy',
+            motionPreset: 'move-right',
+            stepDistance: 0.24,
+            duration: DEFAULT_STEP_DURATION,
+          },
+        ];
+
   return {
-    pos: Math.max(0, Math.min(1, 0.5 * cruiseVel * ramp + (u - ramp) * cruiseVel)),
-    vel: 1,
+    id: existingId || uid('fb'),
+    sourceInstanceId: it.instanceId,
+    objectId: it.objectId,
+    name: it.label,
+    urduName: it.urduLabel,
+    x: Math.min(0.45, Math.max(0.14, it.x)),
+    y: it.y,
+    scale: it.scale,
+    flipX: it.flipX,
+    strokeColor: it.strokeColor,
+    accentColor: it.accentColor,
+    sketchStyle: it.sketchStyle,
+    renderStyle: it.characterRenderStyle || 'stickman',
+    thickness: it.stickmanBuild,
+    wardrobe: it.stickmanWardrobe ? { ...it.stickmanWardrobe } : undefined,
+    faceControls: it.faceControls ? { ...it.faceControls } : undefined,
+    steps,
+  };
+}
+
+/** Adapter converting a StudioFlowActor into a CanvasSceneItem so FaceExpressionControlPanel can live-edit it */
+export function studioActorToSceneItem(
+  actor: StudioFlowActor,
+  activeStepId?: string
+): CanvasSceneItem {
+  const step =
+    actor.steps.find((s) => s.id === activeStepId) || actor.steps[0];
+  let cursor = 0;
+  const cues: StickmanBodyCue[] = actor.steps.map((s) => {
+    const cue: StickmanBodyCue = {
+      id: s.id,
+      time: Number(cursor.toFixed(2)),
+      duration: s.duration,
+      action: s.action,
+      secondaryAction: s.secondaryAction,
+      expression: s.expression,
+      motionPreset: s.motionPreset,
+      stepDistance: s.stepDistance,
+    };
+    cursor += s.duration;
+    return cue;
+  });
+
+  return {
+    instanceId: actor.id,
+    objectId: actor.objectId,
+    label: actor.name,
+    urduLabel: actor.urduName,
+    trackIndex: 0,
+    x: actor.x,
+    y: actor.y,
+    scale: actor.scale,
+    rotation: 0,
+    flipX: actor.flipX,
+    strokeColor: actor.strokeColor,
+    accentColor: actor.accentColor,
+    strokeWidth: 3.1,
+    sketchStyle: actor.sketchStyle,
+    faceExpression: step?.expression || 'smile',
+    faceControls: actor.faceControls,
+    stickmanBuild: actor.thickness,
+    bodyAction: step?.action || 'standing',
+    secondaryBodyAction: step?.secondaryAction,
+    bodyActionCues: cues,
+    characterRenderStyle: actor.renderStyle,
+    stickmanWardrobe: actor.wardrobe,
+    animSpeed: 1.25,
+    motionPreset: step?.motionPreset || 'stationary',
+    entryEffect: 'fade',
+    startTime: 0,
+    endTime: Math.max(1, cursor),
   };
 }
 
@@ -204,7 +441,7 @@ function buildDriveTogetherPreset(sketchStyle: SketchStyleMode): StudioFlowActor
       objectId: 'sports-car',
       name: 'Sports Car',
       urduName: 'اسپورٹس کار',
-      x: 0.5,
+      x: 0.22,
       y: 0.64,
       scale: 1.45,
       flipX: false,
@@ -218,6 +455,7 @@ function buildDriveTogetherPreset(sketchStyle: SketchStyleMode): StudioFlowActor
           action: 'standing',
           expression: 'smile',
           motionPreset: 'move-right',
+          stepDistance: 0.54,
           duration: 3.5,
         },
         {
@@ -225,6 +463,7 @@ function buildDriveTogetherPreset(sketchStyle: SketchStyleMode): StudioFlowActor
           action: 'standing',
           expression: 'happy',
           motionPreset: 'move-left',
+          stepDistance: 0.54,
           duration: 3.5,
         },
       ],
@@ -234,7 +473,7 @@ function buildDriveTogetherPreset(sketchStyle: SketchStyleMode): StudioFlowActor
       objectId: 'stickman-med-standing',
       name: 'Driver Stickman',
       urduName: 'ڈرائیور اسٹک مین',
-      x: 0.5,
+      x: 0.22,
       y: 0.64,
       scale: 1.1,
       flipX: false,
@@ -278,8 +517,8 @@ function buildHelicopterPilotPreset(sketchStyle: SketchStyleMode): StudioFlowAct
       objectId: 'helicopter',
       name: 'Helicopter',
       urduName: 'ہیلی کاپٹر',
-      x: 0.5,
-      y: 0.44,
+      x: 0.22,
+      y: 0.62,
       scale: 1.45,
       flipX: false,
       strokeColor: '#F8FAFC',
@@ -292,6 +531,7 @@ function buildHelicopterPilotPreset(sketchStyle: SketchStyleMode): StudioFlowAct
           action: 'standing',
           expression: 'smile',
           motionPreset: 'float-up',
+          stepDistance: 0.26,
           duration: 2.5,
         },
         {
@@ -299,6 +539,7 @@ function buildHelicopterPilotPreset(sketchStyle: SketchStyleMode): StudioFlowAct
           action: 'standing',
           expression: 'happy',
           motionPreset: 'move-right',
+          stepDistance: 0.52,
           duration: 4.0,
         },
       ],
@@ -560,19 +801,40 @@ function buildMultiActionStoryPreset(sketchStyle: SketchStyleMode): StudioFlowAc
 
 export const MultiActionFlowStudio: React.FC<MultiActionFlowStudioProps> = ({
   canvasItems,
+  selectedCanvasItem,
   defaultSketchStyle,
+  actors: controlledActors,
+  onChangeActors,
+  selectedActorId: controlledSelectedActorId,
+  onSelectActorId,
+  selectedStepId: controlledSelectedStepId,
+  onSelectStepId,
+  onOpenFaceBodyStudio,
+  onImportSelectedFromFaceBody,
+  stageBackgroundUrl,
   onCommitFlowToCanvas,
   onReturnToStage,
 }) => {
   const { isUrdu, t } = useLanguage();
 
-  const [actors, setActors] = useState<StudioFlowActor[]>(() =>
-    buildDriveTogetherPreset(defaultSketchStyle)
+  const [internalActors, setInternalActors] = useState<StudioFlowActor[]>(() =>
+    createInitialFlowActors(defaultSketchStyle)
   );
-  const [selectedActorId, setSelectedActorId] = useState<string>('');
-  const [selectedStepId, setSelectedStepId] = useState<string>('');
+  const [internalSelectedActorId, setInternalSelectedActorId] = useState<string>('');
+  const [internalSelectedStepId, setInternalSelectedStepId] = useState<string>('');
+
+  const actors = controlledActors ?? internalActors;
+  const setActors: React.Dispatch<React.SetStateAction<StudioFlowActor[]>> =
+    onChangeActors ?? setInternalActors;
+  const selectedActorId = controlledSelectedActorId ?? internalSelectedActorId;
+  const setSelectedActorId = onSelectActorId ?? setInternalSelectedActorId;
+  const selectedStepId = controlledSelectedStepId ?? internalSelectedStepId;
+  const setSelectedStepId = onSelectStepId ?? setInternalSelectedStepId;
+
   const [isPlaying, setIsPlaying] = useState<boolean>(true);
   const [displayTime, setDisplayTime] = useState<number>(0);
+  const [isFullPreviewOpen, setIsFullPreviewOpen] = useState<boolean>(false);
+  const [previewSpeed, setPreviewSpeed] = useState<number>(1);
   const [actionFilter, setActionFilter] = useState<
     'all' | 'basic' | 'exercise' | 'finance'
   >('all');
@@ -580,7 +842,23 @@ export const MultiActionFlowStudio: React.FC<MultiActionFlowStudioProps> = ({
   const [quickHumanChoice, setQuickHumanChoice] = useState<string>('stickman-med-standing');
 
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const fullPreviewCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const bgImgRef = useRef<HTMLImageElement | null>(null);
   const playTimeRef = useRef<number>(0);
+
+  // Preload active stage background image if provided so Full Storyboard Preview shows it too
+  useEffect(() => {
+    if (!stageBackgroundUrl) {
+      bgImgRef.current = null;
+      return;
+    }
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => {
+      bgImgRef.current = img;
+    };
+    img.src = stageBackgroundUrl;
+  }, [stageBackgroundUrl]);
 
   // Keep valid actor & step selected
   const activeActor = useMemo(
@@ -592,7 +870,7 @@ export const MultiActionFlowStudio: React.FC<MultiActionFlowStudioProps> = ({
     if (activeActor && activeActor.id !== selectedActorId) {
       setSelectedActorId(activeActor.id);
     }
-  }, [activeActor, selectedActorId]);
+  }, [activeActor, selectedActorId, setSelectedActorId]);
 
   const activeStep = useMemo(() => {
     if (!activeActor) return null;
@@ -602,6 +880,12 @@ export const MultiActionFlowStudio: React.FC<MultiActionFlowStudioProps> = ({
       null
     );
   }, [activeActor, selectedStepId]);
+
+  useEffect(() => {
+    if (activeStep && activeStep.id !== selectedStepId) {
+      setSelectedStepId(activeStep.id);
+    }
+  }, [activeStep, selectedStepId, setSelectedStepId]);
 
   // Precompute per-actor step timelines & total flow duration
   const actorTimelines = useMemo(() => {
@@ -632,6 +916,8 @@ export const MultiActionFlowStudio: React.FC<MultiActionFlowStudioProps> = ({
     actorTimelines,
     totalFlowDuration,
     isPlaying,
+    previewSpeed,
+    isFullPreviewOpen,
     selectedActorId: activeActor?.id || '',
   });
   studioStateRef.current = {
@@ -639,14 +925,322 @@ export const MultiActionFlowStudio: React.FC<MultiActionFlowStudioProps> = ({
     actorTimelines,
     totalFlowDuration,
     isPlaying,
+    previewSpeed,
+    isFullPreviewOpen,
     selectedActorId: activeActor?.id || '',
   };
 
-  // Single persistent 60 FPS preview engine
+  // Single persistent 60 FPS preview engine driving BOTH mini canvas & Full Storyboard Preview modal!
   useEffect(() => {
     let rafId = 0;
     let lastNow = performance.now();
     let lastUiSync = lastNow;
+
+    type LiveTf = {
+      drawX: number;
+      drawY: number;
+      scaleX: number;
+      scaleY: number;
+      rotDeg: number;
+      flipX: boolean;
+      stepAction: StickmanAction;
+      stepSecondary?: StickmanAction;
+      stepExpr: StickmanExpression;
+      activeMountVehicleId?: string;
+    };
+
+    const drawFlowScene = (
+      ctx: CanvasRenderingContext2D,
+      W: number,
+      H: number,
+      t: number,
+      s: typeof studioStateRef.current,
+      useStageBg: boolean
+    ) => {
+      const hdScale = W / 720;
+
+      ctx.clearRect(0, 0, W, H);
+      ctx.fillStyle = '#090E1A';
+      ctx.fillRect(0, 0, W, H);
+
+      // Optional stage background image in Full Storyboard Preview
+      const bgImg = bgImgRef.current;
+      if (useStageBg && bgImg && bgImg.naturalWidth > 0) {
+        const imgAspect = bgImg.naturalWidth / bgImg.naturalHeight;
+        const canAspect = W / H;
+        let dw = W;
+        let dh = H;
+        let dx = 0;
+        let dy = 0;
+        if (imgAspect > canAspect) {
+          dw = H * imgAspect;
+          dx = (W - dw) / 2;
+        } else {
+          dh = W / imgAspect;
+          dy = (H - dh) / 2;
+        }
+        ctx.save();
+        ctx.globalAlpha = 0.85;
+        ctx.drawImage(bgImg, dx, dy, dw, dh);
+        ctx.restore();
+      } else {
+        // Subtle drafting grid
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
+        ctx.lineWidth = Math.max(1, hdScale);
+        const gridStep = 48 * hdScale;
+        for (let gx = gridStep; gx < W; gx += gridStep) {
+          ctx.beginPath();
+          ctx.moveTo(gx, 0);
+          ctx.lineTo(gx, H);
+          ctx.stroke();
+        }
+        for (let gy = gridStep; gy < H; gy += gridStep) {
+          ctx.beginPath();
+          ctx.moveTo(0, gy);
+          ctx.lineTo(W, gy);
+          ctx.stroke();
+        }
+
+        // Subtle studio horizon floor line
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.22)';
+        ctx.lineWidth = 1.5 * hdScale;
+        ctx.beginPath();
+        ctx.moveTo(40 * hdScale, H * 0.78);
+        ctx.lineTo(W - 40 * hdScale, H * 0.78);
+        ctx.stroke();
+      }
+
+      const timelineById = new Map(s.actorTimelines.map((e) => [e.actor.id, e]));
+
+      // Helper to compute an actor's unmounted transform at ANY time `tAt` (cumulative chained multi-step!)
+      const computeActorTfAt = (
+        entry: (typeof s.actorTimelines)[number],
+        tAt: number,
+        allowVehicleLookup: boolean
+      ): LiveTf => {
+        const { actor, timedSteps } = entry;
+        const curStep =
+          timedSteps.find((st) => tAt >= st.start && tAt < st.end) ||
+          timedSteps[timedSteps.length - 1];
+
+        const baseScale = actor.scale * 0.92 * hdScale;
+
+        if (timedSteps.length > 1) {
+          const descriptors: ChainedStepDescriptor[] = timedSteps.map((st) => ({
+            start: st.start,
+            end: st.end,
+            action: st.action,
+            motionPreset: st.motionPreset,
+            stepDistance: st.stepDistance,
+            mountVehicleId: st.mountVehicleActorId || actor.pairedVehicleActorId,
+          }));
+
+          const chained = evaluateChainedStepTransform({
+            originX: actor.x * W,
+            originY: actor.y * H,
+            baseFlipX: actor.flipX,
+            steps: descriptors,
+            currentTime: tAt,
+            intrinsicTime: tAt,
+            stageWidth: W,
+            stageHeight: H,
+            hdScale,
+            isVehicle: isVehicleObjectId(actor.objectId),
+            resolveVehiclePosAtTime: allowVehicleLookup
+              ? (vehId, timeAt) => {
+                  const vehEntry = timelineById.get(vehId);
+                  if (!vehEntry || vehEntry.actor.id === actor.id) return null;
+                  const vtf = computeActorTfAt(vehEntry, timeAt, false);
+                  return { x: vtf.drawX, y: vtf.drawY, flipX: vtf.flipX };
+                }
+              : undefined,
+          });
+
+          return {
+            drawX: chained.drawX,
+            drawY: chained.drawY,
+            scaleX: baseScale * chained.extraScaleX,
+            scaleY: baseScale * chained.extraScaleY,
+            rotDeg: chained.extraRotationDeg,
+            flipX: chained.flipX,
+            stepAction: curStep?.action || 'standing',
+            stepSecondary: curStep?.secondaryAction,
+            stepExpr: curStep?.expression || 'smile',
+            activeMountVehicleId:
+              curStep?.mountVehicleActorId || actor.pairedVehicleActorId,
+          };
+        }
+
+        // Single-step actor: centered cruise path around (actor.x, actor.y)
+        const stepDur = Math.max(0.2, curStep ? curStep.end - curStep.start : 2);
+        const stepProg = curStep
+          ? Math.max(0, Math.min(1, (tAt - curStep.start) / stepDur))
+          : 0;
+
+        let drawX = actor.x * W;
+        let drawY = actor.y * H;
+        let scaleX = baseScale;
+        let scaleY = baseScale;
+        let rotDeg = 0;
+        let flipX = actor.flipX;
+        const mp = curStep?.motionPreset || 'stationary';
+        const span =
+          (curStep?.stepDistance ??
+            getDefaultStepDistance(mp, curStep?.action, isVehicleObjectId(actor.objectId)) *
+              2.2) * W;
+
+        if (mp === 'move-right') {
+          const { pos, vel } = smoothCruiseCurve(stepProg);
+          drawX = actor.x * W + (pos - 0.5) * Math.max(W * 0.44, span);
+          drawY = actor.y * H + Math.sin(tAt * 4.8) * 1.1 * hdScale * vel;
+          rotDeg = 1.2 * vel;
+          flipX = false;
+        } else if (mp === 'move-left') {
+          const { pos, vel } = smoothCruiseCurve(stepProg);
+          drawX = actor.x * W + (0.5 - pos) * Math.max(W * 0.44, span);
+          drawY = actor.y * H + Math.sin(tAt * 4.8) * 1.1 * hdScale * vel;
+          rotDeg = -1.2 * vel;
+          flipX = true;
+        } else if (mp === 'float-up') {
+          const { pos, vel } = smoothCruiseCurve(stepProg);
+          drawY = actor.y * H + (0.5 - pos) * (H * 0.34);
+          drawX = actor.x * W + Math.sin(tAt * 2.2) * 8 * hdScale * vel;
+          rotDeg = Math.cos(tAt * 2.2) * 2.2 * vel;
+        } else if (mp === 'bounce-in') {
+          const rawSin = Math.abs(Math.sin(tAt * 3.4));
+          drawY = actor.y * H - Math.pow(rawSin, 0.78) * 24 * hdScale;
+          const squash = Math.max(0, 1 - rawSin * 4.5);
+          scaleX *= 1 + squash * 0.08;
+          scaleY *= 1 - squash * 0.08;
+        } else if (mp === 'orbit-pulse') {
+          drawX = actor.x * W + Math.cos(tAt * 2.2) * 26 * hdScale;
+          drawY = actor.y * H + Math.sin(tAt * 2.2) * 14 * hdScale;
+          rotDeg = -Math.sin(tAt * 2.2) * 2.8;
+        }
+
+        return {
+          drawX,
+          drawY,
+          scaleX,
+          scaleY,
+          rotDeg,
+          flipX,
+          stepAction: curStep?.action || 'standing',
+          stepSecondary: curStep?.secondaryAction,
+          stepExpr: curStep?.expression || 'smile',
+          activeMountVehicleId:
+            curStep?.mountVehicleActorId || actor.pairedVehicleActorId,
+        };
+      };
+
+      const baseTransforms = new Map<string, LiveTf>();
+      for (const entry of s.actorTimelines) {
+        baseTransforms.set(entry.actor.id, computeActorTfAt(entry, t, true));
+      }
+
+      // Determine active mounted riders per vehicle at time `t` (whole-flow OR step-level boarding!)
+      const activeMountMap = new Map<string, string>();
+      for (const entry of s.actorTimelines) {
+        const tf = baseTransforms.get(entry.actor.id);
+        const vehId = tf?.activeMountVehicleId;
+        if (vehId && timelineById.has(vehId) && vehId !== entry.actor.id) {
+          activeMountMap.set(entry.actor.id, vehId);
+        }
+      }
+
+      const drawSingleActor = (
+        actor: StudioFlowActor,
+        tf: LiveTf,
+        clipBottomY?: number
+      ) => {
+        ctx.save();
+        ctx.translate(tf.drawX, tf.drawY);
+        ctx.rotate((tf.rotDeg * Math.PI) / 180);
+        ctx.scale(tf.flipX ? -tf.scaleX : tf.scaleX, tf.scaleY);
+
+        if (clipBottomY !== undefined) {
+          ctx.beginPath();
+          ctx.rect(-140, -160, 280, 160 + clipBottomY);
+          ctx.clip();
+        }
+
+        draw2DMotionObject({
+          ctx,
+          objectId: actor.objectId,
+          t,
+          strokeColor: actor.strokeColor,
+          accentColor: actor.accentColor,
+          strokeWidth: 3,
+          sketchStyle: actor.sketchStyle,
+          faceExpression: tf.stepExpr,
+          faceControls: actor.faceControls,
+          stickmanBuild: actor.thickness,
+          bodyAction: tf.stepAction,
+          secondaryBodyAction: tf.stepSecondary,
+          characterRenderStyle: actor.renderStyle,
+          stickmanWardrobe: actor.wardrobe,
+        });
+        ctx.restore();
+      };
+
+      // Render unmounted actors (vehicles + on-foot characters), then immediately render mounted drivers inside each vehicle
+      for (const entry of s.actorTimelines) {
+        const { actor } = entry;
+        if (activeMountMap.has(actor.id)) continue;
+        const tf = baseTransforms.get(actor.id);
+        if (!tf) continue;
+        drawSingleActor(actor, tf);
+
+        const mountedDrivers = s.actorTimelines.filter(
+          (d) => activeMountMap.get(d.actor.id) === actor.id
+        );
+        for (const drvEntry of mountedDrivers) {
+          const drv = drvEntry.actor;
+          const drvTf = baseTransforms.get(drv.id);
+          const seat = getVehicleSeatProfile(actor.objectId);
+          const synced = computeMountedDriverTransform(
+            {
+              instanceId: actor.id,
+              objectId: actor.objectId,
+            } as CanvasSceneItem,
+            {
+              drawX: tf.drawX,
+              drawY: tf.drawY,
+              scaleX: tf.scaleX,
+              scaleY: tf.scaleY,
+              totalRotationDeg: tf.rotDeg,
+              flipX: tf.flipX,
+              alpha: 1,
+              intrinsicTime: t,
+              isWithinTimestamp: true,
+            },
+            {
+              vehicleInstanceId: actor.id,
+              offsetX: drv.seatOffsetX ?? seat.offsetX,
+              offsetY: drv.seatOffsetY ?? seat.offsetY,
+              driverScale: drv.driverScale ?? seat.driverScale,
+              clipLowerBody: seat.clipLowerBody,
+            }
+          );
+
+          drawSingleActor(
+            drv,
+            {
+              drawX: synced.drawX,
+              drawY: synced.drawY,
+              scaleX: synced.scaleX,
+              scaleY: synced.scaleY,
+              rotDeg: synced.totalRotationDeg,
+              flipX: synced.flipX,
+              stepAction: drvTf?.stepAction || 'driving',
+              stepSecondary: drvTf?.stepSecondary,
+              stepExpr: drvTf?.stepExpr || 'happy',
+            },
+            synced.clipLowerBody ? synced.clipBottomY : undefined
+          );
+        }
+      }
+    };
 
     const renderLoop = (now: number) => {
       const dt = Math.min(0.05, Math.max(0, (now - lastNow) / 1000));
@@ -654,7 +1248,7 @@ export const MultiActionFlowStudio: React.FC<MultiActionFlowStudioProps> = ({
 
       const s = studioStateRef.current;
       if (s.isPlaying) {
-        let next = playTimeRef.current + dt;
+        let next = playTimeRef.current + dt * s.previewSpeed;
         if (next >= s.totalFlowDuration) next = 0;
         playTimeRef.current = next;
         if (now - lastUiSync >= 50) {
@@ -663,214 +1257,22 @@ export const MultiActionFlowStudio: React.FC<MultiActionFlowStudioProps> = ({
         }
       }
 
-      const canvas = previewCanvasRef.current;
-      if (canvas) {
-        const ctx = canvas.getContext('2d');
+      const t = playTimeRef.current;
+
+      const miniCanvas = previewCanvasRef.current;
+      if (miniCanvas) {
+        const ctx = miniCanvas.getContext('2d');
         if (ctx) {
-          const W = canvas.width;
-          const H = canvas.height;
-          const t = playTimeRef.current;
+          drawFlowScene(ctx, miniCanvas.width, miniCanvas.height, t, s, false);
+        }
+      }
 
-          ctx.clearRect(0, 0, W, H);
-          ctx.fillStyle = '#090E1A';
-          ctx.fillRect(0, 0, W, H);
-
-          // Subtle drafting grid
-          ctx.strokeStyle = 'rgba(148, 163, 184, 0.08)';
-          ctx.lineWidth = 1;
-          for (let gx = 48; gx < W; gx += 48) {
-            ctx.beginPath();
-            ctx.moveTo(gx, 0);
-            ctx.lineTo(gx, H);
-            ctx.stroke();
-          }
-          for (let gy = 48; gy < H; gy += 48) {
-            ctx.beginPath();
-            ctx.moveTo(0, gy);
-            ctx.lineTo(W, gy);
-            ctx.stroke();
-          }
-
-          // Subtle studio horizon floor line
-          ctx.strokeStyle = 'rgba(56, 189, 248, 0.22)';
-          ctx.lineWidth = 1.5;
-          ctx.beginPath();
-          ctx.moveTo(40, H * 0.78);
-          ctx.lineTo(W - 40, H * 0.78);
-          ctx.stroke();
-
-          // Compute base transforms for all unmounted actors first
-          type LiveTf = {
-            drawX: number;
-            drawY: number;
-            scaleX: number;
-            scaleY: number;
-            rotDeg: number;
-            flipX: boolean;
-            stepAction: StickmanAction;
-            stepSecondary?: StickmanAction;
-            stepExpr: StickmanExpression;
-          };
-
-          const baseTransforms = new Map<string, LiveTf>();
-
-          for (const entry of s.actorTimelines) {
-            const { actor, timedSteps } = entry;
-            if (actor.pairedVehicleActorId) continue;
-
-            const curStep =
-              timedSteps.find((st) => t >= st.start && t < st.end) ||
-              timedSteps[timedSteps.length - 1];
-
-            const stepDur = Math.max(0.2, curStep ? curStep.end - curStep.start : 2);
-            const stepProg = curStep
-              ? Math.max(0, Math.min(1, (t - curStep.start) / stepDur))
-              : 0;
-
-            let drawX = actor.x * W;
-            let drawY = actor.y * H;
-            let scaleX = actor.scale * 0.92;
-            let scaleY = actor.scale * 0.92;
-            let rotDeg = 0;
-            let flipX = actor.flipX;
-
-            const mp = curStep?.motionPreset || 'stationary';
-            if (mp === 'move-right') {
-              const { pos, vel } = smoothCruise(stepProg);
-              drawX = actor.x * W + (pos - 0.5) * (W * 0.56);
-              drawY = actor.y * H + Math.sin(t * 4.8) * 1.1 * vel;
-              rotDeg = 1.2 * vel;
-              flipX = false;
-            } else if (mp === 'move-left') {
-              const { pos, vel } = smoothCruise(stepProg);
-              drawX = actor.x * W + (0.5 - pos) * (W * 0.56);
-              drawY = actor.y * H + Math.sin(t * 4.8) * 1.1 * vel;
-              rotDeg = -1.2 * vel;
-              flipX = true;
-            } else if (mp === 'float-up') {
-              const { pos, vel } = smoothCruise(stepProg);
-              drawY = actor.y * H + (0.5 - pos) * (H * 0.34);
-              drawX = actor.x * W + Math.sin(t * 2.2) * 8 * vel;
-              rotDeg = Math.cos(t * 2.2) * 2.2 * vel;
-            } else if (mp === 'bounce-in') {
-              const rawSin = Math.abs(Math.sin(t * 3.4));
-              drawY = actor.y * H - Math.pow(rawSin, 0.78) * 24;
-              const squash = Math.max(0, 1 - rawSin * 4.5);
-              scaleX *= 1 + squash * 0.08;
-              scaleY *= 1 - squash * 0.08;
-            } else if (mp === 'orbit-pulse') {
-              drawX = actor.x * W + Math.cos(t * 2.2) * 26;
-              drawY = actor.y * H + Math.sin(t * 2.2) * 14;
-              rotDeg = -Math.sin(t * 2.2) * 2.8;
-            }
-
-            baseTransforms.set(actor.id, {
-              drawX,
-              drawY,
-              scaleX,
-              scaleY,
-              rotDeg,
-              flipX,
-              stepAction: curStep?.action || 'standing',
-              stepSecondary: curStep?.secondaryAction,
-              stepExpr: curStep?.expression || 'smile',
-            });
-          }
-
-          // Render vehicles & unmounted actors, then paired drivers locked onto their vehicles
-          const drawSingleActor = (
-            actor: StudioFlowActor,
-            tf: LiveTf,
-            clipBottomY?: number
-          ) => {
-            ctx.save();
-            ctx.translate(tf.drawX, tf.drawY);
-            ctx.rotate((tf.rotDeg * Math.PI) / 180);
-            ctx.scale(tf.flipX ? -tf.scaleX : tf.scaleX, tf.scaleY);
-
-            if (clipBottomY !== undefined) {
-              ctx.beginPath();
-              ctx.rect(-140, -160, 280, 160 + clipBottomY);
-              ctx.clip();
-            }
-
-            draw2DMotionObject({
-              ctx,
-              objectId: actor.objectId,
-              t,
-              strokeColor: actor.strokeColor,
-              accentColor: actor.accentColor,
-              strokeWidth: 3,
-              sketchStyle: actor.sketchStyle,
-              faceExpression: tf.stepExpr,
-              stickmanBuild: actor.thickness,
-              bodyAction: tf.stepAction,
-              secondaryBodyAction: tf.stepSecondary,
-              characterRenderStyle: actor.renderStyle,
-              stickmanWardrobe: actor.wardrobe,
-            });
-            ctx.restore();
-          };
-
-          // Pass 1: all unmounted actors (vehicles & free characters)
-          for (const entry of s.actorTimelines) {
-            const { actor } = entry;
-            if (actor.pairedVehicleActorId) continue;
-            const tf = baseTransforms.get(actor.id);
-            if (!tf) continue;
-            drawSingleActor(actor, tf);
-
-            // Render any drivers paired to this vehicle immediately on top so they sit in/on it cleanly!
-            const mountedDrivers = s.actorTimelines.filter(
-              (d) => d.actor.pairedVehicleActorId === actor.id
-            );
-            for (const drvEntry of mountedDrivers) {
-              const drv = drvEntry.actor;
-              const drvStep =
-                drvEntry.timedSteps.find((st) => t >= st.start && t < st.end) ||
-                drvEntry.timedSteps[drvEntry.timedSteps.length - 1];
-              const seat = getVehicleSeatProfile(actor.objectId);
-              const synced = computeMountedDriverTransform(
-                {
-                  instanceId: actor.id,
-                  objectId: actor.objectId,
-                } as CanvasSceneItem,
-                {
-                  drawX: tf.drawX,
-                  drawY: tf.drawY,
-                  scaleX: tf.scaleX,
-                  scaleY: tf.scaleY,
-                  totalRotationDeg: tf.rotDeg,
-                  flipX: tf.flipX,
-                  alpha: 1,
-                  intrinsicTime: t,
-                  isWithinTimestamp: true,
-                },
-                {
-                  vehicleInstanceId: actor.id,
-                  offsetX: drv.seatOffsetX ?? seat.offsetX,
-                  offsetY: drv.seatOffsetY ?? seat.offsetY,
-                  driverScale: drv.driverScale ?? seat.driverScale,
-                  clipLowerBody: seat.clipLowerBody,
-                }
-              );
-
-              drawSingleActor(
-                drv,
-                {
-                  drawX: synced.drawX,
-                  drawY: synced.drawY,
-                  scaleX: synced.scaleX,
-                  scaleY: synced.scaleY,
-                  rotDeg: synced.totalRotationDeg,
-                  flipX: synced.flipX,
-                  stepAction: drvStep?.action || 'driving',
-                  stepSecondary: drvStep?.secondaryAction,
-                  stepExpr: drvStep?.expression || 'happy',
-                },
-                synced.clipLowerBody ? synced.clipBottomY : undefined
-              );
-            }
+      if (s.isFullPreviewOpen) {
+        const fullCanvas = fullPreviewCanvasRef.current;
+        if (fullCanvas) {
+          const fctx = fullCanvas.getContext('2d');
+          if (fctx) {
+            drawFlowScene(fctx, fullCanvas.width, fullCanvas.height, t, s, true);
           }
         }
       }
@@ -907,6 +1309,10 @@ export const MultiActionFlowStudio: React.FC<MultiActionFlowStudioProps> = ({
                   secondaryAction: c.secondaryAction,
                   expression: c.expression || it.faceExpression || 'smile',
                   motionPreset: c.motionPreset || it.motionPreset,
+                  stepDistance: c.stepDistance,
+                  mountVehicleActorId: c.mountVehicleInstanceId
+                    ? idMap.get(c.mountVehicleInstanceId)
+                    : undefined,
                   duration: dur,
                 };
               })
@@ -939,7 +1345,8 @@ export const MultiActionFlowStudio: React.FC<MultiActionFlowStudioProps> = ({
         sketchStyle: it.sketchStyle,
         renderStyle: it.characterRenderStyle || 'stickman',
         thickness: it.stickmanBuild,
-        wardrobe: it.stickmanWardrobe,
+        wardrobe: it.stickmanWardrobe ? { ...it.stickmanWardrobe } : undefined,
+        faceControls: it.faceControls ? { ...it.faceControls } : undefined,
         pairedVehicleActorId: it.vehicleMount
           ? idMap.get(it.vehicleMount.vehicleInstanceId)
           : undefined,
@@ -989,7 +1396,7 @@ export const MultiActionFlowStudio: React.FC<MultiActionFlowStudioProps> = ({
           action: 'standing',
           expression: 'smile',
           motionPreset: 'move-right',
-          duration: 4.0,
+          duration: DEFAULT_STEP_DURATION,
         },
       ],
     };
@@ -1018,7 +1425,7 @@ export const MultiActionFlowStudio: React.FC<MultiActionFlowStudioProps> = ({
           secondaryAction: 'waving',
           expression: 'happy',
           motionPreset: 'move-right',
-          duration: 4.0,
+          duration: DEFAULT_STEP_DURATION,
         },
       ],
     };
@@ -1051,7 +1458,7 @@ export const MultiActionFlowStudio: React.FC<MultiActionFlowStudioProps> = ({
             action: 'standing',
             expression: 'smile',
             motionPreset: 'move-right',
-            duration: 4.0,
+            duration: DEFAULT_STEP_DURATION,
           },
         ],
       };
@@ -1083,14 +1490,14 @@ export const MultiActionFlowStudio: React.FC<MultiActionFlowStudioProps> = ({
           secondaryAction: 'talking',
           expression: 'smile',
           motionPreset: 'move-right',
-          duration: 2.5,
+          duration: DEFAULT_STEP_DURATION,
         },
         {
           id: uid('st'),
           action: 'celebrating',
           expression: 'happy',
           motionPreset: 'bounce-in',
-          duration: 2.0,
+          duration: DEFAULT_STEP_DURATION,
         },
       ],
     };
@@ -1183,7 +1590,7 @@ export const MultiActionFlowStudio: React.FC<MultiActionFlowStudioProps> = ({
             : undefined,
       expression: 'happy',
       motionPreset: last?.motionPreset || 'stationary',
-      duration: 2.0,
+      duration: DEFAULT_STEP_DURATION,
     };
     updateActor(activeActor.id, { steps: [...activeActor.steps, newStep] });
     setSelectedStepId(newStep.id);
@@ -1194,9 +1601,13 @@ export const MultiActionFlowStudio: React.FC<MultiActionFlowStudioProps> = ({
     patch: Partial<StudioFlowStep>
   ) => {
     if (!activeActor) return;
+    const normalizedPatch: Partial<StudioFlowStep> =
+      patch.duration !== undefined
+        ? { ...patch, duration: clampStepDuration(patch.duration) }
+        : patch;
     updateActor(activeActor.id, {
       steps: activeActor.steps.map((s) =>
-        s.id === stepId ? { ...s, ...patch } : s
+        s.id === stepId ? { ...s, ...normalizedPatch } : s
       ),
     });
   };
@@ -1275,8 +1686,22 @@ export const MultiActionFlowStudio: React.FC<MultiActionFlowStudioProps> = ({
           </div>
         </div>
 
-        {/* Ready Flow Presets + Load From Canvas + Apply CTA */}
+        {/* Ready Storyboard Presets + Full Preview + Apply CTA */}
         <div className="flex items-center gap-1.5 flex-wrap">
+          <button
+            onClick={() => {
+              const p = buildWalkRunDriveStoryboardPreset(defaultSketchStyle);
+              setActors(p);
+              setSelectedActorId(p[1].id);
+              setSelectedStepId(p[1].steps[0].id);
+              playTimeRef.current = 0;
+              setDisplayTime(0);
+              setIsPlaying(true);
+            }}
+            className="px-2.5 py-1 rounded bg-sky-950/80 hover:bg-sky-900 border border-sky-500/50 text-sky-200 text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+          >
+            {t('Walk → Run → Drive Car', 'چلنا ← دوڑنا ← کار چلانا')}
+          </button>
           <button
             onClick={() => {
               const p = buildDriveTogetherPreset(defaultSketchStyle);
@@ -1337,12 +1762,23 @@ export const MultiActionFlowStudio: React.FC<MultiActionFlowStudioProps> = ({
           {canvasItems.length > 0 && (
             <button
               onClick={handleLoadFromCanvas}
-              className="flex items-center gap-1 px-2.5 py-1 rounded bg-sky-950/70 hover:bg-sky-900 border border-sky-500/40 text-sky-200 text-[11px] font-medium cursor-pointer whitespace-nowrap"
+              className="flex items-center gap-1 px-2.5 py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-sky-200 text-[11px] font-medium cursor-pointer whitespace-nowrap"
             >
               <Download className="w-3 h-3" />
-              <span>{t('Load Canvas Objects', 'کینوس سے لوڈ کریں')}</span>
+              <span>{t('Load All Stage', 'پورا اسٹیج لوڈ کریں')}</span>
             </button>
           )}
+
+          <button
+            onClick={() => {
+              setIsFullPreviewOpen(true);
+              setIsPlaying(true);
+            }}
+            className="flex items-center gap-1 px-2.5 py-1 rounded bg-indigo-600 hover:bg-indigo-500 text-white text-[11px] font-semibold cursor-pointer whitespace-nowrap"
+          >
+            <Maximize2 className="w-3 h-3" />
+            <span>{t('Full Preview', 'پورا سین پریویو')}</span>
+          </button>
 
           <button
             onClick={() => onCommitFlowToCanvas(actors, 'append')}
@@ -1423,6 +1859,16 @@ export const MultiActionFlowStudio: React.FC<MultiActionFlowStudioProps> = ({
               <span className="font-mono text-[11px] text-amber-300 tabular-nums shrink-0">
                 {displayTime.toFixed(1)}s / {totalFlowDuration.toFixed(1)}s
               </span>
+              <button
+                onClick={() => {
+                  setIsFullPreviewOpen(true);
+                  setIsPlaying(true);
+                }}
+                className="p-1.5 rounded bg-indigo-600/80 hover:bg-indigo-500 text-white cursor-pointer shrink-0"
+                title={t('Open Full Storyboard Preview', 'پورا اسٹوری بورڈ پریویو کھولیں')}
+              >
+                <Maximize2 className="w-3 h-3" />
+              </button>
             </div>
           </div>
 
@@ -1493,6 +1939,22 @@ export const MultiActionFlowStudio: React.FC<MultiActionFlowStudioProps> = ({
                 <Plus className="w-3.5 h-3.5 text-emerald-400" />
                 <span>{t('Vehicle', 'گاڑی')}</span>
               </button>
+              {onImportSelectedFromFaceBody &&
+                (selectedCanvasItem ||
+                  canvasItems.some((c) => isStickmanObjectId(c.objectId))) && (
+                  <button
+                    onClick={onImportSelectedFromFaceBody}
+                    className="col-span-3 py-1.5 px-2.5 rounded bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/50 text-sky-200 text-[11px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    <Smile className="w-3.5 h-3.5 text-sky-400" />
+                    <span>
+                      {t(
+                        'Import Character from Face & Body Studio',
+                        'فیس اور باڈی اسٹوڈیو سے کردار امپورٹ کریں'
+                      )}
+                    </span>
+                  </button>
+                )}
             </div>
 
             {/* Active Actor Roster List */}
@@ -1647,7 +2109,10 @@ export const MultiActionFlowStudio: React.FC<MultiActionFlowStudioProps> = ({
                         key={ql.id}
                         onClick={() =>
                           updateActor(activeActor.id, {
-                            wardrobe: { ...ql.wardrobe },
+                            wardrobe: {
+                              ...(activeActor.wardrobe || {}),
+                              ...ql.wardrobe,
+                            },
                           })
                         }
                         className="px-1.5 py-1 rounded bg-slate-950 hover:bg-slate-800 border border-slate-800 text-[10px] text-slate-200 truncate cursor-pointer text-left"
@@ -1656,6 +2121,21 @@ export const MultiActionFlowStudio: React.FC<MultiActionFlowStudioProps> = ({
                       </button>
                     ))}
                   </div>
+
+                  {onOpenFaceBodyStudio && (
+                    <button
+                      onClick={onOpenFaceBodyStudio}
+                      className="w-full py-1.5 px-2.5 rounded bg-sky-600/25 hover:bg-sky-600/40 border border-sky-400/50 text-sky-200 text-[11px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Smile className="w-3.5 h-3.5 text-sky-400" />
+                      <span>
+                        {t(
+                          'Live Edit Body, Eyes, Lips & Face →',
+                          'باڈی، آنکھیں، ہونٹ اور فیس لائیو ایڈٹ کریں →'
+                        )}
+                      </span>
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -1952,13 +2432,58 @@ export const MultiActionFlowStudio: React.FC<MultiActionFlowStudioProps> = ({
                             : 'bg-[#0D1322] border-slate-800 hover:border-slate-600'
                         }`}
                       >
-                        <div className="flex items-center justify-between text-[10px] font-mono tabular-nums">
-                          <span className="font-semibold text-amber-300">
+                        <div className="flex items-center justify-between gap-1 text-[10px] font-mono tabular-nums">
+                          <span className="font-semibold text-amber-300 shrink-0">
                             {t(`Step ${idx + 1}`, `اسٹیپ ${idx + 1}`)}
                           </span>
-                          <span className="text-slate-400">
-                            {st.duration.toFixed(1)}s
-                          </span>
+                          {/* Direct Inline Step Duration Control on Every Step Card */}
+                          <div
+                            onClick={(e) => e.stopPropagation()}
+                            className="flex items-center gap-0.5 bg-slate-950 border border-slate-700/80 rounded px-0.5 py-0.5"
+                            title={t(
+                              'Change step duration (default 2.0s)',
+                              'اسٹیپ کا دورانیہ تبدیل کریں (بائی ڈیفالٹ 2.0s)'
+                            )}
+                          >
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleUpdateStep(st.id, {
+                                  duration: st.duration - 0.5,
+                                })
+                              }
+                              className="w-4 h-4 rounded bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white flex items-center justify-center leading-none cursor-pointer"
+                            >
+                              −
+                            </button>
+                            <input
+                              type="number"
+                              min={0.2}
+                              max={60}
+                              step={0.5}
+                              value={st.duration}
+                              onFocus={() => setSelectedStepId(st.id)}
+                              onChange={(e) => {
+                                const parsed = parseFloat(e.target.value);
+                                if (!Number.isNaN(parsed)) {
+                                  handleUpdateStep(st.id, { duration: parsed });
+                                }
+                              }}
+                              className="w-9 bg-transparent text-center text-[10px] font-mono text-amber-200 focus:outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
+                            />
+                            <span className="text-[9px] text-slate-400 pr-0.5">s</span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleUpdateStep(st.id, {
+                                  duration: st.duration + 0.5,
+                                })
+                              }
+                              className="w-4 h-4 rounded bg-slate-900 hover:bg-slate-800 text-slate-300 hover:text-white flex items-center justify-center leading-none cursor-pointer"
+                            >
+                              +
+                            </button>
+                          </div>
                         </div>
 
                         <div className="space-y-0.5">
@@ -1974,9 +2499,23 @@ export const MultiActionFlowStudio: React.FC<MultiActionFlowStudioProps> = ({
                               + {sMeta.emoji} {isUrdu ? sMeta.urdu : sMeta.label}
                             </div>
                           )}
-                          <div className="text-[10px] text-sky-300 truncate">
-                            {isUrdu ? mMeta?.urdu : mMeta?.label}
-                          </div>
+                          {st.mountVehicleActorId ? (
+                            <div className="text-[10px] text-amber-300 font-medium truncate">
+                              🚗{' '}
+                              {(() => {
+                                const veh = actors.find(
+                                  (v) => v.id === st.mountVehicleActorId
+                                );
+                                return veh
+                                  ? `${t('In', 'گاڑی میں:')} ${isUrdu ? veh.urduName : veh.name}`
+                                  : t('In Vehicle', 'گاڑی میں');
+                              })()}
+                            </div>
+                          ) : (
+                            <div className="text-[10px] text-sky-300 truncate">
+                              {isUrdu ? mMeta?.urdu : mMeta?.label}
+                            </div>
+                          )}
                         </div>
 
                         <div className="flex items-center justify-between pt-1.5 border-t border-slate-800">
@@ -2047,19 +2586,61 @@ export const MultiActionFlowStudio: React.FC<MultiActionFlowStudioProps> = ({
             <div className="rounded-lg bg-[#0D1322] border border-slate-800 p-3.5 space-y-3">
               {/* Row A: Duration + Movement Path + Face Expression */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                <label className="block space-y-1">
-                  <span className="text-[11px] font-medium text-slate-300 flex items-center justify-between">
-                    <span>{t('Step Duration', 'اسٹیپ کا دورانیہ')}</span>
-                    <span className="font-mono text-amber-300 tabular-nums">
-                      {activeStep.duration.toFixed(1)}s
+                <div className="space-y-1.5">
+                  <div className="text-[11px] font-medium text-slate-300 flex items-center justify-between gap-2">
+                    <span>
+                      {t('Step Duration (Default 2s)', 'اسٹیپ کا دورانیہ (ڈیفالٹ 2s)')}
                     </span>
-                  </span>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleUpdateStep(activeStep.id, {
+                            duration: activeStep.duration - 0.5,
+                          })
+                        }
+                        className="w-5 h-5 rounded bg-slate-950 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs flex items-center justify-center cursor-pointer"
+                        title={t('Decrease 0.5s', '0.5 سیکنڈ کم کریں')}
+                      >
+                        −
+                      </button>
+                      <input
+                        type="number"
+                        min={0.2}
+                        max={60}
+                        step={0.5}
+                        value={activeStep.duration}
+                        onChange={(e) => {
+                          const parsed = parseFloat(e.target.value);
+                          if (!Number.isNaN(parsed)) {
+                            handleUpdateStep(activeStep.id, {
+                              duration: parsed,
+                            });
+                          }
+                        }}
+                        className="w-14 px-1.5 py-0.5 rounded bg-slate-950 border border-amber-500/50 text-center font-mono text-xs text-amber-300 tabular-nums focus:outline-none focus:border-amber-400"
+                      />
+                      <span className="text-[10px] text-slate-400 font-mono">s</span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleUpdateStep(activeStep.id, {
+                            duration: activeStep.duration + 0.5,
+                          })
+                        }
+                        className="w-5 h-5 rounded bg-slate-950 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs flex items-center justify-center cursor-pointer"
+                        title={t('Increase 0.5s', '0.5 سیکنڈ بڑھائیں')}
+                      >
+                        +
+                      </button>
+                    </div>
+                  </div>
                   <input
                     type="range"
                     min={0.5}
-                    max={8.0}
+                    max={15.0}
                     step={0.5}
-                    value={activeStep.duration}
+                    value={Math.min(15, activeStep.duration)}
                     onChange={(e) =>
                       handleUpdateStep(activeStep.id, {
                         duration: Number(e.target.value),
@@ -2067,7 +2648,28 @@ export const MultiActionFlowStudio: React.FC<MultiActionFlowStudioProps> = ({
                     }
                     className="w-full accent-amber-400 cursor-pointer"
                   />
-                </label>
+                  <div className="flex items-center gap-1">
+                    {[1, 2, 3, 5, 8].map((sec) => {
+                      const isActive = Math.abs(activeStep.duration - sec) < 0.05;
+                      return (
+                        <button
+                          key={sec}
+                          type="button"
+                          onClick={() =>
+                            handleUpdateStep(activeStep.id, { duration: sec })
+                          }
+                          className={`flex-1 py-0.5 rounded text-[10px] font-mono tabular-nums border cursor-pointer transition-colors ${
+                            isActive
+                              ? 'bg-amber-500 text-slate-950 border-amber-300 font-semibold'
+                              : 'bg-slate-950 hover:bg-slate-800 text-slate-300 border-slate-800'
+                          }`}
+                        >
+                          {sec}s
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
 
                 <label className="block space-y-1">
                   <span className="text-[11px] font-medium text-emerald-300 block">
@@ -2075,7 +2677,10 @@ export const MultiActionFlowStudio: React.FC<MultiActionFlowStudioProps> = ({
                   </span>
                   <select
                     value={activeStep.motionPreset}
-                    disabled={Boolean(activeActor.pairedVehicleActorId)}
+                    disabled={
+                      Boolean(activeActor.pairedVehicleActorId) ||
+                      Boolean(activeStep.mountVehicleActorId)
+                    }
                     onChange={(e) =>
                       handleUpdateStep(activeStep.id, {
                         motionPreset: e.target.value as MotionPreset,
@@ -2113,6 +2718,94 @@ export const MultiActionFlowStudio: React.FC<MultiActionFlowStudioProps> = ({
                     </select>
                   </label>
                 )}
+              </div>
+
+              {/* Row A2: Travel Distance (for continuous chained movement) + Per-Step Board Vehicle */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2 border-t border-slate-800/80">
+                {(activeStep.motionPreset === 'move-right' ||
+                  activeStep.motionPreset === 'move-left' ||
+                  activeStep.motionPreset === 'float-up') &&
+                  !activeActor.pairedVehicleActorId &&
+                  !activeStep.mountVehicleActorId && (
+                    <label className="block space-y-1">
+                      <span className="text-[11px] font-medium text-cyan-300 flex items-center justify-between">
+                        <span>
+                          {t(
+                            'Step Travel Distance (Continues From Previous Stop)',
+                            'اسٹیپ کا فاصلہ (پچھلی جگہ سے آگے)'
+                          )}
+                        </span>
+                        <span className="font-mono text-cyan-200 tabular-nums">
+                          {Math.round(
+                            (activeStep.stepDistance ??
+                              getDefaultStepDistance(
+                                activeStep.motionPreset,
+                                activeStep.action,
+                                activeIsVehicle
+                              )) * 100
+                          )}
+                          %
+                        </span>
+                      </span>
+                      <input
+                        type="range"
+                        min={0.08}
+                        max={0.6}
+                        step={0.02}
+                        value={
+                          activeStep.stepDistance ??
+                          getDefaultStepDistance(
+                            activeStep.motionPreset,
+                            activeStep.action,
+                            activeIsVehicle
+                          )
+                        }
+                        onChange={(e) =>
+                          handleUpdateStep(activeStep.id, {
+                            stepDistance: Number(e.target.value),
+                          })
+                        }
+                        className="w-full accent-cyan-400 cursor-pointer"
+                      />
+                    </label>
+                  )}
+
+                {activeIsDriverCapable &&
+                  !activeActor.pairedVehicleActorId &&
+                  vehicleActors.length > 0 && (
+                    <label className="block space-y-1">
+                      <span className="text-[11px] font-medium text-amber-300 flex items-center gap-1.5">
+                        <Car className="w-3.5 h-3.5" />
+                        <span>
+                          {t(
+                            'Board Vehicle in This Step (Storyboard)',
+                            'اس اسٹیپ میں گاڑی میں بیٹھیں (اسٹوری بورڈ)'
+                          )}
+                        </span>
+                      </span>
+                      <select
+                        value={activeStep.mountVehicleActorId || ''}
+                        onChange={(e) => {
+                          const vehId = e.target.value || undefined;
+                          handleUpdateStep(activeStep.id, {
+                            mountVehicleActorId: vehId,
+                            action: vehId ? 'driving' : activeStep.action,
+                          });
+                        }}
+                        className="w-full px-2.5 py-1.5 rounded bg-slate-950 border border-amber-500/40 text-xs text-white cursor-pointer"
+                      >
+                        <option value="">
+                          {t('On Foot (Walk / Run Free)', 'پیدل (بغیر گاڑی)')}
+                        </option>
+                        {vehicleActors.map((v) => (
+                          <option key={v.id} value={v.id}>
+                            {t('Sit in & Drive:', 'بیٹھ کر چلائیں:')}{' '}
+                            {isUrdu ? v.urduName : v.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
               </div>
 
               {/* Row B: Primary Body Action + 2-in-1 Simultaneous Combo (for Characters/Stickmen) */}
@@ -2209,6 +2902,125 @@ export const MultiActionFlowStudio: React.FC<MultiActionFlowStudioProps> = ({
           )}
         </div>
       </div>
+
+      {/* Full-Frame Storyboard Preview Modal */}
+      {isFullPreviewOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setIsFullPreviewOpen(false)}
+        >
+          <div
+            className="w-full max-w-5xl rounded-xl border border-slate-700 bg-[#0A0F1C] overflow-hidden shadow-2xl flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Modal Header */}
+            <div className="px-4 py-2.5 border-b border-slate-800 bg-[#0D1322] flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2 min-w-0">
+                <GitBranch className="w-4 h-4 text-amber-400 shrink-0" />
+                <span className="text-sm font-semibold text-white truncate">
+                  {t('Full Storyboard Preview', 'پورا اسٹوری بورڈ پریویو')}
+                </span>
+                <span className="text-xs font-mono text-amber-300 tabular-nums whitespace-nowrap">
+                  {displayTime.toFixed(1)}s / {totalFlowDuration.toFixed(1)}s
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  onClick={() => {
+                    onCommitFlowToCanvas(actors, 'append');
+                    setIsFullPreviewOpen(false);
+                  }}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded bg-emerald-500 hover:bg-emerald-400 text-slate-950 text-xs font-semibold cursor-pointer whitespace-nowrap"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  <span>{t('Add to Main Canvas', 'مین کینوس پر ایڈ کریں')}</span>
+                </button>
+                <button
+                  onClick={() => setIsFullPreviewOpen(false)}
+                  className="p-1.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 cursor-pointer"
+                  title={t('Close Preview', 'پریویو بند کریں')}
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Crisp Full 1280x720 Storyboard Canvas */}
+            <div className="bg-slate-950 flex items-center justify-center">
+              <canvas
+                ref={fullPreviewCanvasRef}
+                width={1280}
+                height={720}
+                className="w-full max-h-[68vh] aspect-video block object-contain"
+              />
+            </div>
+
+            {/* Full Transport Controls */}
+            <div className="px-4 py-3 border-t border-slate-800 bg-[#0D1322] flex items-center gap-3 flex-wrap">
+              <button
+                onClick={() => setIsPlaying((p) => !p)}
+                className="px-3.5 py-1.5 rounded bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-semibold flex items-center gap-1.5 cursor-pointer shrink-0"
+              >
+                {isPlaying ? (
+                  <>
+                    <Pause className="w-3.5 h-3.5" />
+                    <span>{t('Pause', 'روکیں')}</span>
+                  </>
+                ) : (
+                  <>
+                    <Play className="w-3.5 h-3.5" />
+                    <span>{t('Play', 'چلائیں')}</span>
+                  </>
+                )}
+              </button>
+
+              <button
+                onClick={() => {
+                  playTimeRef.current = 0;
+                  setDisplayTime(0);
+                  setIsPlaying(true);
+                }}
+                className="px-2.5 py-1.5 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-medium flex items-center gap-1 cursor-pointer shrink-0"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>{t('Restart', 'شروع سے')}</span>
+              </button>
+
+              <input
+                type="range"
+                min={0}
+                max={totalFlowDuration}
+                step={0.05}
+                value={Math.min(displayTime, totalFlowDuration)}
+                onChange={(e) => {
+                  const val = Number(e.target.value);
+                  setIsPlaying(false);
+                  playTimeRef.current = val;
+                  setDisplayTime(val);
+                }}
+                className="flex-1 min-w-[160px] accent-amber-400 cursor-pointer"
+              />
+
+              <div className="flex items-center gap-1 shrink-0">
+                {[0.5, 1, 1.5].map((spd) => (
+                  <button
+                    key={spd}
+                    onClick={() => setPreviewSpeed(spd)}
+                    className={`px-2 py-1 rounded text-[11px] font-mono tabular-nums border cursor-pointer ${
+                      previewSpeed === spd
+                        ? 'bg-sky-500 text-slate-950 border-sky-300 font-semibold'
+                        : 'bg-slate-900 text-slate-300 border-slate-700 hover:text-white'
+                    }`}
+                  >
+                    {spd}x
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
@@ -2277,6 +3089,10 @@ export function buildCanvasItemsFromStudioFlow(
         secondaryAction: st.secondaryAction,
         expression: st.expression,
         motionPreset: st.motionPreset,
+        stepDistance: st.stepDistance,
+        mountVehicleInstanceId: st.mountVehicleActorId
+          ? instanceIdByActorId.get(st.mountVehicleActorId)
+          : undefined,
       };
       cursor += st.duration;
       return cue;
@@ -2303,12 +3119,13 @@ export function buildCanvasItemsFromStudioFlow(
       strokeWidth: 3.1,
       sketchStyle: actor.sketchStyle,
       faceExpression: firstStep?.expression || 'smile',
+      faceControls: actor.faceControls ? { ...actor.faceControls } : undefined,
       stickmanBuild: actor.thickness,
       bodyAction: firstStep?.action || (pairedVehId ? 'driving' : undefined),
       secondaryBodyAction: firstStep?.secondaryAction,
       bodyActionCues: cues,
       characterRenderStyle: actor.renderStyle,
-      stickmanWardrobe: actor.wardrobe,
+      stickmanWardrobe: actor.wardrobe ? { ...actor.wardrobe } : undefined,
       animSpeed: 1.25,
       motionPreset: firstStep?.motionPreset || 'stationary',
       entryEffect: 'pop',

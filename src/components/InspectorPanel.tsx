@@ -135,6 +135,16 @@ interface InspectorPanelProps {
   onLoadStoryPreset: (
     presetId: 'city-drive' | 'time-story' | 'voice-explainer'
   ) => void;
+  /** Bidirectional sync overrides when Multi-Action Flow Studio is open */
+  isLinkedToFlowStudio?: boolean;
+  flowStudioFaceItems?: CanvasSceneItem[];
+  selectedFlowStudioFaceItem?: CanvasSceneItem | null;
+  onSelectFlowStudioFaceActor?: (id: string | null) => void;
+  onUpdateFlowStudioFaceActor?: (
+    id: string,
+    patch: Partial<CanvasSceneItem>
+  ) => void;
+  onSendToFlowStudio?: (item: CanvasSceneItem) => void;
 }
 
 const CAMERA_PRESET_OPTIONS: {
@@ -220,6 +230,12 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onChangeTab,
   openFaceSignal,
   onLoadStoryPreset,
+  isLinkedToFlowStudio = false,
+  flowStudioFaceItems,
+  selectedFlowStudioFaceItem,
+  onSelectFlowStudioFaceActor,
+  onUpdateFlowStudioFaceActor,
+  onSendToFlowStudio,
 }) => {
   const { isUrdu, t } = useLanguage();
   const [isMinimized, setIsMinimized] = useState<boolean>(false);
@@ -374,16 +390,34 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
       <div className="flex-1 overflow-y-auto">
         {activeTab === 'face-control' ? (
           <FaceExpressionControlPanel
-            allItems={allItems}
-            selectedItem={selectedItem}
+            allItems={
+              isLinkedToFlowStudio && flowStudioFaceItems
+                ? flowStudioFaceItems
+                : allItems
+            }
+            selectedItem={
+              isLinkedToFlowStudio && flowStudioFaceItems
+                ? selectedFlowStudioFaceItem || null
+                : selectedItem
+            }
             currentTime={currentTime}
             totalDuration={totalDuration}
-            onSelectInstance={onSelectInstance}
-            onUpdateItem={onUpdateItem}
+            onSelectInstance={
+              isLinkedToFlowStudio && onSelectFlowStudioFaceActor
+                ? onSelectFlowStudioFaceActor
+                : onSelectInstance
+            }
+            onUpdateItem={
+              isLinkedToFlowStudio && onUpdateFlowStudioFaceActor
+                ? onUpdateFlowStudioFaceActor
+                : onUpdateItem
+            }
             onQuickAddStickman={onQuickAddStickman}
             onOpenSubCanvasForItem={onOpenSubCanvasForItem}
             openWardrobeSignal={openWardrobeSignal}
             openBodySectionSignal={openBodySectionSignal}
+            isLinkedToFlowStudio={isLinkedToFlowStudio}
+            onSendToFlowStudio={onSendToFlowStudio}
           />
         ) : (
           <>

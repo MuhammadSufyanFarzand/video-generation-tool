@@ -85,6 +85,10 @@ export interface StickmanBodyCue {
   secondaryAction?: StickmanAction;
   expression?: StickmanExpression;
   motionPreset?: MotionPreset;
+  /** Optional vehicle instanceId to board & drive during this specific storyboard step */
+  mountVehicleInstanceId?: string;
+  /** Optional normalized stage travel distance for moving steps (0.08 - 0.55) */
+  stepDistance?: number;
 }
 
 export type StickmanExpression =

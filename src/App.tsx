@@ -33,9 +33,13 @@ import { ObjectLibrarySidebar } from './components/ObjectLibrarySidebar';
 import { StageViewport } from './components/StageViewport';
 import {
   buildCanvasItemsFromStudioFlow,
+  createInitialFlowActors,
+  createStudioActorFromCanvasItem,
   MultiActionFlowStudio,
+  studioActorToSceneItem,
   StudioFlowActor,
 } from './components/MultiActionFlowStudio';
+import { isStickmanObjectId } from './engine/renderers/renderStickmen';
 import {
   buildCuesFromFlowSteps,
   StickmanSubCanvasModal,
@@ -175,6 +179,14 @@ export default function App() {
   const [rightPanelTab, setRightPanelTab] = useState<'inspector' | 'face-control'>('inspector');
   const [canvasWorkspaceView, setCanvasWorkspaceView] = useState<'stage' | 'flow-studio'>('stage');
   const [openFaceSignal, setOpenFaceSignal] = useState<number>(0);
+
+  // Lifted Multi-Action Flow Studio state so Face & Body Studio links LIVE bidirectionally
+  const [flowActors, setFlowActors] = useState<StudioFlowActor[]>(() =>
+    createInitialFlowActors('color-filled')
+  );
+  const [selectedFlowActorId, setSelectedFlowActorId] = useState<string>('');
+  const [selectedFlowStepId, setSelectedFlowStepId] = useState<string>('');
+
   const [subCanvasState, setSubCanvasState] = useState<{
     isOpen: boolean;
     initialObject?: MotionObjectDefinition | null;
@@ -1562,6 +1574,161 @@ export default function App() {
   const selectedItem =
     items.find((i) => i.instanceId === selectedInstanceId) || null;
 
+  // Send/Import a customized character from Face & Body Studio into Multi-Action Flow Studio
+  const handleSendCharacterToFlowStudio = (item: CanvasSceneItem) => {
+    const existing = flowActors.find(
+      (a) => a.sourceInstanceId && a.sourceInstanceId === item.instanceId
+    );
+    const freshActor = existing ? null : createStudioActorFromCanvasItem(item);
+    const targetActorId = existing ? existing.id : freshActor!.id;
+    const targetStepId = existing
+      ? existing.steps[0]?.id || ''
+      : freshActor!.steps[0]?.id || '';
+
+    setFlowActors((prev) => {
+      const existingIdx = prev.findIndex(
+        (a) => a.sourceInstanceId && a.sourceInstanceId === item.instanceId
+      );
+      if (existingIdx >= 0) {
+        const cur = prev[existingIdx];
+        const updated: StudioFlowActor = {
+          ...cur,
+          objectId: item.objectId,
+          name: item.label,
+          urduName: item.urduLabel,
+          scale: item.scale,
+          strokeColor: item.strokeColor,
+          accentColor: item.accentColor,
+          sketchStyle: item.sketchStyle,
+          renderStyle: item.characterRenderStyle || 'stickman',
+          thickness: item.stickmanBuild,
+          wardrobe: item.stickmanWardrobe
+            ? { ...item.stickmanWardrobe }
+            : undefined,
+          faceControls: item.faceControls
+            ? { ...item.faceControls }
+            : undefined,
+        };
+        const next = [...prev];
+        next[existingIdx] = updated;
+        return next;
+      }
+
+      return [...prev, freshActor || createStudioActorFromCanvasItem(item)];
+    });
+
+    setIsPlaying(false);
+    setCanvasWorkspaceView('flow-studio');
+    setRightPanelTab('face-control');
+    setSelectedFlowActorId(targetActorId);
+    setSelectedFlowStepId(targetStepId);
+    showToast(
+      t(
+        `Imported "${item.label}" into Multi-Action Flow Studio — live-synced with Face & Body!`,
+        `"${item.urduLabel}" ملٹی ایکشن فلو اسٹوڈیو میں امپورٹ ہو گیا — فیس اور باڈی کے ساتھ لائیو لنکڈ!`
+      )
+    );
+  };
+
+  // Import the currently selected (or first) character from Main Stage / Face & Body into Flow Studio
+  const handleImportSelectedFromFaceBody = () => {
+    const candidate =
+      (selectedItem && isStickmanObjectId(selectedItem.objectId)
+        ? selectedItem
+        : null) ||
+      items.find((i) => isStickmanObjectId(i.objectId)) ||
+      selectedItem;
+    if (!candidate) return;
+    handleSendCharacterToFlowStudio(candidate);
+  };
+
+  // Apply live edits made inside Face & Body Studio directly to the selected Flow Studio actor
+  const handleUpdateFlowActorFromFaceBody = (
+    actorId: string,
+    patch: Partial<CanvasSceneItem>
+  ) => {
+    setFlowActors((prev) =>
+      prev.map((actor) => {
+        if (actor.id !== actorId) return actor;
+        const targetStepId =
+          selectedFlowStepId && actor.steps.some((s) => s.id === selectedFlowStepId)
+            ? selectedFlowStepId
+            : actor.steps[0]?.id;
+
+        const nextSteps = actor.steps.map((st) => {
+          if (st.id !== targetStepId) return st;
+          return {
+            ...st,
+            action:
+              'bodyAction' in patch && patch.bodyAction
+                ? patch.bodyAction
+                : st.action,
+            secondaryAction:
+              'secondaryBodyAction' in patch
+                ? patch.secondaryBodyAction
+                : st.secondaryAction,
+            expression:
+              'faceExpression' in patch && patch.faceExpression
+                ? patch.faceExpression
+                : st.expression,
+            motionPreset:
+              'motionPreset' in patch && patch.motionPreset
+                ? patch.motionPreset
+                : st.motionPreset,
+          };
+        });
+
+        return {
+          ...actor,
+          strokeColor: patch.strokeColor ?? actor.strokeColor,
+          accentColor: patch.accentColor ?? actor.accentColor,
+          sketchStyle: patch.sketchStyle ?? actor.sketchStyle,
+          renderStyle:
+            'characterRenderStyle' in patch
+              ? patch.characterRenderStyle || 'stickman'
+              : actor.renderStyle,
+          thickness:
+            'stickmanBuild' in patch ? patch.stickmanBuild : actor.thickness,
+          wardrobe:
+            'stickmanWardrobe' in patch ? patch.stickmanWardrobe : actor.wardrobe,
+          faceControls:
+            'faceControls' in patch ? patch.faceControls : actor.faceControls,
+          steps: nextSteps,
+        };
+      })
+    );
+  };
+
+  // Synthetic CanvasSceneItem list representing Flow Studio actors for live Face & Body editing
+  const flowStudioFaceItems = useMemo(
+    () =>
+      flowActors.map((actor) =>
+        studioActorToSceneItem(
+          actor,
+          actor.id === selectedFlowActorId ? selectedFlowStepId : undefined
+        )
+      ),
+    [flowActors, selectedFlowActorId, selectedFlowStepId]
+  );
+
+  const selectedFlowStudioFaceItem = useMemo(() => {
+    const picked = flowStudioFaceItems.find(
+      (it) => it.instanceId === selectedFlowActorId
+    );
+    if (picked && isStickmanObjectId(picked.objectId)) return picked;
+    return (
+      flowStudioFaceItems.find((it) => isStickmanObjectId(it.objectId)) || null
+    );
+  }, [flowStudioFaceItems, selectedFlowActorId]);
+
+  const activeStageBackgroundUrl = useMemo(() => {
+    const activeBg =
+      backgroundClips.find(
+        (bg) => currentTime >= bg.startTime && currentTime <= bg.endTime
+      ) || backgroundClips[0];
+    return activeBg?.imageUrl || null;
+  }, [backgroundClips, currentTime]);
+
   return (
     <div className="h-screen w-screen flex flex-col bg-[#080C14] text-slate-100 overflow-hidden">
       {/* Hidden Audio Element for Voiceover Sync */}
@@ -1773,22 +1940,28 @@ export default function App() {
                     <Camera className="w-3.5 h-3.5 text-cyan-400" />
                     <span>{t('+ Camera', '+ کیمرہ')}</span>
                   </button>
-                  <button
-                    onClick={() => {
-                      setRightPanelTab('face-control');
-                      setOpenFaceSignal((s) => s + 1);
-                    }}
-                    className={`flex items-center gap-1.5 px-2.5 py-1 rounded border font-medium cursor-pointer transition-colors whitespace-nowrap ${
-                      rightPanelTab === 'face-control'
-                        ? 'bg-sky-500 border-sky-300 text-slate-950 font-semibold shadow-sm'
-                        : 'bg-sky-600/25 hover:bg-sky-600/40 border-sky-500/40 text-sky-200'
-                    }`}
-                  >
-                    <Smile className="w-3.5 h-3.5" />
-                    <span>{t('Face & Body', 'فیس و باڈی')}</span>
-                  </button>
                 </>
               )}
+
+              {/* Face & Body Studio button works in BOTH Main Stage AND Multi-Action Flow Studio */}
+              <button
+                onClick={() => {
+                  setRightPanelTab('face-control');
+                  setOpenFaceSignal((s) => s + 1);
+                }}
+                className={`flex items-center gap-1.5 px-2.5 py-1 rounded border font-medium cursor-pointer transition-colors whitespace-nowrap ${
+                  rightPanelTab === 'face-control'
+                    ? 'bg-sky-500 border-sky-300 text-slate-950 font-semibold shadow-sm'
+                    : 'bg-sky-600/25 hover:bg-sky-600/40 border-sky-500/40 text-sky-200'
+                }`}
+              >
+                <Smile className="w-3.5 h-3.5" />
+                <span>
+                  {canvasWorkspaceView === 'flow-studio'
+                    ? t('Face & Body (Synced)', 'فیس و باڈی (لنکڈ)')
+                    : t('Face & Body', 'فیس و باڈی')}
+                </span>
+              </button>
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
@@ -1839,7 +2012,20 @@ export default function App() {
           {canvasWorkspaceView === 'flow-studio' ? (
             <MultiActionFlowStudio
               canvasItems={items}
+              selectedCanvasItem={selectedItem}
               defaultSketchStyle={defaultSketchStyle}
+              actors={flowActors}
+              onChangeActors={setFlowActors}
+              selectedActorId={selectedFlowActorId}
+              onSelectActorId={setSelectedFlowActorId}
+              selectedStepId={selectedFlowStepId}
+              onSelectStepId={setSelectedFlowStepId}
+              onOpenFaceBodyStudio={() => {
+                setRightPanelTab('face-control');
+                setOpenFaceSignal((s) => s + 1);
+              }}
+              onImportSelectedFromFaceBody={handleImportSelectedFromFaceBody}
+              stageBackgroundUrl={activeStageBackgroundUrl}
               onCommitFlowToCanvas={handleCommitMultiActionFlow}
               onReturnToStage={() => setCanvasWorkspaceView('stage')}
             />
@@ -1912,6 +2098,14 @@ export default function App() {
           onChangeTab={setRightPanelTab}
           openFaceSignal={openFaceSignal}
           onLoadStoryPreset={handleLoadStoryPreset}
+          isLinkedToFlowStudio={canvasWorkspaceView === 'flow-studio'}
+          flowStudioFaceItems={flowStudioFaceItems}
+          selectedFlowStudioFaceItem={selectedFlowStudioFaceItem}
+          onSelectFlowStudioFaceActor={(id) => {
+            if (id) setSelectedFlowActorId(id);
+          }}
+          onUpdateFlowStudioFaceActor={handleUpdateFlowActorFromFaceBody}
+          onSendToFlowStudio={handleSendCharacterToFlowStudio}
         />
       </div>
 

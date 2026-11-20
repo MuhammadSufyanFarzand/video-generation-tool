@@ -20,9 +20,15 @@ import {
 } from '../engine/renderers/renderStickmen';
 import {
   computeMountedDriverTransform,
+  getVehicleSeatProfile,
   isDriverCharacterObjectId,
   isVehicleObjectId,
 } from '../engine/vehicleDriverSync';
+import {
+  ChainedStepDescriptor,
+  evaluateChainedStepTransform,
+  smoothCruiseCurve,
+} from '../engine/chainedStepMotion';
 import {
   AspectRatioPreset,
   BackgroundClipItem,
@@ -96,37 +102,9 @@ export function getStageDimensions(aspectRatio: AspectRatioPreset): {
 }
 
 /**
- * Exact C²-Continuous Smooth Cruise Curve:
- * Gently accelerates during the first 14% (zero jerk at start/junction),
- * glides at silky constant velocity across the middle 72%,
- * and smoothly decelerates over the final 14%.
- * Velocity profile on ramp: v(r) = 3r² - 2r³, exact integral F(r) = r³ - 0.5r⁴ (F(1) = 0.5).
- * Returns normalized position [0..1] and normalized speed [0..1] with zero discontinuities.
- */
-function smoothCruiseCurve(uRaw: number): { pos: number; vel: number } {
-  const u = Math.max(0, Math.min(1, uRaw));
-  const ramp = 0.14;
-  const cruiseVel = 1 / (1 - ramp);
-  if (u < ramp) {
-    const r = u / ramp;
-    const r2 = r * r;
-    const pos = cruiseVel * ramp * (r2 * r - 0.5 * r2 * r2);
-    const vel = 3 * r2 - 2 * r2 * r;
-    return { pos: Math.max(0, Math.min(1, pos)), vel };
-  }
-  if (u > 1 - ramp) {
-    const r = (1 - u) / ramp;
-    const r2 = r * r;
-    const pos = 1 - cruiseVel * ramp * (r2 * r - 0.5 * r2 * r2);
-    const vel = 3 * r2 - 2 * r2 * r;
-    return { pos: Math.max(0, Math.min(1, pos)), vel };
-  }
-  const midPos = 0.5 * cruiseVel * ramp + (u - ramp) * cruiseVel;
-  return { pos: Math.max(0, Math.min(1, midPos)), vel: 1 };
-}
-
-/**
- * Computes the animated stage position, scale, natural motion tilt, and opacity of a CanvasSceneItem at a given timestamp
+ * Computes the animated stage position, scale, natural motion tilt, and opacity of a CanvasSceneItem at a given timestamp.
+ * Multi-step items (`bodyActionCues.length > 1`) use cumulative forward chaining so Step N+1 continues
+ * seamlessly from the exact (x, y) where Step N ended (zero snap-back!).
  */
 export function computeItemStageTransform(
   item: CanvasSceneItem,
@@ -135,7 +113,8 @@ export function computeItemStageTransform(
   liveIntrinsicClock: number,
   stageWidth: number,
   stageHeight: number,
-  hdScale: number
+  hdScale: number,
+  allItemsById?: Map<string, CanvasSceneItem>
 ) {
   const duration = Math.max(0.2, item.endTime - item.startTime);
   const isWithinTimestamp =
@@ -160,86 +139,121 @@ export function computeItemStageTransform(
   let extraScaleY = 1;
   let extraRotationDeg = 0;
   let alpha = 1;
-
-  // Resolve active step motionPreset & progress if multi-step flow cues specify per-step paths
-  let activeMotionPreset: MotionPreset = item.motionPreset;
-  let activeProgress = clipProgress;
   let autoDirectionFlip: boolean | null = null;
-  if (item.bodyActionCues && item.bodyActionCues.length > 0) {
-    const sortedCues = [...item.bodyActionCues].sort((a, b) => a.time - b.time);
-    const hasPerStepMotion = sortedCues.some((c) => c.motionPreset !== undefined);
-    if (hasPerStepMotion) {
-      let activeIdx = 0;
-      for (let ci = 0; ci < sortedCues.length; ci++) {
-        if (currentTime >= sortedCues[ci].time - 0.001) {
-          activeIdx = ci;
-        }
-      }
-      const curCue = sortedCues[activeIdx];
-      if (curCue.motionPreset) {
-        activeMotionPreset = curCue.motionPreset;
-        const stepStart = curCue.time;
-        const stepEnd =
-          activeIdx < sortedCues.length - 1
-            ? sortedCues[activeIdx + 1].time
-            : Math.max(stepStart + (curCue.duration || 1), item.endTime);
-        const stepDur = Math.max(0.2, stepEnd - stepStart);
-        activeProgress = Math.max(
-          0,
-          Math.min(1, (currentTime - stepStart) / stepDur)
-        );
-        if (sortedCues.length > 1) {
-          if (curCue.motionPreset === 'move-left') autoDirectionFlip = true;
-          else if (curCue.motionPreset === 'move-right') autoDirectionFlip = false;
-        }
-      }
-    }
-  }
+  let activeMountVehicleId: string | undefined = undefined;
 
-  // Apply movement path consistently using C² smoothCruiseCurve for butter-smooth acceleration, steady glide, and soft stop!
-  if (activeMotionPreset === 'move-right') {
-    const { pos, vel } = smoothCruiseCurve(activeProgress);
-    const travelSpan = stageWidth * 0.48;
-    drawX = item.x * stageWidth + (pos - 0.5) * travelSpan;
-    // Subtle natural road/flight ride & slight forward aerodynamic lean while cruising
-    drawY =
-      item.y * stageHeight + Math.sin(intrinsicTime * 4.8) * 1.2 * hdScale * vel;
-    extraRotationDeg = 1.2 * vel;
-  } else if (activeMotionPreset === 'move-left') {
-    const { pos, vel } = smoothCruiseCurve(activeProgress);
-    const travelSpan = stageWidth * 0.48;
-    drawX = item.x * stageWidth + (0.5 - pos) * travelSpan;
-    drawY =
-      item.y * stageHeight + Math.sin(intrinsicTime * 4.8) * 1.2 * hdScale * vel;
-    extraRotationDeg = -1.2 * vel;
-  } else if (activeMotionPreset === 'float-up') {
-    const { pos, vel } = smoothCruiseCurve(activeProgress);
-    const travelSpan = stageHeight * 0.4;
-    drawY = item.y * stageHeight + (0.5 - pos) * travelSpan;
-    // Gentle buoyant horizontal drift & tilt like a real ascending balloon/helicopter/rocket
-    drawX =
-      item.x * stageWidth + Math.sin(intrinsicTime * 2.2) * 10 * hdScale * vel;
-    extraRotationDeg = Math.cos(intrinsicTime * 2.2) * 2.4 * vel;
-  } else if (activeMotionPreset === 'bounce-in' && (isPlaying || isWithinTimestamp)) {
-    const phase = (isPlaying ? intrinsicTime : activeProgress * duration * item.animSpeed) * 3.2;
-    const rawSin = Math.abs(Math.sin(phase));
-    // Parabolic gravity curve for lifelike hopping + soft landing squash-and-stretch
-    const arc = Math.pow(rawSin, 0.78);
-    const bounceOffset = arc * 26 * hdScale;
-    drawY = item.y * stageHeight - bounceOffset;
-    const impactSquash = Math.max(0, 1 - rawSin * 4.5);
-    extraScaleX = 1 + impactSquash * 0.08;
-    extraScaleY = 1 - impactSquash * 0.08;
-  } else if (activeMotionPreset === 'orbit-pulse' && (isPlaying || isWithinTimestamp)) {
-    const orbitClock = isPlaying
-      ? intrinsicTime * 2.0
-      : activeProgress * duration * item.animSpeed * 2.0;
-    drawX = item.x * stageWidth + Math.cos(orbitClock) * 26 * hdScale;
-    drawY = item.y * stageHeight + Math.sin(orbitClock) * 16 * hdScale;
-    const breathe = 1 + Math.sin(orbitClock * 1.4) * 0.05;
-    extraScaleX = breathe;
-    extraScaleY = breathe;
-    extraRotationDeg = -Math.sin(orbitClock) * 3.0;
+  const sortedCues =
+    item.bodyActionCues && item.bodyActionCues.length > 0
+      ? [...item.bodyActionCues].sort((a, b) => a.time - b.time)
+      : [];
+  const hasChainedMultiStep =
+    sortedCues.length > 1 &&
+    sortedCues.some(
+      (c) => c.motionPreset !== undefined || c.mountVehicleInstanceId !== undefined
+    );
+
+  if (hasChainedMultiStep) {
+    const stepDescriptors: ChainedStepDescriptor[] = sortedCues.map((cue, idx) => {
+      const start = cue.time;
+      const end =
+        idx < sortedCues.length - 1
+          ? sortedCues[idx + 1].time
+          : Math.max(start + (cue.duration || 1), item.endTime);
+      return {
+        start,
+        end,
+        action: cue.action,
+        motionPreset: cue.motionPreset ?? item.motionPreset ?? 'stationary',
+        stepDistance: cue.stepDistance,
+        mountVehicleId: cue.mountVehicleInstanceId,
+      };
+    });
+
+    const chained = evaluateChainedStepTransform({
+      originX: item.x * stageWidth,
+      originY: item.y * stageHeight,
+      baseFlipX: item.flipX,
+      steps: stepDescriptors,
+      currentTime,
+      intrinsicTime,
+      stageWidth,
+      stageHeight,
+      hdScale,
+      isVehicle: isVehicleObjectId(item.objectId),
+      resolveVehiclePosAtTime: allItemsById
+        ? (vehId, tAt) => {
+            const veh = allItemsById.get(vehId);
+            if (!veh || veh.instanceId === item.instanceId) return null;
+            const vehTf = computeItemStageTransform(
+              veh,
+              tAt,
+              isPlaying,
+              liveIntrinsicClock,
+              stageWidth,
+              stageHeight,
+              hdScale
+            );
+            return { x: vehTf.drawX, y: vehTf.drawY, flipX: vehTf.flipX };
+          }
+        : undefined,
+    });
+
+    drawX = chained.drawX;
+    drawY = chained.drawY;
+    extraScaleX = chained.extraScaleX;
+    extraScaleY = chained.extraScaleY;
+    extraRotationDeg = chained.extraRotationDeg;
+    autoDirectionFlip = chained.flipX;
+    activeMountVehicleId = chained.activeMountVehicleId;
+  } else {
+    // Single-step or legacy single-clip motion path (centered travel span around item.x)
+    const activeMotionPreset: MotionPreset =
+      sortedCues[0]?.motionPreset ?? item.motionPreset;
+    activeMountVehicleId = sortedCues[0]?.mountVehicleInstanceId;
+    const activeProgress = clipProgress;
+
+    if (activeMotionPreset === 'move-right') {
+      const { pos, vel } = smoothCruiseCurve(activeProgress);
+      const travelSpan = stageWidth * 0.48;
+      drawX = item.x * stageWidth + (pos - 0.5) * travelSpan;
+      drawY =
+        item.y * stageHeight + Math.sin(intrinsicTime * 4.8) * 1.2 * hdScale * vel;
+      extraRotationDeg = 1.2 * vel;
+    } else if (activeMotionPreset === 'move-left') {
+      const { pos, vel } = smoothCruiseCurve(activeProgress);
+      const travelSpan = stageWidth * 0.48;
+      drawX = item.x * stageWidth + (0.5 - pos) * travelSpan;
+      drawY =
+        item.y * stageHeight + Math.sin(intrinsicTime * 4.8) * 1.2 * hdScale * vel;
+      extraRotationDeg = -1.2 * vel;
+    } else if (activeMotionPreset === 'float-up') {
+      const { pos, vel } = smoothCruiseCurve(activeProgress);
+      const travelSpan = stageHeight * 0.4;
+      drawY = item.y * stageHeight + (0.5 - pos) * travelSpan;
+      drawX =
+        item.x * stageWidth + Math.sin(intrinsicTime * 2.2) * 10 * hdScale * vel;
+      extraRotationDeg = Math.cos(intrinsicTime * 2.2) * 2.4 * vel;
+    } else if (activeMotionPreset === 'bounce-in' && (isPlaying || isWithinTimestamp)) {
+      const phase =
+        (isPlaying ? intrinsicTime : activeProgress * duration * item.animSpeed) * 3.2;
+      const rawSin = Math.abs(Math.sin(phase));
+      const arc = Math.pow(rawSin, 0.78);
+      const bounceOffset = arc * 26 * hdScale;
+      drawY = item.y * stageHeight - bounceOffset;
+      const impactSquash = Math.max(0, 1 - rawSin * 4.5);
+      extraScaleX = 1 + impactSquash * 0.08;
+      extraScaleY = 1 - impactSquash * 0.08;
+    } else if (activeMotionPreset === 'orbit-pulse' && (isPlaying || isWithinTimestamp)) {
+      const orbitClock = isPlaying
+        ? intrinsicTime * 2.0
+        : activeProgress * duration * item.animSpeed * 2.0;
+      drawX = item.x * stageWidth + Math.cos(orbitClock) * 26 * hdScale;
+      drawY = item.y * stageHeight + Math.sin(orbitClock) * 16 * hdScale;
+      const breathe = 1 + Math.sin(orbitClock * 1.4) * 0.05;
+      extraScaleX = breathe;
+      extraScaleY = breathe;
+      extraRotationDeg = -Math.sin(orbitClock) * 3.0;
+    }
   }
 
   // Smooth entry/exit transitions when playing (respecting direction of travel so horizontal movers NEVER jerk vertically!)
@@ -282,6 +296,7 @@ export function computeItemStageTransform(
     alpha,
     intrinsicTime,
     isWithinTimestamp,
+    activeMountVehicleId,
   };
 }
 
@@ -678,7 +693,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({
             ctx.restore();
           }
 
-          // 2. Render each High-Resolution 2D Motion Object (with locked Vehicle + Driver sync!)
+          // 2. Render each High-Resolution 2D Motion Object (supporting both whole-clip & per-step Vehicle Boarding!)
           const itemById = new Map(s.items.map((it) => [it.instanceId, it]));
           const baseTfCache = new Map<
             string,
@@ -695,30 +710,36 @@ export const StageViewport: React.FC<StageViewportProps> = ({
                 liveIntrinsicClock,
                 s.stageWidth,
                 s.stageHeight,
-                s.hdScale
+                s.hdScale,
+                itemById
               )
             );
           }
 
-          // Render unmounted objects first, and render mounted drivers right after their vehicle
+          // Determine active mount vehicle ID per item at `liveTime` (step-level boarding OR whole-clip mount)
+          const activeMountVehByItemId = new Map<string, string>();
+          for (const it of s.items) {
+            const tf = baseTfCache.get(it.instanceId);
+            const targetVehId =
+              tf?.activeMountVehicleId || it.vehicleMount?.vehicleInstanceId;
+            if (targetVehId && itemById.has(targetVehId) && targetVehId !== it.instanceId) {
+              activeMountVehByItemId.set(it.instanceId, targetVehId);
+            }
+          }
+
+          // Render unmounted objects first, and render currently mounted drivers right after their vehicle
           const mountedByVehicle = new Map<string, CanvasSceneItem[]>();
           const orderedRenderList: CanvasSceneItem[] = [];
           for (const it of s.items) {
-            if (
-              it.vehicleMount &&
-              itemById.has(it.vehicleMount.vehicleInstanceId)
-            ) {
-              const list =
-                mountedByVehicle.get(it.vehicleMount.vehicleInstanceId) || [];
+            const vehId = activeMountVehByItemId.get(it.instanceId);
+            if (vehId) {
+              const list = mountedByVehicle.get(vehId) || [];
               list.push(it);
-              mountedByVehicle.set(it.vehicleMount.vehicleInstanceId, list);
+              mountedByVehicle.set(vehId, list);
             }
           }
           for (const it of s.items) {
-            if (
-              it.vehicleMount &&
-              itemById.has(it.vehicleMount.vehicleInstanceId)
-            ) {
+            if (activeMountVehByItemId.has(it.instanceId)) {
               continue;
             }
             orderedRenderList.push(it);
@@ -729,9 +750,8 @@ export const StageViewport: React.FC<StageViewportProps> = ({
           }
 
           for (const item of orderedRenderList) {
-            const mountedVeh = item.vehicleMount
-              ? itemById.get(item.vehicleMount.vehicleInstanceId)
-              : undefined;
+            const activeVehId = activeMountVehByItemId.get(item.instanceId);
+            const mountedVeh = activeVehId ? itemById.get(activeVehId) : undefined;
             const rawTf = baseTfCache.get(item.instanceId)!;
 
             let drawX = rawTf.drawX;
@@ -746,8 +766,20 @@ export const StageViewport: React.FC<StageViewportProps> = ({
             let clipLowerBody = false;
             let clipBottomY = 14;
 
-            if (mountedVeh && item.vehicleMount) {
+            if (mountedVeh) {
               const vehTf = baseTfCache.get(mountedVeh.instanceId)!;
+              const seatProfile = getVehicleSeatProfile(mountedVeh.objectId);
+              const effectiveMount =
+                item.vehicleMount &&
+                item.vehicleMount.vehicleInstanceId === mountedVeh.instanceId
+                  ? item.vehicleMount
+                  : {
+                      vehicleInstanceId: mountedVeh.instanceId,
+                      offsetX: seatProfile.offsetX,
+                      offsetY: seatProfile.offsetY,
+                      driverScale: seatProfile.driverScale,
+                      clipLowerBody: seatProfile.clipLowerBody,
+                    };
               const synced = computeMountedDriverTransform(
                 mountedVeh,
                 {
@@ -761,7 +793,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({
                   intrinsicTime: vehTf.intrinsicTime,
                   isWithinTimestamp: vehTf.isWithinTimestamp,
                 },
-                item.vehicleMount
+                effectiveMount
               );
               drawX = synced.drawX;
               drawY = synced.drawY;
