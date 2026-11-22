@@ -17,6 +17,8 @@ import {
   GitBranch,
   Car,
   Layers,
+  FolderOpen,
+  Save,
 } from 'lucide-react';
 import { MOTION_OBJECTS_CATALOG } from './data/motionObjectsCatalog';
 import {
@@ -50,6 +52,20 @@ import {
   LanguageCornerSwitcher,
   useLanguage,
 } from './context/LanguageContext';
+import { useAuth } from './context/AuthContext';
+import {
+  ProjectsModal,
+  SavedProjectSummary,
+} from './components/ProjectsModal';
+import {
+  downloadProjectJsonFile,
+  loadLocalProjectDraft,
+  prepareBackgroundClipsForSave,
+  ProjectSnapshotV1,
+  readProjectJsonFile,
+  saveLocalProjectDraft,
+  validateProjectSnapshot,
+} from './lib/projectSerializer';
 import {
   AspectRatioPreset,
   AudioTrackData,
@@ -147,6 +163,7 @@ const INITIAL_SCENE_ITEMS: CanvasSceneItem[] = [
 
 export default function App() {
   const { isUrdu, t } = useLanguage();
+  const { user, getIdToken } = useAuth();
   const [items, setItems] = useState<CanvasSceneItem[]>(INITIAL_SCENE_ITEMS);
   const [backgroundClips, setBackgroundClips] = useState<BackgroundClipItem[]>(
     []
@@ -187,6 +204,17 @@ export default function App() {
   const [selectedFlowActorId, setSelectedFlowActorId] = useState<string>('');
   const [selectedFlowStepId, setSelectedFlowStepId] = useState<string>('');
 
+  // Project Persistence & JSON Workspace State (Supabase)
+  const [projectName, setProjectName] = useState<string>('My SketchMotion Story');
+  const [activeCloudProjectId, setActiveCloudProjectId] = useState<string | null>(null);
+  const [autoSaveEnabled, setAutoSaveEnabled] = useState<boolean>(true);
+  const [isProjectsModalOpen, setIsProjectsModalOpen] = useState<boolean>(false);
+  const [savedProjects, setSavedProjects] = useState<SavedProjectSummary[]>([]);
+  const [isLoadingProjects, setIsLoadingProjects] = useState<boolean>(false);
+  const [isSavingProject, setIsSavingProject] = useState<boolean>(false);
+  const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
+  const [projectError, setProjectError] = useState<string | null>(null);
+
   const [subCanvasState, setSubCanvasState] = useState<{
     isOpen: boolean;
     initialObject?: MotionObjectDefinition | null;
@@ -209,6 +237,10 @@ export default function App() {
   const headerBgInputRef = useRef<HTMLInputElement | null>(null);
   const micRecorderRef = useRef<MediaRecorder | null>(null);
   const micChunksRef = useRef<Blob[]>([]);
+  const isHydratingProjectRef = useRef<boolean>(false);
+  const hasRestoredLocalDraftRef = useRef<boolean>(false);
+  const lastRestoredUserUidRef = useRef<string | null>(null);
+  const isAutoSavingCloudRef = useRef<boolean>(false);
 
   const showToast = (msg: string) => {
     setStatusBanner(msg);
@@ -216,6 +248,423 @@ export default function App() {
       setStatusBanner((prev) => (prev === msg ? null : prev));
     }, 4000);
   };
+
+  // Build complete JSON snapshot of the entire studio (Stage + Timeline + Backgrounds + Camera + Flow Studio)
+  const buildCurrentSnapshot = async (
+    overrideName?: string
+  ): Promise<ProjectSnapshotV1> => {
+    const persistentBgClips = await prepareBackgroundClipsForSave(backgroundClips);
+    const trimmedName = (overrideName ?? projectName).trim() || 'Untitled Project';
+    return {
+      schemaVersion: 1,
+      savedAt: new Date().toISOString(),
+      projectName: trimmedName,
+      stage: {
+        items,
+        backgroundClips: persistentBgClips,
+        cameraClips,
+        trackCount,
+        aspectRatio,
+        defaultSketchStyle,
+        backgroundConfig,
+        totalDuration,
+        currentTime: Number(currentTimeRef.current.toFixed(2)),
+        selectedInstanceId,
+        selectedBgClipId,
+        selectedCameraClipId,
+        appendSequentially,
+        showAllWhenPaused,
+      },
+      workspace: {
+        canvasWorkspaceView,
+        rightPanelTab,
+      },
+      flowStudio: {
+        actors: flowActors,
+        selectedActorId: selectedFlowActorId,
+        selectedStepId: selectedFlowStepId,
+      },
+    };
+  };
+
+  // Restore exact studio state from a validated JSON snapshot
+  const applyProjectSnapshot = (
+    snapshot: ProjectSnapshotV1,
+    cloudId: string | null
+  ) => {
+    isHydratingProjectRef.current = true;
+    setIsPlaying(false);
+    setProjectName(snapshot.projectName);
+    setActiveCloudProjectId(cloudId);
+    setItems(snapshot.stage.items);
+    setBackgroundClips(snapshot.stage.backgroundClips);
+    setCameraClips(snapshot.stage.cameraClips);
+    setTrackCount(snapshot.stage.trackCount);
+    setAspectRatio(snapshot.stage.aspectRatio);
+    setDefaultSketchStyle(snapshot.stage.defaultSketchStyle);
+    setBackgroundConfig(snapshot.stage.backgroundConfig);
+    setTotalDuration(snapshot.stage.totalDuration);
+    currentTimeRef.current = snapshot.stage.currentTime;
+    setCurrentTime(snapshot.stage.currentTime);
+    setSelectedInstanceId(snapshot.stage.selectedInstanceId);
+    setSelectedBgClipId(snapshot.stage.selectedBgClipId);
+    setSelectedCameraClipId(snapshot.stage.selectedCameraClipId);
+    setAppendSequentially(snapshot.stage.appendSequentially);
+    setShowAllWhenPaused(snapshot.stage.showAllWhenPaused);
+    setCanvasWorkspaceView(snapshot.workspace.canvasWorkspaceView);
+    setRightPanelTab(snapshot.workspace.rightPanelTab);
+    setFlowActors(
+      snapshot.flowStudio.actors.length > 0
+        ? snapshot.flowStudio.actors
+        : createInitialFlowActors(snapshot.stage.defaultSketchStyle)
+    );
+    setSelectedFlowActorId(snapshot.flowStudio.selectedActorId);
+    setSelectedFlowStepId(snapshot.flowStudio.selectedStepId);
+    setLastSavedAt(snapshot.savedAt);
+    setProjectError(null);
+
+    window.setTimeout(() => {
+      isHydratingProjectRef.current = false;
+    }, 350);
+  };
+
+  const authedFetch = async (url: string, init: RequestInit = {}) => {
+    const token = await getIdToken();
+    if (!token) {
+      throw new Error(
+        t('Please sign in first to save or load cloud projects.', 'کلاؤڈ پروجیکٹس کے لیے پہلے سائن ان کریں۔')
+      );
+    }
+    const headers = new Headers(init.headers);
+    headers.set('Authorization', `Bearer ${token}`);
+    if (init.body && !headers.has('Content-Type')) {
+      headers.set('Content-Type', 'application/json');
+    }
+    return fetch(url, { ...init, headers });
+  };
+
+  const fetchSavedProjectsList = async () => {
+    if (!user) return;
+    setIsLoadingProjects(true);
+    setProjectError(null);
+    try {
+      const res = await authedFetch('/api/projects');
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to load saved projects');
+      }
+      setSavedProjects(Array.isArray(data.projects) ? data.projects : []);
+    } catch (err: unknown) {
+      setProjectError(
+        err instanceof Error ? err.message : 'Unable to fetch projects'
+      );
+    } finally {
+      setIsLoadingProjects(false);
+    }
+  };
+
+  const handleSaveProject = async (
+    mode: 'update-or-create' | 'save-as-new' = 'update-or-create'
+  ) => {
+    if (!user) {
+      setIsProjectsModalOpen(true);
+      return;
+    }
+    setIsSavingProject(true);
+    setProjectError(null);
+    try {
+      const snapshot = await buildCurrentSnapshot();
+      const shouldUpdate =
+        mode === 'update-or-create' && activeCloudProjectId !== null;
+      const endpoint = shouldUpdate
+        ? `/api/projects/${activeCloudProjectId}`
+        : '/api/projects';
+      const method = shouldUpdate ? 'PUT' : 'POST';
+
+      const res = await authedFetch(endpoint, {
+        method,
+        body: JSON.stringify({
+          title: snapshot.projectName,
+          aspectRatio: snapshot.stage.aspectRatio,
+          itemCount: snapshot.stage.items.length,
+          durationSec: snapshot.stage.totalDuration,
+          projectJson: snapshot,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to save project');
+      }
+      const saved = data.project;
+      const newCloudId: string = String(saved.id);
+      setActiveCloudProjectId(newCloudId);
+      setLastSavedAt(saved.updatedAt || snapshot.savedAt);
+      saveLocalProjectDraft(snapshot, newCloudId);
+      await fetchSavedProjectsList();
+      showToast(
+        t(
+          `Saved "${snapshot.projectName}" to Supabase!`,
+          `"${snapshot.projectName}" Supabase میں محفوظ ہو گیا!`
+        )
+      );
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error ? err.message : 'Failed to save project';
+      setProjectError(msg);
+      showToast(msg);
+    } finally {
+      setIsSavingProject(false);
+    }
+  };
+
+  const handleOpenCloudProject = async (projectId: string) => {
+    setProjectError(null);
+    try {
+      const res = await authedFetch(`/api/projects/${projectId}`);
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to open project');
+      }
+      const valid = validateProjectSnapshot(data.project?.projectJson);
+      if (!valid) {
+        throw new Error(
+          t('Saved project format is invalid.', 'محفوظ پروجیکٹ کا فارمیٹ درست نہیں ہے۔')
+        );
+      }
+      applyProjectSnapshot(valid, String(data.project.id));
+      saveLocalProjectDraft(valid, String(data.project.id));
+      showToast(
+        t(
+          `Restored "${valid.projectName}" right where you left off!`,
+          `"${valid.projectName}" بالکل وہیں سے اوپن ہو گیا جہاں چھوڑا تھا!`
+        )
+      );
+    } catch (err: unknown) {
+      setProjectError(
+        err instanceof Error ? err.message : 'Unable to open project'
+      );
+    }
+  };
+
+  const handleDeleteCloudProject = async (projectId: string) => {
+    setProjectError(null);
+    try {
+      const res = await authedFetch(`/api/projects/${projectId}`, {
+        method: 'DELETE',
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data.error || 'Failed to delete project');
+      }
+      setSavedProjects((prev) => prev.filter((p) => p.id !== projectId));
+      if (activeCloudProjectId === projectId) {
+        setActiveCloudProjectId(null);
+      }
+      showToast(t('Project deleted', 'پروجیکٹ حذف کر دیا گیا'));
+    } catch (err: unknown) {
+      setProjectError(
+        err instanceof Error ? err.message : 'Unable to delete project'
+      );
+    }
+  };
+
+  const handleDownloadJsonFile = async () => {
+    try {
+      const snapshot = await buildCurrentSnapshot();
+      downloadProjectJsonFile(snapshot);
+      saveLocalProjectDraft(snapshot, activeCloudProjectId);
+      setLastSavedAt(snapshot.savedAt);
+      showToast(
+        t(
+          `Downloaded "${snapshot.projectName}.sketchmotion.json"`,
+          `"${snapshot.projectName}.sketchmotion.json" فائل ڈاؤن لوڈ ہو گئی!`
+        )
+      );
+    } catch {
+      showToast(t('Could not export JSON file.', 'JSON فائل ایکسپورٹ نہ ہو سکی۔'));
+    }
+  };
+
+  const handleImportJsonFile = async (file: File) => {
+    setProjectError(null);
+    const valid = await readProjectJsonFile(file);
+    if (!valid) {
+      setProjectError(
+        t(
+          'Invalid SketchMotion JSON file. Please select a valid .sketchmotion.json file.',
+          'غلط JSON فائل ہے۔ براہ کرم درست .sketchmotion.json فائل منتخب کریں۔'
+        )
+      );
+      return;
+    }
+    applyProjectSnapshot(valid, null);
+    saveLocalProjectDraft(valid, null);
+    setIsProjectsModalOpen(false);
+    showToast(
+      t(
+        `Opened "${valid.projectName}" from JSON file!`,
+        `JSON فائل سے "${valid.projectName}" مکمل ٹائم لائن کے ساتھ اوپن ہو گیا!`
+      )
+    );
+  };
+
+  const handleStartNewBlankProject = () => {
+    isHydratingProjectRef.current = true;
+    setIsPlaying(false);
+    setProjectName('New SketchMotion Story');
+    setActiveCloudProjectId(null);
+    setItems([]);
+    setBackgroundClips([]);
+    setCameraClips([]);
+    setTrackCount(3);
+    setSelectedInstanceId(null);
+    setSelectedBgClipId(null);
+    setSelectedCameraClipId(null);
+    setTotalDuration(12);
+    currentTimeRef.current = 0;
+    setCurrentTime(0);
+    setCanvasWorkspaceView('stage');
+    setFlowActors(createInitialFlowActors(defaultSketchStyle));
+    setSelectedFlowActorId('');
+    setSelectedFlowStepId('');
+    setLastSavedAt(null);
+    setProjectError(null);
+    window.setTimeout(() => {
+      isHydratingProjectRef.current = false;
+    }, 350);
+    showToast(t('Started a new blank project', 'نیا خالی پروجیکٹ شروع کر دیا گیا'));
+  };
+
+  // Restore local draft seamlessly on initial page load so work-in-progress never vanishes on refresh
+  useEffect(() => {
+    if (hasRestoredLocalDraftRef.current) return;
+    hasRestoredLocalDraftRef.current = true;
+    const draft = loadLocalProjectDraft();
+    if (draft) {
+      applyProjectSnapshot(draft.snapshot, draft.activeCloudProjectId);
+    }
+  }, []);
+
+  // Automatically restore user's latest saved cloud project upon Google sign-in
+  useEffect(() => {
+    if (!user) {
+      lastRestoredUserUidRef.current = null;
+      setSavedProjects([]);
+      return;
+    }
+    if (lastRestoredUserUidRef.current === user.uid) return;
+    lastRestoredUserUidRef.current = user.uid;
+
+    let cancelled = false;
+    (async () => {
+      await fetchSavedProjectsList();
+      try {
+        const res = await authedFetch('/api/projects/latest');
+        if (!res.ok || cancelled) return;
+        const data = await res.json();
+        if (cancelled || !data.project?.projectJson) return;
+        const valid = validateProjectSnapshot(data.project.projectJson);
+        if (!valid || cancelled) return;
+        applyProjectSnapshot(valid, String(data.project.id));
+        saveLocalProjectDraft(valid, String(data.project.id));
+        showToast(
+          t(
+            `Resumed "${valid.projectName}" from Supabase right where you left off`,
+            `"${valid.projectName}" Supabase سے بالکل وہیں سے ریزیوم ہو گیا جہاں آپ نے چھوڑا تھا`
+          )
+        );
+      } catch {
+        // Silent fallback to current local workspace
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.uid]);
+
+  // Continuous debounced Auto-Save (local draft ~1.2s + Supabase sync ~2.6s when signed in)
+  useEffect(() => {
+    if (isHydratingProjectRef.current) return;
+
+    const localTimer = window.setTimeout(async () => {
+      if (isHydratingProjectRef.current) return;
+      const snapshot = await buildCurrentSnapshot();
+      saveLocalProjectDraft(snapshot, activeCloudProjectId);
+    }, 1200);
+
+    let cloudTimer: number | undefined;
+    if (user && autoSaveEnabled && activeCloudProjectId !== null) {
+      cloudTimer = window.setTimeout(async () => {
+        if (isHydratingProjectRef.current || isAutoSavingCloudRef.current) {
+          return;
+        }
+        isAutoSavingCloudRef.current = true;
+        try {
+          const snapshot = await buildCurrentSnapshot();
+          const res = await authedFetch(`/api/projects/${activeCloudProjectId}`, {
+            method: 'PUT',
+            body: JSON.stringify({
+              title: snapshot.projectName,
+              aspectRatio: snapshot.stage.aspectRatio,
+              itemCount: snapshot.stage.items.length,
+              durationSec: snapshot.stage.totalDuration,
+              projectJson: snapshot,
+            }),
+          });
+          if (res.ok) {
+            const data = await res.json();
+            const savedAt = data.project?.updatedAt || snapshot.savedAt;
+            setLastSavedAt(savedAt);
+            setSavedProjects((prev) =>
+              prev.map((p) =>
+                p.id === activeCloudProjectId
+                  ? {
+                      ...p,
+                      title: snapshot.projectName,
+                      aspectRatio: snapshot.stage.aspectRatio,
+                      itemCount: snapshot.stage.items.length,
+                      durationSec: snapshot.stage.totalDuration,
+                      updatedAt: savedAt,
+                    }
+                  : p
+              )
+            );
+          }
+        } catch {
+          // Silent background auto-save retry on next edit
+        } finally {
+          isAutoSavingCloudRef.current = false;
+        }
+      }, 2600);
+    }
+
+    return () => {
+      window.clearTimeout(localTimer);
+      if (cloudTimer !== undefined) window.clearTimeout(cloudTimer);
+    };
+  }, [
+    user,
+    autoSaveEnabled,
+    activeCloudProjectId,
+    projectName,
+    items,
+    backgroundClips,
+    cameraClips,
+    trackCount,
+    aspectRatio,
+    defaultSketchStyle,
+    backgroundConfig,
+    totalDuration,
+    canvasWorkspaceView,
+    rightPanelTab,
+    flowActors,
+    selectedFlowActorId,
+    selectedFlowStepId,
+    selectedInstanceId,
+    appendSequentially,
+    showAllWhenPaused,
+  ]);
 
   useEffect(() => {
     const audioEl = audioElementRef.current;
@@ -1816,8 +2265,33 @@ export default function App() {
           </button>
         </nav>
 
-        {/* Zone 3: Export Action + Compact Top-Right Corner Language Switcher Icon */}
+        {/* Zone 3: Projects/Save + Export Action + Compact Top-Right Corner Language Switcher Icon */}
         <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setIsProjectsModalOpen(true)}
+            className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 font-medium text-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+            title={t('Open Saved Projects & JSON Workspace', 'سیو پروجیکٹس اور JSON فائلز اوپن کریں')}
+          >
+            <FolderOpen className="w-3.5 h-3.5 text-sky-400" />
+            <span>{t('Projects', 'پروجیکٹس')}</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={isSavingProject}
+            onClick={() => handleSaveProject('update-or-create')}
+            className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-emerald-300 font-medium text-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
+            title={t('Save Project JSON', 'پروجیکٹ JSON سیو کریں')}
+          >
+            {isSavingProject ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : (
+              <Save className="w-3.5 h-3.5" />
+            )}
+            <span>{t('Save', 'سیو')}</span>
+          </button>
+
           <button
             onClick={handleExportVideo}
             disabled={isExportingVideo}
@@ -2201,6 +2675,29 @@ export default function App() {
         defaultSketchStyle={defaultSketchStyle}
         onClose={() => setSubCanvasState({ isOpen: false })}
         onCommit={handleCommitSubCanvas}
+      />
+
+      {/* Saved Projects, Cloud PostgreSQL JSON Persistence & Local .json File Import/Export Modal */}
+      <ProjectsModal
+        isOpen={isProjectsModalOpen}
+        onClose={() => setIsProjectsModalOpen(false)}
+        projectName={projectName}
+        onChangeProjectName={setProjectName}
+        activeCloudProjectId={activeCloudProjectId}
+        autoSaveEnabled={autoSaveEnabled}
+        onToggleAutoSave={setAutoSaveEnabled}
+        isSaving={isSavingProject}
+        lastSavedAt={lastSavedAt}
+        savedProjects={savedProjects}
+        isLoadingProjects={isLoadingProjects}
+        projectError={projectError}
+        onSaveProject={handleSaveProject}
+        onOpenCloudProject={handleOpenCloudProject}
+        onDeleteCloudProject={handleDeleteCloudProject}
+        onRefreshProjects={fetchSavedProjectsList}
+        onDownloadJsonFile={handleDownloadJsonFile}
+        onImportJsonFile={handleImportJsonFile}
+        onStartNewBlankProject={handleStartNewBlankProject}
       />
     </div>
   );
