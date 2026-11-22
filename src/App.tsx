@@ -330,17 +330,14 @@ export default function App() {
 
   const authedFetch = async (url: string, init: RequestInit = {}) => {
     const token = await getIdToken();
-    if (!token) {
-      throw new Error(
-        t('Please sign in first to save or load cloud projects.', 'کلاؤڈ پروجیکٹس کے لیے پہلے سائن ان کریں۔')
-      );
-    }
     const headers = new Headers(init.headers);
-    headers.set('Authorization', `Bearer ${token}`);
+    if (token) {
+      headers.set('Authorization', `Bearer ${token}`);
+    }
     if (init.body && !headers.has('Content-Type')) {
       headers.set('Content-Type', 'application/json');
     }
-    return fetch(url, { ...init, headers });
+    return fetch(url, { ...init, credentials: 'include', headers });
   };
 
   const fetchSavedProjectsList = async () => {

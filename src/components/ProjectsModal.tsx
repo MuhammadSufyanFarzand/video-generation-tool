@@ -15,6 +15,7 @@ import {
   Save,
   Trash2,
   Upload,
+  UserPlus,
   X,
 } from 'lucide-react';
 import { useLanguage } from '../context/LanguageContext';
@@ -74,13 +75,34 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
   onStartNewBlankProject,
 }) => {
   const { t } = useLanguage();
-  const { user, isLoadingAuth, authError, signInWithGoogle, signOutUser } =
-    useAuth();
+  const {
+    user,
+    isLoadingAuth,
+    isSubmittingAuth,
+    authError,
+    clearAuthError,
+    signInWithEmail,
+    signUpWithEmail,
+    signOutUser,
+  } = useAuth();
   const jsonFileInputRef = useRef<HTMLInputElement | null>(null);
   const [openingId, setOpeningId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signin');
+  const [emailInput, setEmailInput] = useState<string>('');
+  const [passwordInput, setPasswordInput] = useState<string>('');
+  const [nameInput, setNameInput] = useState<string>('');
 
   if (!isOpen) return null;
+
+  const handleAuthSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (authMode === 'signup') {
+      await signUpWithEmail(emailInput, passwordInput, nameInput);
+    } else {
+      await signInWithEmail(emailInput, passwordInput);
+    }
+  };
 
   const formatTimestamp = (iso: string) => {
     try {
@@ -301,21 +323,101 @@ export const ProjectsModal: React.FC<ProjectsModalProps> = ({
                 <span>{t('Checking account...', 'اکاؤنٹ چیک ہو رہا ہے...')}</span>
               </div>
             ) : !user ? (
-              <div className="py-6 px-4 rounded-lg bg-slate-950/80 border border-slate-800 text-center space-y-3">
-                <p className="text-xs text-slate-300 max-w-md mx-auto leading-relaxed">
-                  {t(
-                    'Sign in with Google to save your complete timeline, characters, backgrounds, camera moves, and flow studio in Supabase JSON format and resume right where you left off from any session.',
-                    'گوگل کے ساتھ سائن ان کریں تاکہ آپ کا پورا پروجیکٹ (ٹائم لائن، کردار، بیک گراؤنڈز، کیمرہ اور فلو اسٹوڈیو) Supabase میں JSON فارمیٹ میں محفوظ رہے اور جب بھی کھولیں بالکل وہیں سے شروع ہو جہاں چھوڑا تھا۔'
-                  )}
-                </p>
-                <button
-                  type="button"
-                  onClick={signInWithGoogle}
-                  className="px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs inline-flex items-center gap-2 cursor-pointer"
+              <div className="p-4 rounded-lg bg-slate-950/80 border border-slate-800 space-y-3.5">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <p className="text-xs text-slate-300 leading-relaxed">
+                    {t(
+                      'Sign in to your Supabase account to save your complete JSON project and resume right where you left off.',
+                      'اپنے Supabase اکاؤنٹ میں سائن ان کریں تاکہ آپ کا پورا پروجیکٹ JSON فارمیٹ میں محفوظ رہے اور وہیں سے شروع ہو جہاں چھوڑا تھا۔'
+                    )}
+                  </p>
+                  <div className="flex items-center p-0.5 rounded-md bg-slate-900 border border-slate-800 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuthMode('signin');
+                        clearAuthError();
+                      }}
+                      className={`px-2.5 py-1 rounded text-[11px] font-medium cursor-pointer transition-colors ${
+                        authMode === 'signin'
+                          ? 'bg-amber-500 text-slate-950 font-semibold'
+                          : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {t('Sign In', 'سائن ان')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAuthMode('signup');
+                        clearAuthError();
+                      }}
+                      className={`px-2.5 py-1 rounded text-[11px] font-medium cursor-pointer transition-colors ${
+                        authMode === 'signup'
+                          ? 'bg-amber-500 text-slate-950 font-semibold'
+                          : 'text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {t('Create Account', 'نیا اکاؤنٹ')}
+                    </button>
+                  </div>
+                </div>
+
+                <form
+                  onSubmit={handleAuthSubmit}
+                  className="grid grid-cols-1 sm:grid-cols-2 gap-2.5"
                 >
-                  <LogIn className="w-3.5 h-3.5" />
-                  <span>{t('Sign in with Google', 'گوگل کے ساتھ سائن ان کریں')}</span>
-                </button>
+                  {authMode === 'signup' && (
+                    <input
+                      type="text"
+                      value={nameInput}
+                      onChange={(e) => setNameInput(e.target.value)}
+                      placeholder={t('Your name (optional)', 'آپ کا نام (اختیاری)')}
+                      className="sm:col-span-2 px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white focus:outline-none focus:border-amber-400"
+                    />
+                  )}
+                  <input
+                    type="email"
+                    required
+                    autoComplete="email"
+                    value={emailInput}
+                    onChange={(e) => setEmailInput(e.target.value)}
+                    placeholder={t('Email address', 'ای میل ایڈریس')}
+                    className="px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white focus:outline-none focus:border-amber-400"
+                  />
+                  <input
+                    type="password"
+                    required
+                    minLength={8}
+                    autoComplete={
+                      authMode === 'signup' ? 'new-password' : 'current-password'
+                    }
+                    value={passwordInput}
+                    onChange={(e) => setPasswordInput(e.target.value)}
+                    placeholder={t('Password (min 8 chars)', 'پاس ورڈ (کم از کم 8 حروف)')}
+                    className="px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs text-white focus:outline-none focus:border-amber-400"
+                  />
+                  <div className="sm:col-span-2 flex items-center justify-end">
+                    <button
+                      type="submit"
+                      disabled={isSubmittingAuth}
+                      className="px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-semibold text-xs inline-flex items-center gap-2 cursor-pointer"
+                    >
+                      {isSubmittingAuth ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : authMode === 'signup' ? (
+                        <UserPlus className="w-3.5 h-3.5" />
+                      ) : (
+                        <LogIn className="w-3.5 h-3.5" />
+                      )}
+                      <span>
+                        {authMode === 'signup'
+                          ? t('Create Supabase Account', 'Supabase اکاؤنٹ بنائیں')
+                          : t('Sign In to Supabase', 'Supabase میں سائن ان کریں')}
+                      </span>
+                    </button>
+                  </div>
+                </form>
               </div>
             ) : isLoadingProjects && savedProjects.length === 0 ? (
               <div className="py-8 flex items-center justify-center gap-2 text-xs text-slate-400">
