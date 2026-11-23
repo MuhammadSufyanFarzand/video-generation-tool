@@ -304,6 +304,14 @@ export interface CanvasSceneItem {
   entryEffect: EntryExitEffect;
   /** Optional vehicle pairing link so this character sits in/on and drives a vehicle in locked sync */
   vehicleMount?: VehicleMountLink;
+  /** Optional custom imported stock image element (PNG/WebP/SVG/JPG from linked local folder) */
+  customImageUrl?: string;
+  /** Natural aspect ratio (width / height) of customImageUrl so canvas never distorts it */
+  customImageAspect?: number;
+  /** Original filename from the user's linked element folder */
+  customImageFileName?: string;
+  /** Whether background removal was applied to this imported element */
+  customImageBgRemoved?: boolean;
   /** Clip start timestamp in seconds */
   startTime: number;
   /** Clip end timestamp in seconds */

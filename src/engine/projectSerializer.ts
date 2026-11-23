@@ -44,6 +44,7 @@ export interface SketchMotionProjectFile {
 }
 
 export interface ProjectStateSnapshot {
+  projectName?: string;
   items: CanvasSceneItem[];
   backgroundClips: BackgroundClipItem[];
   cameraClips: CameraClipItem[];
@@ -124,13 +125,29 @@ function formatFileTimestamp(date: Date): string {
 }
 
 /**
+ * Sanitizes a user-chosen project name into a clean, cross-platform `.json` filename
+ * (supports English, Urdu, Hindi, numbers, spaces, hyphens, and underscores).
+ */
+export function sanitizeProjectFileName(rawName: string): string {
+  const trimmed = rawName
+    .trim()
+    .replace(/\.json$/i, '')
+    .replace(/[<>:"/\\|?*\u0000-\u001F]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const base = trimmed || `SketchMotion_Project_${formatFileTimestamp(new Date())}`;
+  return `${base}.json`;
+}
+
+/**
  * Serializes the ENTIRE SketchMotion project (visuals, timelines, backgrounds, voiceover audio,
  * camera clips, Multi-Action Flow Studio, and workspace settings) to a clean portable `.json` file
  * and downloads it to the user's computer.
  */
 export async function exportProjectToJsonFile(
-  snapshot: ProjectStateSnapshot
-): Promise<{ fileName: string; sizeKb: number }> {
+  snapshot: ProjectStateSnapshot,
+  customProjectName?: string
+): Promise<{ fileName: string; sizeKb: number; projectName: string }> {
   const embeddedBackgrounds: BackgroundClipItem[] = await Promise.all(
     snapshot.backgroundClips.map(async (bg) => ({
       ...bg,
@@ -147,13 +164,27 @@ export async function exportProjectToJsonFile(
 
   const now = new Date();
   const stamp = formatFileTimestamp(now);
-  const fileName = `SketchMotion_Project_${stamp}.json`;
+  const cleanDisplayName =
+    (customProjectName ?? snapshot.projectName ?? '').trim() ||
+    `SketchMotion Project ${stamp}`;
+  const fileName = sanitizeProjectFileName(cleanDisplayName);
+
+  const embeddedItems: CanvasSceneItem[] = await Promise.all(
+    snapshot.items.map(async (item) =>
+      item.customImageUrl
+        ? {
+            ...item,
+            customImageUrl: await urlToEmbeddedDataUrl(item.customImageUrl),
+          }
+        : item
+    )
+  );
 
   const payload: SketchMotionProjectFile = {
     format: 'sketchmotion-2d-project',
     version: 1,
     savedAt: now.toISOString(),
-    projectName: `SketchMotion Project ${stamp}`,
+    projectName: cleanDisplayName,
     studio: {
       aspectRatio: snapshot.aspectRatio,
       defaultSketchStyle: snapshot.defaultSketchStyle,
@@ -173,7 +204,7 @@ export async function exportProjectToJsonFile(
       selectedFlowStepId: snapshot.selectedFlowStepId,
     },
     timeline: {
-      items: snapshot.items,
+      items: embeddedItems,
       backgroundClips: embeddedBackgrounds,
       cameraClips: snapshot.cameraClips,
       audioTrack: embeddedAudio,
@@ -199,6 +230,7 @@ export async function exportProjectToJsonFile(
   return {
     fileName,
     sizeKb: Math.max(1, Math.round(blob.size / 1024)),
+    projectName: cleanDisplayName,
   };
 }
 
@@ -248,6 +280,9 @@ export async function importProjectFromJsonFile(
     return {
       ...item,
       instanceId,
+      customImageUrl: item.customImageUrl
+        ? dataUrlToRuntimeUrl(item.customImageUrl)
+        : undefined,
     };
   });
 
@@ -372,7 +407,13 @@ export async function importProjectFromJsonFile(
       ? selection.selectedFlowStepId
       : activeFlowActor?.steps[0]?.id || '';
 
+  const restoredName =
+    typeof data.projectName === 'string' && data.projectName.trim()
+      ? data.projectName.trim()
+      : file.name.replace(/\.json$/i, '').trim() || 'My Animation Project';
+
   return {
+    projectName: restoredName,
     items: sanitizedItems,
     backgroundClips: restoredBackgrounds,
     cameraClips: restoredCameraClips,

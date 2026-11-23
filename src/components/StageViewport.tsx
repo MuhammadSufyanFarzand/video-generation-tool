@@ -469,8 +469,9 @@ export const StageViewport: React.FC<StageViewportProps> = ({
     hdScale,
   } = getStageDimensions(aspectRatio);
 
-  // Cache HTMLImageElement objects for fast 60fps canvas background drawing
+  // Cache HTMLImageElement objects for fast 60fps canvas background & custom element drawing
   const bgImageCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
+  const customImageCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
 
   useEffect(() => {
     for (const bg of backgroundClips) {
@@ -482,6 +483,17 @@ export const StageViewport: React.FC<StageViewportProps> = ({
       }
     }
   }, [backgroundClips]);
+
+  useEffect(() => {
+    for (const it of items) {
+      if (it.customImageUrl && !customImageCacheRef.current.has(it.customImageUrl)) {
+        const img = new Image();
+        img.crossOrigin = 'anonymous';
+        img.src = it.customImageUrl;
+        customImageCacheRef.current.set(it.customImageUrl, img);
+      }
+    }
+  }, [items]);
 
   const interactionRef = useRef<
     | {
@@ -884,22 +896,41 @@ export const StageViewport: React.FC<StageViewportProps> = ({
               resolvedFaceExpression = bodyCueExpr;
             }
 
-            draw2DMotionObject({
-              ctx,
-              objectId: item.objectId,
-              t: intrinsicTime,
-              strokeColor: effectiveStroke,
-              accentColor: item.accentColor,
-              strokeWidth: item.strokeWidth,
-              sketchStyle: item.sketchStyle,
-              faceExpression: resolvedFaceExpression,
-              faceControls: item.faceControls,
-              stickmanBuild: item.stickmanBuild,
-              bodyAction: resolvedBodyAction,
-              secondaryBodyAction: resolvedSecondaryAction,
-              characterRenderStyle: item.characterRenderStyle,
-              stickmanWardrobe: item.stickmanWardrobe,
-            });
+            if (item.customImageUrl) {
+              let customImg = customImageCacheRef.current.get(item.customImageUrl);
+              if (!customImg) {
+                customImg = new Image();
+                customImg.crossOrigin = 'anonymous';
+                customImg.src = item.customImageUrl;
+                customImageCacheRef.current.set(item.customImageUrl, customImg);
+              }
+              if (customImg.complete && customImg.naturalWidth > 0) {
+                const iw = customImg.naturalWidth;
+                const ih = customImg.naturalHeight;
+                const maxBox = 140;
+                const fit = maxBox / Math.max(iw, ih);
+                const dw = iw * fit;
+                const dh = ih * fit;
+                ctx.drawImage(customImg, -dw / 2, -dh / 2, dw, dh);
+              }
+            } else {
+              draw2DMotionObject({
+                ctx,
+                objectId: item.objectId,
+                t: intrinsicTime,
+                strokeColor: effectiveStroke,
+                accentColor: item.accentColor,
+                strokeWidth: item.strokeWidth,
+                sketchStyle: item.sketchStyle,
+                faceExpression: resolvedFaceExpression,
+                faceControls: item.faceControls,
+                stickmanBuild: item.stickmanBuild,
+                bodyAction: resolvedBodyAction,
+                secondaryBodyAction: resolvedSecondaryAction,
+                characterRenderStyle: item.characterRenderStyle,
+                stickmanWardrobe: item.stickmanWardrobe,
+              });
+            }
 
             ctx.restore();
 

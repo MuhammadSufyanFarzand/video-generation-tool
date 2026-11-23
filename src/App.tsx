@@ -19,6 +19,8 @@ import {
   Layers,
   Save,
   FolderOpen,
+  ImagePlus,
+  X,
 } from 'lucide-react';
 import { MOTION_OBJECTS_CATALOG } from './data/motionObjectsCatalog';
 import {
@@ -28,6 +30,7 @@ import {
 import {
   exportProjectToJsonFile,
   importProjectFromJsonFile,
+  sanitizeProjectFileName,
 } from './engine/projectSerializer';
 import {
   createDefaultVehicleMount,
@@ -51,6 +54,10 @@ import {
   StickmanSubCanvasModal,
   SubCanvasCommitPayload,
 } from './components/StickmanSubCanvasModal';
+import {
+  ImportElementModal,
+  ImportedElementPayload,
+} from './components/ImportElementModal';
 import { TimelinePanel } from './components/TimelinePanel';
 import {
   LanguageCornerSwitcher,
@@ -208,6 +215,19 @@ export default function App() {
   // Video Export & Project Save State
   const [isExportingVideo, setIsExportingVideo] = useState<boolean>(false);
   const [isSavingProject, setIsSavingProject] = useState<boolean>(false);
+  const [projectName, setProjectName] = useState<string>('My Animation Project');
+  const [isSaveProjectModalOpen, setIsSaveProjectModalOpen] =
+    useState<boolean>(false);
+  const [saveProjectNameDraft, setSaveProjectNameDraft] = useState<string>(
+    'My Animation Project'
+  );
+  const [isImportElementModalOpen, setIsImportElementModalOpen] =
+    useState<boolean>(false);
+  const [linkedElementFolderInfo, setLinkedElementFolderInfo] = useState<{
+    linked: boolean;
+    count: number;
+    folderName?: string;
+  }>({ linked: false, count: 0 });
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const currentTimeRef = useRef<number>(0);
@@ -215,6 +235,7 @@ export default function App() {
   const headerVoiceInputRef = useRef<HTMLInputElement | null>(null);
   const headerBgInputRef = useRef<HTMLInputElement | null>(null);
   const projectImportInputRef = useRef<HTMLInputElement | null>(null);
+  const saveNameInputRef = useRef<HTMLInputElement | null>(null);
   const micRecorderRef = useRef<MediaRecorder | null>(null);
   const micChunksRef = useRef<Blob[]>([]);
 
@@ -562,6 +583,84 @@ export default function App() {
     const found = MOTION_OBJECTS_CATALOG.find((o) => o.id === objectId);
     if (!found) return;
     addObjectToScene(found, normX, normY);
+  };
+
+  // Add a custom image element imported from the user's linked stock folder onto Stage & Timeline
+  const handleImportCustomElement = (payload: ImportedElementPayload) => {
+    const selected = items.find((i) => i.instanceId === selectedInstanceId);
+    const clipDur = 4.0;
+
+    let targetTrackIndex = 0;
+    let startTime = Number(currentTime.toFixed(1));
+
+    if (appendSequentially) {
+      targetTrackIndex = selected ? selected.trackIndex || 0 : 0;
+      const clipsOnSameLine = items.filter(
+        (i) => (i.trackIndex || 0) === targetTrackIndex
+      );
+      if (clipsOnSameLine.length > 0) {
+        const latestEnd = Math.max(...clipsOnSameLine.map((i) => i.endTime));
+        startTime = Number(latestEnd.toFixed(1));
+      } else {
+        startTime = 0;
+      }
+    } else {
+      const maxUsedTrack =
+        items.length > 0
+          ? Math.max(...items.map((i) => i.trackIndex || 0))
+          : -1;
+      targetTrackIndex = maxUsedTrack + 1;
+      if (targetTrackIndex + 1 > trackCount) {
+        setTrackCount(targetTrackIndex + 1);
+      }
+    }
+
+    const endTime = Number((startTime + clipDur).toFixed(1));
+    if (endTime > totalDuration) {
+      setTotalDuration(Math.ceil(endTime + 2));
+    }
+
+    const countOffset = (items.length % 5) * 0.08 - 0.16;
+    const normX = Math.max(0.18, Math.min(0.82, 0.5 + countOffset));
+    const normY = Math.max(0.22, Math.min(0.78, 0.52 + countOffset * 0.6));
+
+    const newItem: CanvasSceneItem = {
+      instanceId: `el-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      objectId: 'custom-image-element',
+      label: payload.name,
+      urduLabel: payload.name,
+      trackIndex: targetTrackIndex,
+      x: normX,
+      y: normY,
+      scale: 1.4,
+      rotation: 0,
+      flipX: false,
+      strokeColor: '#F8FAFC',
+      accentColor: '#A78BFA',
+      strokeWidth: 2,
+      sketchStyle: 'color-filled',
+      animSpeed: 1.2,
+      motionPreset: 'stationary',
+      entryEffect: 'pop',
+      customImageUrl: payload.imageUrl,
+      customImageAspect: payload.aspectRatio,
+      customImageFileName: payload.fileName,
+      customImageBgRemoved: payload.bgRemoved,
+      startTime,
+      endTime,
+    };
+
+    setItems((prev) => [...prev, newItem]);
+    setSelectedInstanceId(newItem.instanceId);
+    if (canvasWorkspaceView !== 'stage') {
+      setCanvasWorkspaceView('stage');
+    }
+    showToast(
+      t(
+        `Imported "${payload.name}" onto Line ${targetTrackIndex + 1} (${startTime.toFixed(1)}s–${endTime.toFixed(1)}s)`,
+        `"${payload.name}" لائن ${targetTrackIndex + 1} پر امپورٹ ہو گیا (${startTime.toFixed(1)}s–${endTime.toFixed(1)}s)`
+      )
+    );
   };
 
   const handleUpdateItem = (id: string, patch: Partial<CanvasSceneItem>) => {
@@ -1582,36 +1681,58 @@ export default function App() {
   const selectedItem =
     items.find((i) => i.instanceId === selectedInstanceId) || null;
 
-  // Save entire studio project (visuals, timelines, backgrounds, audio, camera, Flow Studio) to a portable JSON file
-  const handleSaveProjectJson = async () => {
+  // Open Save Project Name modal so user can type a custom name and press Enter to save
+  const handleOpenSaveProjectModal = () => {
+    setSaveProjectNameDraft(projectName || 'My Animation Project');
+    setIsSaveProjectModalOpen(true);
+    window.setTimeout(() => {
+      saveNameInputRef.current?.focus();
+      saveNameInputRef.current?.select();
+    }, 20);
+  };
+
+  // Save entire studio project (visuals, timelines, backgrounds, audio, camera, Flow Studio) to a named JSON file
+  const handleSaveProjectJson = async (chosenName?: string) => {
     if (isSavingProject) return;
+    const finalName = (chosenName ?? saveProjectNameDraft ?? projectName).trim();
+    if (!finalName) {
+      saveNameInputRef.current?.focus();
+      return;
+    }
     try {
       setIsSavingProject(true);
-      const { fileName, sizeKb } = await exportProjectToJsonFile({
-        items,
-        backgroundClips,
-        cameraClips,
-        audioTrack,
-        flowActors,
-        aspectRatio,
-        defaultSketchStyle,
-        backgroundConfig,
-        trackCount,
-        totalDuration,
-        currentTime: currentTimeRef.current,
-        appendSequentially,
-        showAllWhenPaused,
-        canvasWorkspaceView,
-        selectedInstanceId,
-        selectedBgClipId,
-        selectedCameraClipId,
-        selectedFlowActorId,
-        selectedFlowStepId,
-      });
+      const { fileName, sizeKb, projectName: savedName } =
+        await exportProjectToJsonFile(
+          {
+            projectName: finalName,
+            items,
+            backgroundClips,
+            cameraClips,
+            audioTrack,
+            flowActors,
+            aspectRatio,
+            defaultSketchStyle,
+            backgroundConfig,
+            trackCount,
+            totalDuration,
+            currentTime: currentTimeRef.current,
+            appendSequentially,
+            showAllWhenPaused,
+            canvasWorkspaceView,
+            selectedInstanceId,
+            selectedBgClipId,
+            selectedCameraClipId,
+            selectedFlowActorId,
+            selectedFlowStepId,
+          },
+          finalName
+        );
+      setProjectName(savedName);
+      setIsSaveProjectModalOpen(false);
       showToast(
         t(
-          `Project saved to computer: ${fileName} (${sizeKb} KB)`,
-          `پروجیکٹ کمپیوٹر میں سیو ہو گیا: ${fileName} (${sizeKb} KB)`
+          `Project saved: ${fileName} (${sizeKb} KB)`,
+          `پروجیکٹ سیو ہو گیا: ${fileName} (${sizeKb} KB)`
         )
       );
     } catch {
@@ -1635,6 +1756,9 @@ export default function App() {
       }
       const restored = await importProjectFromJsonFile(file);
 
+      if (restored.projectName) {
+        setProjectName(restored.projectName);
+      }
       setItems(restored.items);
       setBackgroundClips(restored.backgroundClips);
       setCameraClips(restored.cameraClips);
@@ -1662,8 +1786,8 @@ export default function App() {
 
       showToast(
         t(
-          `Project loaded: ${restored.items.length} visuals, ${restored.backgroundClips.length} backgrounds${restored.audioTrack ? ', voiceover' : ''} restored!`,
-          `پروجیکٹ کامیابی سے لوڈ ہو گیا: ${restored.items.length} ویژولز، ${restored.backgroundClips.length} بیک گراؤنڈز${restored.audioTrack ? ' اور وائس اوور' : ''} بحال!`
+          `Loaded "${restored.projectName}": ${restored.items.length} visuals, ${restored.backgroundClips.length} backgrounds${restored.audioTrack ? ', voiceover' : ''} restored!`,
+          `"${restored.projectName}" لوڈ ہو گیا: ${restored.items.length} ویژولز، ${restored.backgroundClips.length} بیک گراؤنڈز${restored.audioTrack ? ' اور وائس اوور' : ''} بحال!`
         )
       );
     } catch {
@@ -1676,14 +1800,16 @@ export default function App() {
     }
   };
 
-  // Ctrl+S / Cmd+S shortcut to save project JSON immediately
-  const saveProjectRef = useRef(handleSaveProjectJson);
-  saveProjectRef.current = handleSaveProjectJson;
+  // Ctrl+S / Cmd+S shortcut opens Save Project Name dialog (Enter confirms save)
+  const openSaveModalRef = useRef(handleOpenSaveProjectModal);
+  openSaveModalRef.current = handleOpenSaveProjectModal;
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
-        saveProjectRef.current();
+        openSaveModalRef.current();
+      } else if (e.key === 'Escape') {
+        setIsSaveProjectModalOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -1948,11 +2074,11 @@ export default function App() {
         {/* Zone 3: Project Save/Import JSON + Export HD Video + Compact Corner Language Icon */}
         <div className="flex items-center gap-2 shrink-0">
           <button
-            onClick={handleSaveProjectJson}
+            onClick={handleOpenSaveProjectModal}
             disabled={isSavingProject}
             title={t(
-              'Save entire project as JSON file to your computer (Ctrl+S)',
-              'پورا پروجیکٹ JSON فائل کی صورت میں کمپیوٹر میں سیو کریں (Ctrl+S)'
+              'Choose a project name and save as JSON file (Ctrl+S)',
+              'پروجیکٹ کا نام منتخب کریں اور JSON فائل سیو کریں (Ctrl+S)'
             )}
             className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 hover:text-white disabled:opacity-60 font-medium text-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
           >
@@ -1974,6 +2100,31 @@ export default function App() {
           >
             <FolderOpen className="w-3.5 h-3.5 text-sky-400" />
             <span>{t('Import Project', 'پروجیکٹ امپورٹ')}</span>
+          </button>
+
+          <button
+            onClick={() => setIsImportElementModalOpen(true)}
+            title={
+              linkedElementFolderInfo.linked
+                ? t(
+                    `Linked stock folder: ${linkedElementFolderInfo.folderName || 'Elements'} (${linkedElementFolderInfo.count} items)`,
+                    `لنکڈ اسٹاک فولڈر: ${linkedElementFolderInfo.folderName || 'Elements'} (${linkedElementFolderInfo.count} آئٹمز)`
+                  )
+                : t(
+                    'Link a computer folder of stock images / transparent PNGs and import elements directly',
+                    'اپنے کمپیوٹر کا اسٹاک فولڈر لنک کریں اور ایلیمنٹس ڈائریکٹ امپورٹ کریں'
+                  )
+            }
+            className="relative flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-violet-500/45 text-slate-100 hover:text-white font-medium text-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <ImagePlus className="w-3.5 h-3.5 text-violet-400" />
+            <span>{t('Import Element', 'ایلیمنٹ امپورٹ')}</span>
+            {linkedElementFolderInfo.linked && (
+              <span
+                className="w-2 h-2 rounded-full bg-emerald-400 shrink-0"
+                aria-hidden="true"
+              />
+            )}
           </button>
 
           <button
@@ -2359,6 +2510,113 @@ export default function App() {
         defaultSketchStyle={defaultSketchStyle}
         onClose={() => setSubCanvasState({ isOpen: false })}
         onCommit={handleCommitSubCanvas}
+      />
+
+      {/* Save Project Name Dialog (Type Project Name + Press Enter to Save JSON) */}
+      {isSaveProjectModalOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => !isSavingProject && setIsSaveProjectModalOpen(false)}
+        >
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              handleSaveProjectJson(saveProjectNameDraft);
+            }}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-md rounded-xl border border-slate-700 bg-[#0B101D] shadow-2xl overflow-hidden"
+          >
+            <div className="px-4 py-3 border-b border-slate-800 bg-[#0E1424] flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Save className="w-4 h-4 text-emerald-400 shrink-0" />
+                <h2 className="text-sm font-semibold text-white">
+                  {t('Save Project', 'پروجیکٹ سیو کریں')}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsSaveProjectModalOpen(false)}
+                disabled={isSavingProject}
+                className="p-1 rounded hover:bg-slate-800 text-slate-400 hover:text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 space-y-3">
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="save-project-name-input"
+                  className="text-xs font-medium text-slate-300 block"
+                >
+                  {t(
+                    'Enter Project Name (press Enter to save)',
+                    'پروجیکٹ کا نام لکھیں (سیو کرنے کے لیے Enter دبائیں)'
+                  )}
+                </label>
+                <input
+                  id="save-project-name-input"
+                  ref={saveNameInputRef}
+                  type="text"
+                  autoFocus
+                  value={saveProjectNameDraft}
+                  onChange={(e) => setSaveProjectNameDraft(e.target.value)}
+                  placeholder={t(
+                    'e.g. Episode 1 - Car Story',
+                    'مثلاً قسط 1 - کار اسٹوری'
+                  )}
+                  className="w-full px-3 py-2.5 rounded-lg bg-slate-950 border border-slate-700 focus:border-emerald-400 focus:outline-none text-sm text-white placeholder:text-slate-500"
+                />
+              </div>
+
+              <div className="px-3 py-2 rounded-lg bg-slate-950/90 border border-slate-800 flex items-center justify-between gap-2 text-[11px]">
+                <span className="text-slate-400 shrink-0">
+                  {t('File Name:', 'فائل کا نام:')}
+                </span>
+                <span className="font-mono text-emerald-300 truncate">
+                  {sanitizeProjectFileName(saveProjectNameDraft)}
+                </span>
+              </div>
+            </div>
+
+            <div className="px-4 py-3 border-t border-slate-800 bg-[#0E1424] flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setIsSaveProjectModalOpen(false)}
+                disabled={isSavingProject}
+                className="px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-300 text-xs font-medium cursor-pointer"
+              >
+                {t('Cancel', 'منسوخ')}
+              </button>
+              <button
+                type="submit"
+                disabled={isSavingProject || !saveProjectNameDraft.trim()}
+                className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 text-xs font-semibold cursor-pointer"
+              >
+                {isSavingProject ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>{t('Saving...', 'سیو ہو رہا ہے...')}</span>
+                  </>
+                ) : (
+                  <>
+                    <Save className="w-3.5 h-3.5" />
+                    <span>{t('Save JSON File', 'JSON فائل سیو کریں')}</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+      {/* Linked Local Stock Folder & Import Element Modal */}
+      <ImportElementModal
+        isOpen={isImportElementModalOpen}
+        onClose={() => setIsImportElementModalOpen(false)}
+        onImportElementToStage={handleImportCustomElement}
+        onFolderStatusChange={(linked, count, folderName) =>
+          setLinkedElementFolderInfo({ linked, count, folderName })
+        }
       />
     </div>
   );
