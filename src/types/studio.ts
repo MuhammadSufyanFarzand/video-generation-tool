@@ -109,17 +109,54 @@ export interface StickmanExpressionCue {
   expression: StickmanExpression;
 }
 
+export interface StickmanCustomFaceConfig {
+  /** Runtime blob: or data: URL of the active attached face image */
+  imageUrl: string;
+  /** Optional un-cutout original image URL so user can toggle Remove BG <-> Original */
+  originalImageUrl?: string;
+  /** Display filename of the attached face */
+  name?: string;
+  /** Whether smart background removal is currently active on this face */
+  bgRemoved?: boolean;
+  /** Scale multiplier relative to stickman head diameter (0.5 - 2.6, default 1.25) */
+  scale: number;
+  /** Horizontal alignment offset in local head coordinates (-24 to +24, default 0) */
+  offsetX: number;
+  /** Vertical alignment offset in local head coordinates (-24 to +24, default -1) */
+  offsetY: number;
+  /** Optional rotation alignment in degrees (-35 to +35, default 0) */
+  rotationDeg?: number;
+  /** Keep transparent PNG silhouette ('original') or crop cleanly to head oval ('oval') */
+  maskShape?: 'original' | 'oval';
+  /** Hide default stickman round circle so custom face sits naturally on neck (default true) */
+  hideDefaultHead?: boolean;
+  /** Render live animated eyes, lips, speaking mouth & expressions on top of custom face (default true) */
+  showExpressionsOnFace?: boolean;
+}
+
 export interface StickmanFaceControls {
   eyeScale?: number;
   mouthScale?: number;
+  /** Horizontal shift for eyes/eyebrows (-18 to +18) for exact placement on any face */
+  eyeOffsetX?: number;
+  /** Vertical shift for eyes/eyebrows (-18 to +18) to align cleanly on custom attached faces */
+  eyeOffsetY?: number;
+  /** Horizontal eye spacing multiplier (0.65 to 1.6) to match narrow or wide custom faces */
+  eyeSpacing?: number;
+  /** Horizontal shift for mouth/lips (-18 to +18) for exact placement on any face */
+  mouthOffsetX?: number;
+  /** Vertical shift for mouth/lips (-18 to +18) to align cleanly on custom attached faces */
+  mouthOffsetY?: number;
   headTiltDeg?: number;
   autoBlink?: boolean;
   cheekBlush?: boolean;
   sweatDrop?: boolean;
   cues?: StickmanExpressionCue[];
+  /** Optional attached custom face image that moves & tilts natively with the stickman head */
+  customFace?: StickmanCustomFaceConfig;
 }
 
-export type StickmanVarietyGroup = 'none' | 'gents' | 'ladies' | 'child';
+export type StickmanVarietyGroup = 'none' | 'gents' | 'ladies' | 'child' | 'old';
 
 export type StickmanHairStyle =
   | 'none'
@@ -130,6 +167,8 @@ export type StickmanHairStyle =
   | 'gents-curly'
   | 'gents-cap'
   | 'gents-beard'
+  | 'gents-uk-flatcap'
+  | 'gents-us-cowboy-hat'
   // Ladies
   | 'ladies-long'
   | 'ladies-ponytail'
@@ -137,35 +176,68 @@ export type StickmanHairStyle =
   | 'ladies-bun'
   | 'ladies-braids'
   | 'ladies-hijab'
+  | 'ladies-paris-beret'
   // Child
   | 'child-boy-messy'
   | 'child-boy-cap'
   | 'child-girl-pigtails'
   | 'child-girl-headband'
-  | 'child-curl';
+  | 'child-curl'
+  // Old Age
+  | 'old-gents-silver'
+  | 'old-gents-fedora'
+  | 'old-ladies-bun'
+  | 'old-ladies-curls';
 
 export type StickmanClothStyle =
   | 'none'
-  // Gents
+  // Gents (Classic + European / UK / US)
   | 'gents-tshirt'
   | 'gents-suit'
   | 'gents-kurta'
   | 'gents-hoodie'
   | 'gents-gym'
   | 'gents-jacket'
-  // Ladies
+  | 'gents-uk-trench'
+  | 'gents-uk-tweed'
+  | 'gents-euro-turtleneck'
+  | 'gents-us-varsity'
+  | 'gents-us-flannel'
+  | 'gents-us-cowboy'
+  | 'gents-euro-polo'
+  // Ladies (Classic + European / UK / US)
   | 'ladies-dress'
   | 'ladies-gown'
   | 'ladies-kurti'
   | 'ladies-abaya'
   | 'ladies-blazer'
   | 'ladies-top-skirt'
-  // Child
+  | 'ladies-euro-trench'
+  | 'ladies-uk-tartan'
+  | 'ladies-euro-sundress'
+  | 'ladies-euro-chic'
+  | 'ladies-us-denim'
+  | 'ladies-us-athleisure'
+  | 'ladies-euro-winter'
+  // Child (Classic + European / UK / US)
   | 'child-overalls'
   | 'child-frock'
   | 'child-school'
   | 'child-romper'
-  | 'child-superhero';
+  | 'child-superhero'
+  | 'child-uk-prep'
+  | 'child-us-hoodie'
+  | 'child-euro-sailor'
+  | 'child-euro-pinafore'
+  | 'child-us-varsity'
+  | 'child-winter-puffer'
+  // Old Age (European / UK / US)
+  | 'old-gents-cardigan'
+  | 'old-gents-tweed'
+  | 'old-gents-suspenders'
+  | 'old-ladies-floral'
+  | 'old-ladies-cardigan'
+  | 'old-ladies-shawl';
 
 export type StickmanShoeStyle =
   | 'none'
@@ -174,16 +246,22 @@ export type StickmanShoeStyle =
   | 'gents-formal'
   | 'gents-boots'
   | 'gents-loafers'
+  | 'gents-chelsea'
+  | 'gents-cowboy-boots'
   // Ladies
   | 'ladies-heels'
   | 'ladies-flats'
   | 'ladies-sandals'
   | 'ladies-wedge-boots'
+  | 'ladies-ankle-boots'
   // Child
   | 'child-velcro'
   | 'child-maryjane'
   | 'child-rainboots'
-  | 'child-lightup';
+  | 'child-lightup'
+  // Old Age
+  | 'old-brogues'
+  | 'old-comfort-shoes';
 
 export type StickmanBodyType =
   | 'default'

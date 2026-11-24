@@ -13,8 +13,19 @@ import {
   Trash2,
   User,
   UserPlus,
+  Upload,
+  FolderOpen,
+  ImagePlus,
+  Loader2,
+  X,
+  Move,
 } from 'lucide-react';
 import { draw2DMotionObject } from '../engine/draw2DMotionObject';
+import {
+  loadElementVault,
+  removeBackgroundFromImageBlob,
+  StoredElementRecord,
+} from '../engine/elementFolderVault';
 import {
   isStickmanObjectId,
   STICKMAN_BODY_ACTIONS,
@@ -41,6 +52,7 @@ import {
   StickmanBodyCue,
   StickmanBodyType,
   StickmanClothStyle,
+  StickmanCustomFaceConfig,
   StickmanExpression,
   StickmanExpressionCue,
   StickmanEyeStyle,
@@ -108,7 +120,7 @@ export const FaceExpressionControlPanel: React.FC<
   >('body');
   const [bodyPreviewZoom, setBodyPreviewZoom] = useState<'full' | 'face'>('full');
   const [wardrobeVariety, setWardrobeVariety] = useState<
-    'all' | 'gents' | 'ladies' | 'child'
+    'all' | 'gents' | 'ladies' | 'child' | 'old'
   >('all');
   const [actionGroupFilter, setActionGroupFilter] = useState<
     'all' | 'basic' | 'exercise' | 'finance'
@@ -116,7 +128,26 @@ export const FaceExpressionControlPanel: React.FC<
   const [cueExprToAdd, setCueExprToAdd] = useState<StickmanExpression>('happy');
   const [cueActionToAdd, setCueActionToAdd] =
     useState<StickmanAction>('running');
+  const [isProcessingFaceBg, setIsProcessingFaceBg] = useState<boolean>(false);
+  const [isFolderFacePickerOpen, setIsFolderFacePickerOpen] =
+    useState<boolean>(false);
+  const [vaultFaceItems, setVaultFaceItems] = useState<
+    Array<{ id: string; name: string; fileName: string; previewUrl: string; record: StoredElementRecord }>
+  >([]);
+  const [activeFaceDragTarget, setActiveFaceDragTarget] = useState<
+    'eyes' | 'mouth' | 'face' | null
+  >(null);
+  const [showPositionGuides, setShowPositionGuides] = useState<boolean>(true);
   const previewCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const facePositionerCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const faceDragRef = useRef<{
+    target: 'eyes' | 'mouth' | 'face';
+    startClientX: number;
+    startClientY: number;
+    initX: number;
+    initY: number;
+  } | null>(null);
+  const customFaceFileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (openWardrobeSignal && openWardrobeSignal > 0) {
@@ -237,6 +268,92 @@ export const FaceExpressionControlPanel: React.FC<
     liveBodyAction,
     liveSecondaryAction,
     liveStyle,
+    stickmenOnStage.length,
+  ]);
+
+  // Interactive Zoomed Face Positioner Canvas Metrics (matches renderStickmen standing head exact math!)
+  const bodyTypeForPad = activeStickman?.stickmanWardrobe?.bodyType || 'default';
+  const PAD_SIZE = 220;
+  const PAD_ZOOM = 3.2;
+  const padRootScaleX = bodyTypeForPad === 'child' ? 0.84 : 1;
+  const padRootScaleY =
+    bodyTypeForPad === 'child' ? 0.78 : bodyTypeForPad === 'old' ? 0.94 : 1;
+  const padRootOffY =
+    bodyTypeForPad === 'child' ? 12 : bodyTypeForPad === 'old' ? 3 : 0;
+  const padRawHeadX = bodyTypeForPad === 'old' ? 5 : 0;
+  const padRawHeadY =
+    -39 + (bodyTypeForPad === 'child' ? 4 : bodyTypeForPad === 'old' ? 2 : 0);
+  const padHeadCenterInObjX = padRawHeadX * padRootScaleX;
+  const padHeadCenterInObjY = padRootOffY + padRawHeadY * padRootScaleY;
+  const padChildHeadExtraX = bodyTypeForPad === 'child' ? 1.12 : 1;
+  const padChildHeadExtraY = bodyTypeForPad === 'child' ? 1.18 : 1;
+  const padLocalToPxX = PAD_ZOOM * padRootScaleX * padChildHeadExtraX;
+  const padLocalToPxY = PAD_ZOOM * padRootScaleY * padChildHeadExtraY;
+
+  // Live Interactive Zoomed Face Positioner Render Loop (when in Face tab)
+  useEffect(() => {
+    if (studioMode !== 'face' || stickmenOnStage.length === 0) return;
+    const canvas = facePositionerCanvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    let rafId = 0;
+    const start = performance.now();
+
+    const renderPad = (now: number) => {
+      const elapsed = (now - start) / 1000;
+      ctx.clearRect(0, 0, PAD_SIZE, PAD_SIZE);
+
+      ctx.save();
+      ctx.translate(
+        PAD_SIZE / 2 - padHeadCenterInObjX * PAD_ZOOM,
+        PAD_SIZE / 2 - padHeadCenterInObjY * PAD_ZOOM
+      );
+      ctx.scale(PAD_ZOOM, PAD_ZOOM);
+
+      draw2DMotionObject({
+        ctx,
+        objectId: activeStickman?.objectId || 'stickman-med-standing',
+        t: elapsed,
+        strokeColor: activeStickman?.strokeColor || '#F8FAFC',
+        accentColor: activeStickman?.accentColor || '#FFFFFF',
+        strokeWidth: activeStickman?.strokeWidth || 3,
+        sketchStyle: activeStickman?.sketchStyle || 'color-filled',
+        faceExpression: liveExpression,
+        faceControls: activeStickman?.faceControls,
+        stickmanBuild: activeStickman?.stickmanBuild,
+        bodyAction:
+          liveBodyAction === 'speaking' || liveBodyAction === 'talking'
+            ? 'speaking'
+            : 'standing',
+        secondaryBodyAction: undefined,
+        characterRenderStyle: liveStyle,
+        stickmanWardrobe: activeStickman?.stickmanWardrobe,
+      });
+
+      ctx.restore();
+      rafId = requestAnimationFrame(renderPad);
+    };
+
+    rafId = requestAnimationFrame(renderPad);
+    return () => cancelAnimationFrame(rafId);
+  }, [
+    studioMode,
+    stickmenOnStage.length,
+    activeStickman?.objectId,
+    activeStickman?.strokeColor,
+    activeStickman?.accentColor,
+    activeStickman?.strokeWidth,
+    activeStickman?.sketchStyle,
+    activeStickman?.faceControls,
+    activeStickman?.stickmanBuild,
+    activeStickman?.stickmanWardrobe,
+    liveExpression,
+    liveBodyAction,
+    liveStyle,
+    padHeadCenterInObjX,
+    padHeadCenterInObjY,
   ]);
 
   // Strictly update ONLY the currently active/selected Stickman instance
@@ -249,6 +366,143 @@ export const FaceExpressionControlPanel: React.FC<
     if (!activeStickman) return;
     onUpdateItem(activeStickman.instanceId, {
       faceControls: { ...(activeStickman.faceControls || {}), ...patch },
+    });
+  };
+
+  const updateCustomFace = (patch: Partial<StickmanCustomFaceConfig>) => {
+    if (!activeStickman || !activeStickman.faceControls?.customFace) return;
+    updateFaceControls({
+      customFace: {
+        ...activeStickman.faceControls.customFace,
+        ...patch,
+      },
+    });
+  };
+
+  const handleUploadCustomFaceFile = async (file: File) => {
+    if (!activeStickman) return;
+    const rawUrl = URL.createObjectURL(file);
+    const prevFace = activeStickman.faceControls?.customFace;
+    updateFaceControls({
+      customFace: {
+        imageUrl: rawUrl,
+        originalImageUrl: rawUrl,
+        name: file.name.replace(/\.[^.]+$/, '') || file.name,
+        bgRemoved: false,
+        scale: prevFace?.scale ?? 1.25,
+        offsetX: prevFace?.offsetX ?? 0,
+        offsetY: prevFace?.offsetY ?? -1,
+        rotationDeg: prevFace?.rotationDeg ?? 0,
+        maskShape: prevFace?.maskShape ?? 'original',
+        hideDefaultHead: prevFace?.hideDefaultHead ?? true,
+        showExpressionsOnFace: prevFace?.showExpressionsOnFace ?? true,
+      },
+    });
+    setStudioMode('face');
+  };
+
+  const handleToggleFaceBgRemoval = async () => {
+    const cf = activeStickman?.faceControls?.customFace;
+    if (!activeStickman || !cf || isProcessingFaceBg) return;
+
+    // If BG is already removed and original exists, toggle back to original cleanly
+    if (cf.bgRemoved && cf.originalImageUrl) {
+      updateCustomFace({
+        imageUrl: cf.originalImageUrl,
+        bgRemoved: false,
+      });
+      return;
+    }
+
+    setIsProcessingFaceBg(true);
+    try {
+      const srcUrl = cf.originalImageUrl || cf.imageUrl;
+      const resp = await fetch(srcUrl);
+      const blob = await resp.blob();
+      const cutoutBlob = await removeBackgroundFromImageBlob(blob, 42);
+      const cutoutUrl = URL.createObjectURL(cutoutBlob);
+      updateCustomFace({
+        imageUrl: cutoutUrl,
+        originalImageUrl: srcUrl,
+        bgRemoved: true,
+      });
+    } catch {
+      // Ignore fetch errors safely
+    } finally {
+      setIsProcessingFaceBg(false);
+    }
+  };
+
+  const handleOpenFolderFacePicker = async () => {
+    if (isFolderFacePickerOpen) {
+      setIsFolderFacePickerOpen(false);
+      return;
+    }
+    const vault = await loadElementVault();
+    // Clean up any prior preview URLs
+    for (const prev of vaultFaceItems) {
+      URL.revokeObjectURL(prev.previewUrl);
+    }
+    const mapped = vault.elements.map((el) => {
+      const activeBlob = el.useCutout && el.cutoutBlob ? el.cutoutBlob : el.blob;
+      return {
+        id: el.id,
+        name: el.name,
+        fileName: el.fileName,
+        previewUrl: URL.createObjectURL(activeBlob),
+        record: el,
+      };
+    });
+    setVaultFaceItems(mapped);
+    setIsFolderFacePickerOpen(true);
+  };
+
+  const handlePickFaceFromVault = (el: StoredElementRecord) => {
+    if (!activeStickman) return;
+    const origUrl = URL.createObjectURL(el.blob);
+    const activeBlob = el.useCutout && el.cutoutBlob ? el.cutoutBlob : el.blob;
+    const activeUrl =
+      el.useCutout && el.cutoutBlob ? URL.createObjectURL(activeBlob) : origUrl;
+    const prevFace = activeStickman.faceControls?.customFace;
+    updateFaceControls({
+      customFace: {
+        imageUrl: activeUrl,
+        originalImageUrl: origUrl,
+        name: el.name,
+        bgRemoved: Boolean(el.useCutout && el.cutoutBlob),
+        scale: prevFace?.scale ?? 1.25,
+        offsetX: prevFace?.offsetX ?? 0,
+        offsetY: prevFace?.offsetY ?? -1,
+        rotationDeg: prevFace?.rotationDeg ?? 0,
+        maskShape: prevFace?.maskShape ?? 'original',
+        hideDefaultHead: prevFace?.hideDefaultHead ?? true,
+        showExpressionsOnFace: prevFace?.showExpressionsOnFace ?? true,
+      },
+    });
+    setIsFolderFacePickerOpen(false);
+    setStudioMode('face');
+  };
+
+  const handleRemoveCustomFace = () => {
+    if (!activeStickman) return;
+    updateFaceControls({
+      customFace: undefined,
+      eyeOffsetX: 0,
+      eyeOffsetY: 0,
+      eyeSpacing: 1,
+      mouthOffsetX: 0,
+      mouthOffsetY: 0,
+    });
+  };
+
+  const handleResetEyeMouthPositions = () => {
+    if (!activeStickman) return;
+    updateFaceControls({
+      eyeOffsetX: 0,
+      eyeOffsetY: 0,
+      eyeSpacing: 1,
+      mouthOffsetX: 0,
+      mouthOffsetY: 0,
     });
   };
 
@@ -373,10 +627,120 @@ export const FaceExpressionControlPanel: React.FC<
   const fc = activeStickman?.faceControls || {};
   const eyeScale = fc.eyeScale ?? 1;
   const mouthScale = fc.mouthScale ?? 1;
+  const eyeOffsetX = fc.eyeOffsetX ?? 0;
+  const eyeOffsetY = fc.eyeOffsetY ?? 0;
+  const eyeSpacing = fc.eyeSpacing ?? 1;
+  const mouthOffsetX = fc.mouthOffsetX ?? 0;
+  const mouthOffsetY = fc.mouthOffsetY ?? 0;
   const headTiltDeg = fc.headTiltDeg ?? 0;
   const autoBlink = fc.autoBlink !== false;
   const cheekBlush = Boolean(fc.cheekBlush);
   const sweatDrop = Boolean(fc.sweatDrop);
+  const customFace = fc.customFace;
+
+  const padFaceOffX = customFace?.imageUrl ? customFace.offsetX ?? 0 : 0;
+  const padFaceOffY = customFace?.imageUrl ? customFace.offsetY ?? -1 : 0;
+
+  // Compute exact pixel coordinates of Eyes & Mouth handles on the 220x220 interactive face pad
+  const padTiltRad = (headTiltDeg * Math.PI) / 180;
+  const localHeadToPadPx = (lx: number, ly: number) => {
+    const cos = Math.cos(padTiltRad);
+    const sin = Math.sin(padTiltRad);
+    const rx = lx * cos - ly * sin;
+    const ry = lx * sin + ly * cos;
+    return {
+      px: PAD_SIZE / 2 + rx * padLocalToPxX,
+      py: PAD_SIZE / 2 + ry * padLocalToPxY,
+    };
+  };
+
+  const eyesHandlePx = localHeadToPadPx(
+    padFaceOffX + eyeOffsetX,
+    padFaceOffY - 2 + eyeOffsetY
+  );
+  const mouthHandlePx = localHeadToPadPx(
+    padFaceOffX + mouthOffsetX,
+    padFaceOffY + 6 + mouthOffsetY
+  );
+
+  const startFacePadDrag = (
+    e: React.PointerEvent,
+    target: 'eyes' | 'mouth' | 'face'
+  ) => {
+    e.stopPropagation();
+    e.preventDefault();
+    const el = e.currentTarget as HTMLElement;
+    el.setPointerCapture?.(e.pointerId);
+
+    const initX =
+      target === 'eyes'
+        ? eyeOffsetX
+        : target === 'mouth'
+          ? mouthOffsetX
+          : customFace?.offsetX ?? 0;
+    const initY =
+      target === 'eyes'
+        ? eyeOffsetY
+        : target === 'mouth'
+          ? mouthOffsetY
+          : customFace?.offsetY ?? -1;
+
+    faceDragRef.current = {
+      target,
+      startClientX: e.clientX,
+      startClientY: e.clientY,
+      initX,
+      initY,
+    };
+    setActiveFaceDragTarget(target);
+  };
+
+  const handleFacePadPointerMove = (e: React.PointerEvent) => {
+    const drag = faceDragRef.current;
+    if (!drag) return;
+    const canvas = facePositionerCanvasRef.current;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const cssToCanvasX = PAD_SIZE / Math.max(1, rect.width);
+    const cssToCanvasY = PAD_SIZE / Math.max(1, rect.height);
+
+    const dxCanvas = (e.clientX - drag.startClientX) * cssToCanvasX;
+    const dyCanvas = (e.clientY - drag.startClientY) * cssToCanvasY;
+
+    // Un-rotate drag vector by headTilt so dragging up/right always matches screen direction!
+    const cos = Math.cos(-padTiltRad);
+    const sin = Math.sin(-padTiltRad);
+    const rotDx = dxCanvas * cos - dyCanvas * sin;
+    const rotDy = dxCanvas * sin + dyCanvas * cos;
+
+    const deltaLocalX = rotDx / padLocalToPxX;
+    const deltaLocalY = rotDy / padLocalToPxY;
+
+    const snapHalf = (v: number, lim: number) =>
+      Math.max(-lim, Math.min(lim, Math.round(v * 2) / 2));
+
+    if (drag.target === 'eyes') {
+      updateFaceControls({
+        eyeOffsetX: snapHalf(drag.initX + deltaLocalX, 18),
+        eyeOffsetY: snapHalf(drag.initY + deltaLocalY, 18),
+      });
+    } else if (drag.target === 'mouth') {
+      updateFaceControls({
+        mouthOffsetX: snapHalf(drag.initX + deltaLocalX, 18),
+        mouthOffsetY: snapHalf(drag.initY + deltaLocalY, 18),
+      });
+    } else if (drag.target === 'face' && customFace) {
+      updateCustomFace({
+        offsetX: snapHalf(drag.initX + deltaLocalX, 20),
+        offsetY: snapHalf(drag.initY + deltaLocalY, 20),
+      });
+    }
+  };
+
+  const endFacePadDrag = () => {
+    faceDragRef.current = null;
+    setActiveFaceDragTarget(null);
+  };
 
   const visibleActions = STICKMAN_BODY_ACTIONS.filter(
     (a) => actionGroupFilter === 'all' || a.group === actionGroupFilter
@@ -536,6 +900,48 @@ export const FaceExpressionControlPanel: React.FC<
             🧑 {t('Realistic', 'حقیقی')}
           </button>
         </div>
+
+        {/* Hidden File Input for Custom Attached Face Image */}
+        <input
+          ref={customFaceFileInputRef}
+          type="file"
+          accept="image/*,.png,.jpg,.jpeg,.webp,.svg"
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            if (f) handleUploadCustomFaceFile(f);
+            e.target.value = '';
+          }}
+          className="hidden"
+        />
+
+        {/* Quick 1-Click Custom Face Status / Shortcut */}
+        <button
+          type="button"
+          onClick={() => {
+            setStudioMode('face');
+            if (!customFace) {
+              customFaceFileInputRef.current?.click();
+            }
+          }}
+          className={`w-full py-1.5 px-2.5 rounded-lg border text-[11px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+            customFace
+              ? 'bg-violet-500/20 border-violet-400/50 text-violet-200 hover:bg-violet-500/30'
+              : 'bg-slate-900/90 border-slate-700 text-slate-200 hover:border-violet-400 hover:text-white'
+          }`}
+        >
+          <ImagePlus className="w-3.5 h-3.5 text-violet-400 shrink-0" />
+          <span className="truncate">
+            {customFace
+              ? t(
+                  `Custom Face Attached (${customFace.name || 'Face'}) · Edit`,
+                  `کسٹم فیس اٹیچ ہے (${customFace.name || 'فیس'}) · ایڈجسٹ کریں`
+                )
+              : t(
+                  '+ Attach Custom Face Image on Stickman',
+                  '+ اسٹک مین پر اپنا کسٹم فیس لگائیں'
+                )}
+          </span>
+        </button>
 
         {/* Open Dedicated Sub-Canvas Flow Graph Workshop */}
         {activeStickman && onOpenSubCanvasForItem && (
@@ -1138,7 +1544,7 @@ export const FaceExpressionControlPanel: React.FC<
             const activeShoe: StickmanShoeStyle = wd.shoeStyle || 'none';
             const filterOpt = <T extends string>(opt: {
               id: T;
-              group: 'none' | 'gents' | 'ladies' | 'child';
+              group: 'none' | 'gents' | 'ladies' | 'child' | 'old';
             }) =>
               wardrobeVariety === 'all' ||
               opt.group === 'none' ||
@@ -1150,24 +1556,28 @@ export const FaceExpressionControlPanel: React.FC<
 
             return (
               <div className="space-y-3.5">
-                {/* Variety Filter: All | Gents | Ladies | Child */}
+                {/* Variety Filter: All | Gents | Ladies | Child | Old Age */}
                 <div className="space-y-1.5">
                   <div className="text-[11px] font-semibold text-amber-300">
-                    {t('Category Variety', 'مردانہ / زنانہ / بچوں کی ورائٹیز')}
+                    {t(
+                      'Category Variety (Europe / UK / US & More)',
+                      'کیٹیگری منتخب کریں (یورپ / یو کے / امریکہ و دیگر)'
+                    )}
                   </div>
-                  <div className="grid grid-cols-4 gap-1">
+                  <div className="grid grid-cols-5 gap-1">
                     {(
                       [
                         { id: 'all', label: t('All', 'سب') },
                         { id: 'gents', label: t('Gents', 'مردانہ') },
                         { id: 'ladies', label: t('Ladies', 'زنانہ') },
                         { id: 'child', label: t('Child', 'بچے') },
+                        { id: 'old', label: t('Old Age', 'بزرگ') },
                       ] as const
                     ).map((vf) => (
                       <button
                         key={vf.id}
                         onClick={() => setWardrobeVariety(vf.id)}
-                        className={`py-1 px-1 rounded text-[10px] font-semibold border cursor-pointer ${
+                        className={`py-1 px-1 rounded text-[10px] font-semibold border cursor-pointer truncate ${
                           wardrobeVariety === vf.id
                             ? 'bg-amber-500 text-slate-950 border-amber-300'
                             : 'bg-slate-900 border-slate-800 text-slate-300 hover:text-white'
@@ -1182,9 +1592,9 @@ export const FaceExpressionControlPanel: React.FC<
                 {/* Quick Full Outfit Presets */}
                 <div className="p-2.5 rounded-lg bg-slate-900/90 border border-slate-800 space-y-1.5">
                   <span className="text-[10px] font-semibold text-slate-300 block">
-                    {t('Quick Full Looks', 'مکمل لک ایک کلک میں')}
+                    {t('Quick Full Looks (UK / US / Europe)', 'مکمل لک ایک کلک میں (یورپ / یو کے / یو ایس)')}
                   </span>
-                  <div className="grid grid-cols-2 gap-1">
+                  <div className="grid grid-cols-2 gap-1 max-h-40 overflow-y-auto pr-0.5">
                     {WARDROBE_QUICK_LOOKS.filter(
                       (ql) =>
                         wardrobeVariety === 'all' ||
@@ -1194,8 +1604,8 @@ export const FaceExpressionControlPanel: React.FC<
                       <button
                         key={ql.id}
                         onClick={() =>
-                          applyPatch({
-                            stickmanWardrobe: { ...ql.wardrobe },
+                          updateWardrobe({
+                            ...ql.wardrobe,
                           })
                         }
                         className="px-2 py-1.5 rounded bg-slate-950 hover:bg-slate-800 border border-slate-700 text-left flex items-center gap-1.5 cursor-pointer"
@@ -1295,7 +1705,7 @@ export const FaceExpressionControlPanel: React.FC<
                     </span>
                   </div>
 
-                  <div className="grid grid-cols-2 gap-1 max-h-44 overflow-y-auto pr-0.5">
+                  <div className="grid grid-cols-2 gap-1 max-h-56 overflow-y-auto pr-0.5">
                     {filteredCloth.map((cl) => {
                       const active = activeCloth === cl.id;
                       return (
@@ -1458,7 +1868,310 @@ export const FaceExpressionControlPanel: React.FC<
         </>
       ) : (
         <>
-          {/* FACE EXPRESSION CONTROL SECTION */}
+          {/* CUSTOM FACE IMAGE ATTACHMENT SECTION (Locked to Stickman Head Movement + Live Expressions) */}
+          <div className="p-3 rounded-lg bg-violet-950/25 border border-violet-500/35 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="flex items-center gap-1.5 text-xs font-semibold text-violet-200">
+                <ImagePlus className="w-3.5 h-3.5 text-violet-400 shrink-0" />
+                <span>
+                  {t('Custom Attached Face', 'اپنا کسٹم فیس لگائیں')}
+                </span>
+              </span>
+              {customFace && (
+                <button
+                  type="button"
+                  onClick={handleRemoveCustomFace}
+                  title={t(
+                    'Remove custom face and return to default Stickman face',
+                    'کسٹم فیس ہٹا کر سٹک مین کا اصل فیس واپس لائیں'
+                  )}
+                  className="px-2 py-0.5 rounded bg-rose-950/70 hover:bg-rose-600 border border-rose-500/40 text-[10px] text-rose-200 hover:text-white cursor-pointer"
+                >
+                  {t('Stickman Face', 'سٹک مین فیس')}
+                </button>
+              )}
+            </div>
+
+            {!customFace ? (
+              <div className="space-y-2">
+                <p className="text-[11px] text-slate-300 leading-relaxed">
+                  {t(
+                    'Attach a blank face image (without eyes/mouth) onto this stickman. It moves & tilts natively with every body action, while all eyes, lips, speaking mouth & expressions animate right on top!',
+                    'اسٹک مین پر کوئی بھی خالی فیس امیج (بغیر آنکھوں اور منہ کے) اٹیچ کریں۔ یہ باڈی کی ہر موومنٹ کے ساتھ خود موو ہوگا اور سارے ایکسپریشنز، آنکھیں اور بولتا ہوا منہ اس فیس پر کنٹرول ہوں گے۔'
+                  )}
+                </p>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => customFaceFileInputRef.current?.click()}
+                    className="py-2 px-2.5 rounded-lg bg-violet-500 hover:bg-violet-400 text-slate-950 font-semibold text-[11px] flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                  >
+                    <Upload className="w-3.5 h-3.5 shrink-0" />
+                    <span>{t('Upload Face', 'فیس اپ لوڈ')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleOpenFolderFacePicker}
+                    className="py-2 px-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-violet-500/40 text-violet-200 font-medium text-[11px] flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                  >
+                    <FolderOpen className="w-3.5 h-3.5 shrink-0 text-violet-400" />
+                    <span>{t('Linked Folder', 'لنکڈ فولڈر')}</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {/* Active Custom Face Preview + Change / Remove BG Actions */}
+                <div className="flex items-center gap-2.5 p-2 rounded-lg bg-slate-950/80 border border-slate-800">
+                  <div className="w-11 h-11 rounded-md canvas-checkerboard-dark border border-slate-700 overflow-hidden flex items-center justify-center shrink-0 p-0.5">
+                    <img
+                      src={customFace.imageUrl}
+                      alt={customFace.name || 'Custom Face'}
+                      className="max-w-full max-h-full object-contain"
+                    />
+                  </div>
+                  <div className="flex-1 min-w-0 space-y-1">
+                    <div className="text-[11px] font-semibold text-white truncate">
+                      {customFace.name || t('Attached Face', 'اٹیچڈ فیس')}
+                    </div>
+                    <div className="flex items-center gap-1 flex-wrap">
+                      <button
+                        type="button"
+                        onClick={() => customFaceFileInputRef.current?.click()}
+                        className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] text-slate-200 cursor-pointer"
+                      >
+                        {t('Change', 'بدلیں')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleOpenFolderFacePicker}
+                        className="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[10px] text-violet-200 cursor-pointer"
+                      >
+                        {t('Folder', 'فولڈر')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleToggleFaceBgRemoval}
+                        disabled={isProcessingFaceBg}
+                        className={`px-2 py-0.5 rounded text-[10px] font-medium cursor-pointer flex items-center gap-1 ${
+                          customFace.bgRemoved
+                            ? 'bg-emerald-500/25 border border-emerald-400/50 text-emerald-200'
+                            : 'bg-amber-500/20 border border-amber-400/40 text-amber-200 hover:bg-amber-500/30'
+                        }`}
+                      >
+                        {isProcessingFaceBg ? (
+                          <Loader2 className="w-2.5 h-2.5 animate-spin" />
+                        ) : (
+                          <Sparkles className="w-2.5 h-2.5" />
+                        )}
+                        <span>
+                          {customFace.bgRemoved
+                            ? t('BG Cut ✓', 'بغیر BG ✓')
+                            : t('Remove BG', 'BG صاف')}
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Face Attachment Position, Size, Angle & Mask Controls */}
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <div className="flex items-center justify-between text-[10px] mb-0.5">
+                      <span className="text-slate-300">
+                        {t('Face Size', 'فیس سائز')}
+                      </span>
+                      <span className="font-mono text-violet-300">
+                        {Math.round((customFace.scale ?? 1.25) * 100)}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.6}
+                      max={2.4}
+                      step={0.05}
+                      value={customFace.scale ?? 1.25}
+                      onChange={(e) =>
+                        updateCustomFace({ scale: Number(e.target.value) })
+                      }
+                      className="w-full accent-violet-400 cursor-pointer"
+                    />
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between text-[10px] mb-0.5">
+                      <span className="text-slate-300">
+                        {t('Face Angle', 'فیس زاویہ')}
+                      </span>
+                      <span className="font-mono text-violet-300">
+                        {customFace.rotationDeg ?? 0}°
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={-30}
+                      max={30}
+                      step={1}
+                      value={customFace.rotationDeg ?? 0}
+                      onChange={(e) =>
+                        updateCustomFace({ rotationDeg: Number(e.target.value) })
+                      }
+                      className="w-full accent-violet-400 cursor-pointer"
+                    />
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between text-[10px] mb-0.5">
+                      <span className="text-slate-300">
+                        {t('Left / Right (X)', 'بائیں / دائیں')}
+                      </span>
+                      <span className="font-mono text-violet-300">
+                        {customFace.offsetX ?? 0}
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={-20}
+                      max={20}
+                      step={0.5}
+                      value={customFace.offsetX ?? 0}
+                      onChange={(e) =>
+                        updateCustomFace({ offsetX: Number(e.target.value) })
+                      }
+                      className="w-full accent-violet-400 cursor-pointer"
+                    />
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between text-[10px] mb-0.5">
+                      <span className="text-slate-300">
+                        {t('Up / Down (Y)', 'اوپر / نیچے')}
+                      </span>
+                      <span className="font-mono text-violet-300">
+                        {customFace.offsetY ?? -1}
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={-20}
+                      max={20}
+                      step={0.5}
+                      value={customFace.offsetY ?? -1}
+                      onChange={(e) =>
+                        updateCustomFace({ offsetY: Number(e.target.value) })
+                      }
+                      className="w-full accent-violet-400 cursor-pointer"
+                    />
+                  </div>
+                </div>
+
+                {/* Mask Shape & Native Head Integration Toggles */}
+                <div className="grid grid-cols-3 gap-1">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateCustomFace({
+                        maskShape:
+                          customFace.maskShape === 'oval' ? 'original' : 'oval',
+                      })
+                    }
+                    className={`py-1 px-1.5 rounded text-[10px] font-medium border cursor-pointer truncate ${
+                      customFace.maskShape === 'oval'
+                        ? 'bg-violet-500/25 border-violet-400 text-violet-100'
+                        : 'bg-slate-950 border-slate-800 text-slate-300'
+                    }`}
+                  >
+                    {customFace.maskShape === 'oval'
+                      ? t('Oval Crop', 'گول فِٹ')
+                      : t('Full PNG', 'اصل شکل')}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateCustomFace({
+                        hideDefaultHead: customFace.hideDefaultHead === false,
+                      })
+                    }
+                    className={`py-1 px-1.5 rounded text-[10px] font-medium border cursor-pointer truncate ${
+                      customFace.hideDefaultHead !== false
+                        ? 'bg-emerald-500/20 border-emerald-400/60 text-emerald-200'
+                        : 'bg-slate-950 border-slate-800 text-slate-400'
+                    }`}
+                  >
+                    {customFace.hideDefaultHead !== false
+                      ? t('Head Replaced', 'سر تبدیل ✓')
+                      : t('Show Circle', 'دائرہ آن')}
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() =>
+                      updateCustomFace({
+                        showExpressionsOnFace:
+                          customFace.showExpressionsOnFace === false,
+                      })
+                    }
+                    className={`py-1 px-1.5 rounded text-[10px] font-medium border cursor-pointer truncate ${
+                      customFace.showExpressionsOnFace !== false
+                        ? 'bg-sky-500/25 border-sky-400 text-sky-100'
+                        : 'bg-slate-950 border-slate-800 text-slate-400'
+                    }`}
+                  >
+                    {customFace.showExpressionsOnFace !== false
+                      ? t('Expr ON', 'ایکسپریشن آن')
+                      : t('Expr OFF', 'ایکسپریشن آف')}
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Inline Linked Folder Quick Face Picker */}
+            {isFolderFacePickerOpen && (
+              <div className="p-2 rounded-lg bg-slate-950 border border-violet-500/40 space-y-2">
+                <div className="flex items-center justify-between text-[10px] text-violet-200 font-semibold">
+                  <span>
+                    {t('Pick Face from Linked Folder', 'لنکڈ فولڈر سے فیس منتخب کریں')}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setIsFolderFacePickerOpen(false)}
+                    className="p-0.5 rounded hover:bg-slate-800 text-slate-400 hover:text-white cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </div>
+                {vaultFaceItems.length === 0 ? (
+                  <p className="text-[10px] text-slate-400 py-2 text-center">
+                    {t(
+                      'No images in Linked Folder yet. Link a folder via "Import Element" at top or use Upload Face.',
+                      'لنکڈ فولڈر میں ابھی کوئی تصویر نہیں۔ اوپر Import Element سے فولڈر لنک کریں یا Upload Face استعمال کریں۔'
+                    )}
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-4 gap-1.5 max-h-36 overflow-y-auto pr-0.5">
+                    {vaultFaceItems.map((vf) => (
+                      <button
+                        key={vf.id}
+                        type="button"
+                        onClick={() => handlePickFaceFromVault(vf.record)}
+                        title={vf.name}
+                        className="aspect-square rounded border border-slate-800 hover:border-violet-400 bg-slate-900 p-1 flex items-center justify-center overflow-hidden cursor-pointer"
+                      >
+                        <img
+                          src={vf.previewUrl}
+                          alt={vf.name}
+                          className="max-w-full max-h-full object-contain"
+                        />
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+
+          {/* FACE EXPRESSION CONTROL SECTION (Works on Both Default Stickman AND Attached Custom Face!) */}
           <div className="space-y-2">
             <div className="flex items-center justify-between text-xs font-semibold text-slate-200">
               <span>{t('1. Choose Expression', '1. تاثرات منتخب کریں')}</span>
@@ -1493,55 +2206,328 @@ export const FaceExpressionControlPanel: React.FC<
             </div>
           </div>
 
-          {/* Fine Facial Feature Sliders & Toggles */}
+          {/* Fine Facial Feature Interactive Drag Pad + X/Y Position Sliders */}
           <div className="p-3 rounded-lg bg-slate-900/90 border border-slate-800 space-y-3">
-            <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
-              <Sparkles className="w-3.5 h-3.5 text-amber-400" />
-              <span>{t('2. Customize Eyes, Mouth & Tilt', '2. چہرے کی سیٹنگ')}</span>
-            </div>
-
-            <div>
-              <div className="flex items-center justify-between text-[11px] mb-1">
-                <span className="text-slate-300">
-                  {t('Eye Size', 'آنکھوں کا سائز')}
-                </span>
-                <span className="font-mono text-sky-300 tabular-nums">
-                  {Math.round(eyeScale * 100)}%
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
+                <Move className="w-3.5 h-3.5 text-sky-400" />
+                <span>
+                  {t(
+                    '2. Position Eyes & Mouth on Face',
+                    '2. فیس پر آنکھوں اور منہ کی پوزیشن'
+                  )}
                 </span>
               </div>
-              <input
-                type="range"
-                min={0.6}
-                max={1.6}
-                step={0.05}
-                value={eyeScale}
-                onChange={(e) =>
-                  updateFaceControls({ eyeScale: Number(e.target.value) })
-                }
-                className="w-full accent-sky-400 cursor-pointer"
-              />
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleResetEyeMouthPositions}
+                  title={t(
+                    'Reset Eyes & Mouth positions to center',
+                    'آنکھوں اور منہ کی پوزیشن ری سیٹ کریں'
+                  )}
+                  className="px-1.5 py-0.5 rounded bg-slate-950 hover:bg-slate-800 border border-slate-700 text-[10px] text-slate-300 cursor-pointer"
+                >
+                  {t('Reset Pos', 'ری سیٹ')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setBodyPreviewZoom('face');
+                    setStudioMode('body-parts');
+                  }}
+                  className="text-[10px] text-violet-300 hover:text-violet-200 underline underline-offset-2 cursor-pointer"
+                >
+                  {t('Styles →', 'اسٹائل →')}
+                </button>
+              </div>
             </div>
 
-            <div>
-              <div className="flex items-center justify-between text-[11px] mb-1">
-                <span className="text-slate-300">
-                  {t('Mouth Size', 'منہ کا سائز')}
+            {/* Interactive Live Zoomed Face Pad: Grab & Drag Eyes, Mouth, or Attached Face Directly! */}
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between text-[10px] text-slate-400">
+                <span>
+                  {t(
+                    'Drag cyan (Eyes) or amber (Mouth) directly on the face:',
+                    'فیس پر نیلا (آنکھیں) یا پیلا (منہ) پکڑ کر جہاں چاہیں رکھیں:'
+                  )}
                 </span>
-                <span className="font-mono text-sky-300 tabular-nums">
-                  {Math.round(mouthScale * 100)}%
+                <button
+                  type="button"
+                  onClick={() => setShowPositionGuides((p) => !p)}
+                  className="text-[10px] text-sky-400 hover:text-sky-300 cursor-pointer shrink-0 ml-1"
+                >
+                  {showPositionGuides
+                    ? t('Hide Guides', 'گائیڈ چھپائیں')
+                    : t('Show Guides', 'گائیڈ دکھائیں')}
+                </button>
+              </div>
+
+              <div
+                onPointerMove={handleFacePadPointerMove}
+                onPointerUp={endFacePadDrag}
+                onPointerCancel={endFacePadDrag}
+                onPointerDown={(e) => {
+                  if (customFace) {
+                    startFacePadDrag(e, 'face');
+                  }
+                }}
+                className={`relative mx-auto w-[220px] h-[220px] rounded-xl canvas-checkerboard-dark border overflow-hidden select-none touch-none ${
+                  activeFaceDragTarget
+                    ? 'border-sky-400 ring-2 ring-sky-400/30 cursor-grabbing'
+                    : customFace
+                      ? 'border-slate-700 cursor-grab'
+                      : 'border-slate-700'
+                }`}
+              >
+                <canvas
+                  ref={facePositionerCanvasRef}
+                  width={PAD_SIZE}
+                  height={PAD_SIZE}
+                  className="w-full h-full pointer-events-none"
+                />
+
+                {/* Interactive Draggable Eyes Handle */}
+                {showPositionGuides && (
+                  <div
+                    onPointerDown={(e) => startFacePadDrag(e, 'eyes')}
+                    style={{
+                      left: `${(eyesHandlePx.px / PAD_SIZE) * 100}%`,
+                      top: `${(eyesHandlePx.py / PAD_SIZE) * 100}%`,
+                    }}
+                    title={t(
+                      'Drag to position Eyes anywhere on face',
+                      'آنکھوں کی پوزیشن سیٹ کرنے کے لیے ڈریگ کریں'
+                    )}
+                    className={`absolute -translate-x-1/2 -translate-y-1/2 px-2 py-1 rounded-full border-2 border-dashed transition-colors cursor-grab active:cursor-grabbing flex items-center gap-1 ${
+                      activeFaceDragTarget === 'eyes'
+                        ? 'bg-sky-500/35 border-sky-300 text-white shadow-lg scale-105'
+                        : 'bg-sky-500/15 hover:bg-sky-500/30 border-sky-400/80 text-sky-100'
+                    }`}
+                  >
+                    <Eye className="w-3 h-3 shrink-0" />
+                    <span className="text-[9px] font-bold tracking-wide leading-none">
+                      {t('EYES', 'آنکھیں')}
+                    </span>
+                  </div>
+                )}
+
+                {/* Interactive Draggable Mouth Handle */}
+                {showPositionGuides && (
+                  <div
+                    onPointerDown={(e) => startFacePadDrag(e, 'mouth')}
+                    style={{
+                      left: `${(mouthHandlePx.px / PAD_SIZE) * 100}%`,
+                      top: `${(mouthHandlePx.py / PAD_SIZE) * 100}%`,
+                    }}
+                    title={t(
+                      'Drag to position Mouth anywhere on face',
+                      'منہ کی پوزیشن سیٹ کرنے کے لیے ڈریگ کریں'
+                    )}
+                    className={`absolute -translate-x-1/2 -translate-y-1/2 px-2 py-0.5 rounded-full border-2 border-dashed transition-colors cursor-grab active:cursor-grabbing flex items-center gap-1 ${
+                      activeFaceDragTarget === 'mouth'
+                        ? 'bg-amber-500/35 border-amber-300 text-white shadow-lg scale-105'
+                        : 'bg-amber-500/15 hover:bg-amber-500/30 border-amber-400/80 text-amber-100'
+                    }`}
+                  >
+                    <Smile className="w-3 h-3 shrink-0" />
+                    <span className="text-[9px] font-bold tracking-wide leading-none">
+                      {t('MOUTH', 'منہ')}
+                    </span>
+                  </div>
+                )}
+
+                {/* Live Active Drag Coordinate Readout */}
+                {activeFaceDragTarget && (
+                  <div className="absolute bottom-1.5 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded bg-slate-950/90 border border-slate-700 text-[10px] font-mono text-sky-300 whitespace-nowrap pointer-events-none">
+                    {activeFaceDragTarget === 'eyes'
+                      ? `Eyes X:${eyeOffsetX} Y:${eyeOffsetY}`
+                      : activeFaceDragTarget === 'mouth'
+                        ? `Mouth X:${mouthOffsetX} Y:${mouthOffsetY}`
+                        : `Face X:${customFace?.offsetX ?? 0} Y:${customFace?.offsetY ?? -1}`}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Precision X/Y & Size Sliders for Eyes */}
+            <div className="p-2 rounded-lg bg-slate-950/70 border border-sky-500/25 space-y-2">
+              <div className="text-[10px] font-semibold text-sky-300 flex items-center justify-between">
+                <span>{t('Eyes Position & Size', 'آنکھوں کی پوزیشن اور سائز')}</span>
+                <span className="font-mono text-slate-400">
+                  X:{eyeOffsetX} · Y:{eyeOffsetY}
                 </span>
               </div>
-              <input
-                type="range"
-                min={0.6}
-                max={1.6}
-                step={0.05}
-                value={mouthScale}
-                onChange={(e) =>
-                  updateFaceControls({ mouthScale: Number(e.target.value) })
-                }
-                className="w-full accent-sky-400 cursor-pointer"
-              />
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <div className="flex items-center justify-between text-[10px] mb-0.5">
+                    <span className="text-slate-300">
+                      {t('Left / Right (X)', 'بائیں / دائیں')}
+                    </span>
+                    <span className="font-mono text-sky-300">
+                      {eyeOffsetX > 0 ? `+${eyeOffsetX}` : eyeOffsetX}
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={-16}
+                    max={16}
+                    step={0.5}
+                    value={eyeOffsetX}
+                    onChange={(e) =>
+                      updateFaceControls({ eyeOffsetX: Number(e.target.value) })
+                    }
+                    className="w-full accent-sky-400 cursor-pointer"
+                  />
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between text-[10px] mb-0.5">
+                    <span className="text-slate-300">
+                      {t('Up / Down (Y)', 'اوپر / نیچے')}
+                    </span>
+                    <span className="font-mono text-sky-300">
+                      {eyeOffsetY > 0 ? `+${eyeOffsetY}` : eyeOffsetY}
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={-16}
+                    max={16}
+                    step={0.5}
+                    value={eyeOffsetY}
+                    onChange={(e) =>
+                      updateFaceControls({ eyeOffsetY: Number(e.target.value) })
+                    }
+                    className="w-full accent-sky-400 cursor-pointer"
+                  />
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between text-[10px] mb-0.5">
+                    <span className="text-slate-300">
+                      {t('Eye Size', 'آنکھوں کا سائز')}
+                    </span>
+                    <span className="font-mono text-sky-300">
+                      {Math.round(eyeScale * 100)}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.6}
+                    max={1.6}
+                    step={0.05}
+                    value={eyeScale}
+                    onChange={(e) =>
+                      updateFaceControls({ eyeScale: Number(e.target.value) })
+                    }
+                    className="w-full accent-sky-400 cursor-pointer"
+                  />
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between text-[10px] mb-0.5">
+                    <span className="text-slate-300">
+                      {t('Eye Spacing', 'آنکھوں کا فاصلہ')}
+                    </span>
+                    <span className="font-mono text-sky-300">
+                      {Math.round(eyeSpacing * 100)}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0.65}
+                    max={1.55}
+                    step={0.05}
+                    value={eyeSpacing}
+                    onChange={(e) =>
+                      updateFaceControls({ eyeSpacing: Number(e.target.value) })
+                    }
+                    className="w-full accent-sky-400 cursor-pointer"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Precision X/Y & Size Sliders for Mouth */}
+            <div className="p-2 rounded-lg bg-slate-950/70 border border-amber-500/25 space-y-2">
+              <div className="text-[10px] font-semibold text-amber-300 flex items-center justify-between">
+                <span>{t('Mouth Position & Size', 'منہ کی پوزیشن اور سائز')}</span>
+                <span className="font-mono text-slate-400">
+                  X:{mouthOffsetX} · Y:{mouthOffsetY}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <div>
+                  <div className="flex items-center justify-between text-[10px] mb-0.5">
+                    <span className="text-slate-300">
+                      {t('Left / Right (X)', 'بائیں / دائیں')}
+                    </span>
+                    <span className="font-mono text-amber-300">
+                      {mouthOffsetX > 0 ? `+${mouthOffsetX}` : mouthOffsetX}
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={-16}
+                    max={16}
+                    step={0.5}
+                    value={mouthOffsetX}
+                    onChange={(e) =>
+                      updateFaceControls({
+                        mouthOffsetX: Number(e.target.value),
+                      })
+                    }
+                    className="w-full accent-amber-400 cursor-pointer"
+                  />
+                </div>
+
+                <div>
+                  <div className="flex items-center justify-between text-[10px] mb-0.5">
+                    <span className="text-slate-300">
+                      {t('Up / Down (Y)', 'اوپر / نیچے')}
+                    </span>
+                    <span className="font-mono text-amber-300">
+                      {mouthOffsetY > 0 ? `+${mouthOffsetY}` : mouthOffsetY}
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={-16}
+                    max={16}
+                    step={0.5}
+                    value={mouthOffsetY}
+                    onChange={(e) =>
+                      updateFaceControls({
+                        mouthOffsetY: Number(e.target.value),
+                      })
+                    }
+                    className="w-full accent-amber-400 cursor-pointer"
+                  />
+                </div>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between text-[10px] mb-0.5">
+                  <span className="text-slate-300">
+                    {t('Mouth Size', 'منہ کا سائز')}
+                  </span>
+                  <span className="font-mono text-amber-300">
+                    {Math.round(mouthScale * 100)}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0.6}
+                  max={1.6}
+                  step={0.05}
+                  value={mouthScale}
+                  onChange={(e) =>
+                    updateFaceControls({ mouthScale: Number(e.target.value) })
+                  }
+                  className="w-full accent-amber-400 cursor-pointer"
+                />
+              </div>
             </div>
 
             <div>

@@ -551,13 +551,14 @@ export const StudioActorDesignerPanel: React.FC<StudioActorDesignerPanelProps> =
               <Sparkles className="w-3.5 h-3.5 text-amber-400" />
               <span>{t('Quick Full Looks', 'فوری مکمل اسٹائل')}</span>
             </span>
-            <div className="flex items-center gap-1">
+            <div className="flex items-center gap-1 flex-wrap">
               {(
                 [
                   { id: 'all', en: 'All', ur: 'تمام' },
                   { id: 'gents', en: 'Gents', ur: 'جینٹس' },
                   { id: 'ladies', en: 'Ladies', ur: 'لیڈیز' },
                   { id: 'child', en: 'Child', ur: 'بچے' },
+                  { id: 'old', en: 'Old Age', ur: 'بزرگ' },
                 ] as const
               ).map((vf) => (
                 <button
@@ -575,7 +576,7 @@ export const StudioActorDesignerPanel: React.FC<StudioActorDesignerPanelProps> =
             </div>
           </div>
 
-          <div className="flex flex-wrap gap-1.5">
+          <div className="flex flex-wrap gap-1.5 max-h-24 overflow-y-auto pr-0.5">
             {quickLooks.map((ql) => (
               <button
                 key={ql.id}
@@ -655,7 +656,7 @@ export const StudioActorDesignerPanel: React.FC<StudioActorDesignerPanelProps> =
                 ))}
               </div>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 max-h-28 overflow-y-auto pr-0.5">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-1 max-h-40 overflow-y-auto pr-0.5">
               {clothOptions.map((opt) => (
                 <button
                   key={opt.id}

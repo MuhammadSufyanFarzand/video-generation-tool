@@ -15,6 +15,21 @@ import {
   resolveWardrobeConfig,
 } from './renderStickmanWardrobe';
 
+// Lightweight image cache for custom faces attached to Stickmen (renders at 60fps across all canvases)
+const customFaceImgCache = new Map<string, HTMLImageElement>();
+
+function getCachedCustomFaceImage(url: string): HTMLImageElement | null {
+  if (!url) return null;
+  let img = customFaceImgCache.get(url);
+  if (!img) {
+    img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.src = url;
+    customFaceImgCache.set(url, img);
+  }
+  return img.complete && img.naturalWidth > 0 ? img : null;
+}
+
 export interface StickmanActionMeta {
   id: StickmanAction;
   emoji: string;
@@ -455,29 +470,55 @@ export function renderStickmanObject(
   ) => {
     const eyeScale = Math.max(0.6, Math.min(1.6, faceControls?.eyeScale ?? 1));
     const mouthScale = Math.max(0.6, Math.min(1.6, faceControls?.mouthScale ?? 1));
+    const eyeOffsetX = Math.max(-18, Math.min(18, faceControls?.eyeOffsetX ?? 0));
+    const eyeOffsetY = Math.max(-18, Math.min(18, faceControls?.eyeOffsetY ?? 0));
+    const eyeSpacing = Math.max(0.65, Math.min(1.6, faceControls?.eyeSpacing ?? 1));
+    const mouthOffsetX = Math.max(-18, Math.min(18, faceControls?.mouthOffsetX ?? 0));
+    const mouthOffsetY = Math.max(-18, Math.min(18, faceControls?.mouthOffsetY ?? 0));
     const userTiltRad = ((faceControls?.headTiltDeg ?? 0) * Math.PI) / 180;
     const autoBlinkEnabled = faceControls?.autoBlink !== false;
     const showBlush = Boolean(faceControls?.cheekBlush);
     const showExtraSweat = Boolean(faceControls?.sweatDrop);
+
+    const customFace = faceControls?.customFace?.imageUrl
+      ? faceControls.customFace
+      : undefined;
+    const customFaceImg = customFace
+      ? getCachedCustomFaceImage(customFace.imageUrl)
+      : null;
+    const hasAttachedFace = Boolean(customFace && customFaceImg);
+    const hideDefaultHead =
+      hasAttachedFace && customFace?.hideDefaultHead !== false;
+    const showExpressionsOnFace =
+      !customFace || customFace.showExpressionsOnFace !== false;
+
+    const faceOffX = hasAttachedFace
+      ? Math.max(-28, Math.min(28, customFace?.offsetX ?? 0))
+      : 0;
+    const faceOffY = hasAttachedFace
+      ? Math.max(-28, Math.min(28, customFace?.offsetY ?? -1))
+      : 0;
 
     ctx.save();
     ctx.translate(hx, hy);
     ctx.rotate(tiltRad + userTiltRad);
 
     // Back hairstyle layer (long hair, ponytail, braids, pigtails, hijab drape) behind head
-    drawHairBackLayer(
-      ctx,
-      wardrobe.hairStyle,
-      wardrobe.hairCol,
-      outlineCol,
-      dims.headR,
-      t,
-      isOutlineOnly,
-      fillAndStroke
-    );
+    if (!hideDefaultHead || wardrobe.hairStyle !== 'none') {
+      drawHairBackLayer(
+        ctx,
+        wardrobe.hairStyle,
+        wardrobe.hairCol,
+        outlineCol,
+        dims.headR,
+        t,
+        isOutlineOnly,
+        fillAndStroke
+      );
+    }
 
-    // Realistic side ears when in realistic mode
-    if (isRealistic) {
+    // Realistic side ears when in realistic mode (hidden when default head is replaced by custom face)
+    if (isRealistic && !hideDefaultHead) {
       for (const side of [-1, 1]) {
         ctx.beginPath();
         ctx.arc(side * (dims.headR - 0.5), 1, 3.4, 0, Math.PI * 2);
@@ -490,75 +531,116 @@ export function renderStickmanObject(
       ctx.scale(1.12, 1.18);
     }
 
-    // Same exact round head size & contour (slightly fuller cheeks for Fatty, skin tone in Realistic mode)
-    const headRx = bodyType === 'fatty' ? dims.headR * 1.1 : dims.headR;
-    const headRy = bodyType === 'fatty' ? dims.headR * 0.98 : dims.headR;
-    ctx.beginPath();
-    ctx.ellipse(0, 0, headRx, headRy, 0, 0, Math.PI * 2);
-    fillAndStroke(isRealistic ? skinCol : bodyCol, outlineCol);
-
-    // Subtle facial age creases for Old Age body type
-    if (bodyType === 'old') {
-      ctx.save();
-      ctx.strokeStyle = isOutlineOnly ? outlineCol : 'rgba(15, 23, 42, 0.32)';
-      ctx.lineWidth = 1.0;
-      ctx.lineCap = 'round';
-      // Forehead worry/wisdom lines
+    // Default round head contour (automatically hidden when a custom face replaces it cleanly)
+    if (!hideDefaultHead) {
+      const headRx = bodyType === 'fatty' ? dims.headR * 1.1 : dims.headR;
+      const headRy = bodyType === 'fatty' ? dims.headR * 0.98 : dims.headR;
       ctx.beginPath();
-      ctx.moveTo(-6, -10.5);
-      ctx.quadraticCurveTo(0, -11.5, 6, -10.5);
-      ctx.moveTo(-4.5, -8.8);
-      ctx.quadraticCurveTo(0, -9.4, 4.5, -8.8);
-      // Nasolabial cheek smile creases
-      ctx.moveTo(-9.5, 2.2);
-      ctx.quadraticCurveTo(-11.2, 5.5, -9.2, 8.6);
-      ctx.moveTo(9.5, 2.2);
-      ctx.quadraticCurveTo(11.2, 5.5, 9.2, 8.6);
-      ctx.stroke();
+      ctx.ellipse(0, 0, headRx, headRy, 0, 0, Math.PI * 2);
+      fillAndStroke(isRealistic ? skinCol : bodyCol, outlineCol);
+
+      // Subtle facial age creases for Old Age body type
+      if (bodyType === 'old') {
+        ctx.save();
+        ctx.strokeStyle = isOutlineOnly ? outlineCol : 'rgba(15, 23, 42, 0.32)';
+        ctx.lineWidth = 1.0;
+        ctx.lineCap = 'round';
+        // Forehead worry/wisdom lines
+        ctx.beginPath();
+        ctx.moveTo(-6, -10.5);
+        ctx.quadraticCurveTo(0, -11.5, 6, -10.5);
+        ctx.moveTo(-4.5, -8.8);
+        ctx.quadraticCurveTo(0, -9.4, 4.5, -8.8);
+        // Nasolabial cheek smile creases
+        ctx.moveTo(-9.5, 2.2);
+        ctx.quadraticCurveTo(-11.2, 5.5, -9.2, 8.6);
+        ctx.moveTo(9.5, 2.2);
+        ctx.quadraticCurveTo(11.2, 5.5, 9.2, 8.6);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    // Custom Attached Face Image — locked 100% to Stickman head motion, bob, jump & tilt!
+    if (hasAttachedFace && customFace && customFaceImg) {
+      ctx.save();
+      const fScale = Math.max(0.5, Math.min(2.6, customFace.scale ?? 1.25));
+      const fRotRad = ((customFace.rotationDeg ?? 0) * Math.PI) / 180;
+      const baseDiameter = dims.headR * 2 * fScale;
+      const iw = customFaceImg.naturalWidth;
+      const ih = customFaceImg.naturalHeight;
+      const fit = baseDiameter / Math.max(iw, ih);
+      const dw = iw * fit;
+      const dh = ih * fit;
+
+      ctx.translate(faceOffX, faceOffY);
+      if (fRotRad !== 0) {
+        ctx.rotate(fRotRad);
+      }
+
+      if (customFace.maskShape === 'oval') {
+        ctx.beginPath();
+        ctx.ellipse(0, 0, dw * 0.48, dh * 0.5, 0, 0, Math.PI * 2);
+        ctx.clip();
+      }
+
+      ctx.drawImage(customFaceImg, -dw / 2, -dh / 2, dw, dh);
       ctx.restore();
     }
 
     // Front hairstyle, bangs, cap, headband or beard (keeps facial expression 100% readable)
-    drawHairFrontLayer(
-      ctx,
-      wardrobe.hairStyle,
-      wardrobe.hairCol,
-      outlineCol,
-      dims.headR,
-      isOutlineOnly,
-      fillAndStroke
-    );
+    if (wardrobe.hairStyle !== 'none') {
+      drawHairFrontLayer(
+        ctx,
+        wardrobe.hairStyle,
+        wardrobe.hairCol,
+        outlineCol,
+        dims.headR,
+        isOutlineOnly,
+        fillAndStroke
+      );
+    }
 
-    // Optional Rosy Cheeks (Blush)
-    if (showBlush && !isOutlineOnly) {
+    // If user explicitly turned off expression overlay on a face that already has painted eyes/mouth
+    if (!showExpressionsOnFace) {
+      ctx.restore();
+      return;
+    }
+
+    // Use rich dark ink for eyes & mouth on top of attached custom faces even if body is outline-only
+    const exprOutlineCol = hasAttachedFace ? '#0F172A' : outlineCol;
+    const exprIsOutlineOnly = hasAttachedFace ? false : isOutlineOnly;
+
+    // Optional Rosy Cheeks (Blush) anchored to the active face center
+    if (showBlush && !exprIsOutlineOnly) {
       ctx.fillStyle = 'rgba(244, 114, 182, 0.55)';
       ctx.beginPath();
-      ctx.ellipse(-9.2, 3.2, 3.1, 1.9, 0, 0, Math.PI * 2);
-      ctx.ellipse(9.2, 3.2, 3.1, 1.9, 0, 0, Math.PI * 2);
+      ctx.ellipse(faceOffX - 9.2, faceOffY + 3.2, 3.1, 1.9, 0, 0, Math.PI * 2);
+      ctx.ellipse(faceOffX + 9.2, faceOffY + 3.2, 3.1, 1.9, 0, 0, Math.PI * 2);
       ctx.fill();
     }
 
     const blinkScale =
       autoBlinkEnabled && Math.sin(t * 2.1) > 0.95 ? 0.18 : 1;
-    ctx.strokeStyle = outlineCol;
-    ctx.fillStyle = outlineCol;
+    ctx.strokeStyle = exprOutlineCol;
+    ctx.fillStyle = exprOutlineCol;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
-    // Helper for independent Eye/Brow scaling around (0, -2)
+    // Helper for independent Eye/Brow scaling + custom X/Y/spacing placement around (0, -2)
     const withEyeScale = (fn: () => void) => {
       ctx.save();
-      ctx.translate(0, -2);
-      ctx.scale(eyeScale, eyeScale);
+      ctx.translate(faceOffX + eyeOffsetX, faceOffY - 2 + eyeOffsetY);
+      ctx.scale(eyeScale * eyeSpacing, eyeScale);
       ctx.translate(0, 2);
       fn();
       ctx.restore();
     };
 
-    // Helper for independent Mouth scaling around (0, 6)
+    // Helper for independent Mouth scaling + custom X/Y placement around (0, 6)
     const withMouthScale = (fn: () => void) => {
       ctx.save();
-      ctx.translate(0, 6);
+      ctx.translate(faceOffX + mouthOffsetX, faceOffY + 6 + mouthOffsetY);
       ctx.scale(mouthScale, mouthScale);
       ctx.translate(0, -6);
       fn();
@@ -594,8 +676,8 @@ export function renderStickmanObject(
           wardrobe.eyeCol,
           activeExpr,
           blinkScale,
-          outlineCol,
-          isOutlineOnly,
+          exprOutlineCol,
+          exprIsOutlineOnly,
           bodyType === 'old'
         );
       });
@@ -611,8 +693,8 @@ export function renderStickmanObject(
           activeExpr,
           isSpeakingMouthActive,
           t,
-          outlineCol,
-          isOutlineOnly,
+          exprOutlineCol,
+          exprIsOutlineOnly,
           fillAndStroke
         );
       });
@@ -635,11 +717,11 @@ export function renderStickmanObject(
           ctx.quadraticCurveTo(5.5, 11.5, 0, 11.5);
           ctx.quadraticCurveTo(-5.5, 11.5, -6, 3.5);
           ctx.closePath();
-          if (!isOutlineOnly) {
+          if (!exprIsOutlineOnly) {
             ctx.fillStyle = '#EF4444';
             ctx.fill();
           }
-          ctx.strokeStyle = outlineCol;
+          ctx.strokeStyle = exprOutlineCol;
           ctx.lineWidth = 1.9;
           ctx.stroke();
         });
@@ -778,7 +860,7 @@ export function renderStickmanObject(
           ctx.lineWidth = 2;
           ctx.beginPath();
           ctx.ellipse(0, 6.8, 3.3, 4.3, 0, 0, Math.PI * 2);
-          if (!isOutlineOnly) {
+          if (!exprIsOutlineOnly) {
             ctx.fillStyle = '#EF4444';
             ctx.fill();
           }
@@ -812,7 +894,7 @@ export function renderStickmanObject(
 
       case 'rich': {
         withEyeScale(() => {
-          ctx.fillStyle = isOutlineOnly ? outlineCol : '#16A34A';
+          ctx.fillStyle = exprIsOutlineOnly ? exprOutlineCol : '#16A34A';
           ctx.font = 'bold 9.5px sans-serif';
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
@@ -820,7 +902,7 @@ export function renderStickmanObject(
           ctx.fillText('$', 5.4, -1.8);
         });
         if (!customLipsDrawn) withMouthScale(() => {
-          ctx.strokeStyle = outlineCol;
+          ctx.strokeStyle = exprOutlineCol;
           ctx.lineWidth = 2.1;
           ctx.beginPath();
           ctx.arc(0, 3.6, 5.8, 0.15, Math.PI - 0.15);
@@ -872,12 +954,12 @@ export function renderStickmanObject(
 
     // Sweat drop on temple (shown on 'tired' expression OR whenever user enables Sweat Drop control)
     if (activeExpr === 'tired' || showExtraSweat) {
-      const dropY = -6 + ((t * 14) % 8);
-      ctx.fillStyle = isOutlineOnly ? outlineCol : '#38BDF8';
+      const dropY = faceOffY - 6 + ((t * 14) % 8);
+      ctx.fillStyle = exprIsOutlineOnly ? exprOutlineCol : '#38BDF8';
       ctx.beginPath();
-      ctx.moveTo(11, dropY - 4);
-      ctx.quadraticCurveTo(14.5, dropY + 1, 11, dropY + 3.5);
-      ctx.quadraticCurveTo(7.5, dropY + 1, 11, dropY - 4);
+      ctx.moveTo(faceOffX + 11, dropY - 4);
+      ctx.quadraticCurveTo(faceOffX + 14.5, dropY + 1, faceOffX + 11, dropY + 3.5);
+      ctx.quadraticCurveTo(faceOffX + 7.5, dropY + 1, faceOffX + 11, dropY - 4);
       ctx.fill();
     }
 

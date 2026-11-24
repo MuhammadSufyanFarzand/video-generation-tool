@@ -32,23 +32,53 @@ const DEFAULT_CLOTH_COLORS: Record<
   { main: string; sub: string }
 > = {
   none: { main: '#2563EB', sub: '#1E293B' },
+  // Gents
   'gents-tshirt': { main: '#2563EB', sub: '#1D4ED8' },
   'gents-suit': { main: '#1E293B', sub: '#0F172A' },
   'gents-kurta': { main: '#F1F5F9', sub: '#E2E8F0' },
   'gents-hoodie': { main: '#10B981', sub: '#334155' },
   'gents-gym': { main: '#EF4444', sub: '#0F172A' },
   'gents-jacket': { main: '#78350F', sub: '#1E3A8A' },
+  'gents-uk-trench': { main: '#C29B61', sub: '#1E293B' },
+  'gents-uk-tweed': { main: '#6B4F3B', sub: '#3F4E3A' },
+  'gents-euro-turtleneck': { main: '#334155', sub: '#0F172A' },
+  'gents-us-varsity': { main: '#B91C1C', sub: '#1E3A8A' },
+  'gents-us-flannel': { main: '#DC2626', sub: '#1D4ED8' },
+  'gents-us-cowboy': { main: '#92400E', sub: '#1E3A8A' },
+  'gents-euro-polo': { main: '#1D4ED8', sub: '#D6B88D' },
+  // Ladies
   'ladies-dress': { main: '#EC4899', sub: '#BE185D' },
   'ladies-gown': { main: '#8B5CF6', sub: '#6D28D9' },
   'ladies-kurti': { main: '#14B8A6', sub: '#F43F5E' },
   'ladies-abaya': { main: '#312E81', sub: '#1E1B4B' },
   'ladies-blazer': { main: '#0284C7', sub: '#1E293B' },
   'ladies-top-skirt': { main: '#F472B6', sub: '#334155' },
+  'ladies-euro-trench': { main: '#D4B07A', sub: '#BE123C' },
+  'ladies-uk-tartan': { main: '#F8FAFC', sub: '#991B1B' },
+  'ladies-euro-sundress': { main: '#FDE047', sub: '#F43F5E' },
+  'ladies-euro-chic': { main: '#F8FAFC', sub: '#1E293B' },
+  'ladies-us-denim': { main: '#2563EB', sub: '#1E3A8A' },
+  'ladies-us-athleisure': { main: '#A855F7', sub: '#1E293B' },
+  'ladies-euro-winter': { main: '#881337', sub: '#F1F5F9' },
+  // Child
   'child-overalls': { main: '#2563EB', sub: '#FACC15' },
   'child-frock': { main: '#F472B6', sub: '#FBBF24' },
   'child-school': { main: '#E2E8F0', sub: '#1E3A8A' },
   'child-romper': { main: '#38BDF8', sub: '#FDE047' },
   'child-superhero': { main: '#DC2626', sub: '#2563EB' },
+  'child-uk-prep': { main: '#1E3A8A', sub: '#475569' },
+  'child-us-hoodie': { main: '#2563EB', sub: '#1D4ED8' },
+  'child-euro-sailor': { main: '#F8FAFC', sub: '#1E3A8A' },
+  'child-euro-pinafore': { main: '#B91C1C', sub: '#F8FAFC' },
+  'child-us-varsity': { main: '#15803D', sub: '#1E293B' },
+  'child-winter-puffer': { main: '#0284C7', sub: '#EF4444' },
+  // Old Age
+  'old-gents-cardigan': { main: '#4D5D3B', sub: '#475569' },
+  'old-gents-tweed': { main: '#785A40', sub: '#334155' },
+  'old-gents-suspenders': { main: '#E0F2FE', sub: '#57534E' },
+  'old-ladies-floral': { main: '#A78BFA', sub: '#F8FAFC' },
+  'old-ladies-cardigan': { main: '#F472B6', sub: '#475569' },
+  'old-ladies-shawl': { main: '#3F6212', sub: '#991B1B' },
 };
 
 const DEFAULT_SHOE_COLORS: Record<StickmanShoeStyle, string> = {
@@ -57,14 +87,19 @@ const DEFAULT_SHOE_COLORS: Record<StickmanShoeStyle, string> = {
   'gents-formal': '#1E293B',
   'gents-boots': '#78350F',
   'gents-loafers': '#92400E',
+  'gents-chelsea': '#451A03',
+  'gents-cowboy-boots': '#92400E',
   'ladies-heels': '#E11D48',
   'ladies-flats': '#EC4899',
   'ladies-sandals': '#D97706',
   'ladies-wedge-boots': '#6D28D9',
+  'ladies-ankle-boots': '#78350F',
   'child-velcro': '#10B981',
   'child-maryjane': '#F43F5E',
   'child-rainboots': '#FACC15',
   'child-lightup': '#06B6D4',
+  'old-brogues': '#5C3A21',
+  'old-comfort-shoes': '#475569',
 };
 
 export function resolveWardrobeConfig(
@@ -83,11 +118,23 @@ export function resolveWardrobeConfig(
   const hairFallback =
     hairStyle === 'ladies-hijab'
       ? '#EC4899'
-      : hairStyle === 'gents-cap'
-        ? '#2563EB'
-        : hairStyle === 'child-boy-cap'
-          ? '#F59E0B'
-          : '#1E293B';
+      : hairStyle === 'ladies-paris-beret'
+        ? '#BE123C'
+        : hairStyle === 'gents-cap'
+          ? '#2563EB'
+          : hairStyle === 'gents-uk-flatcap'
+            ? '#57534E'
+            : hairStyle === 'gents-us-cowboy-hat'
+              ? '#92400E'
+              : hairStyle === 'child-boy-cap'
+                ? '#F59E0B'
+                : hairStyle === 'old-gents-silver' ||
+                    hairStyle === 'old-ladies-bun' ||
+                    hairStyle === 'old-ladies-curls'
+                  ? '#CBD5E1'
+                  : hairStyle === 'old-gents-fedora'
+                    ? '#475569'
+                    : '#1E293B';
   const hairCol = isOutlineOnly
     ? 'transparent'
     : wardrobe?.hairColor || hairFallback;
@@ -118,6 +165,7 @@ export function resolveWardrobeConfig(
     clothStyle === 'gents-gym' ||
     clothStyle === 'ladies-dress' ||
     clothStyle === 'ladies-gown' ||
+    clothStyle === 'ladies-euro-sundress' ||
     clothStyle === 'child-frock';
 
   const bareLegs =
@@ -125,8 +173,14 @@ export function resolveWardrobeConfig(
     clothStyle === 'gents-gym' ||
     clothStyle === 'ladies-dress' ||
     clothStyle === 'ladies-top-skirt' ||
+    clothStyle === 'ladies-uk-tartan' ||
+    clothStyle === 'ladies-euro-sundress' ||
+    clothStyle === 'ladies-euro-chic' ||
     clothStyle === 'child-frock' ||
-    clothStyle === 'child-romper';
+    clothStyle === 'child-euro-pinafore' ||
+    clothStyle === 'child-romper' ||
+    clothStyle === 'old-ladies-floral' ||
+    clothStyle === 'old-ladies-cardigan';
 
   const bodyType: StickmanBodyType = wardrobe?.bodyType || 'default';
   const eyeStyle: StickmanEyeStyle = wardrobe?.eyeStyle || 'default';
@@ -306,6 +360,48 @@ export function drawHairBackLayer(
       ctx.arc(0, 0, headR * 1.05, 0, Math.PI, true);
       ctx.closePath();
       fillAndStroke(hairCol, outlineCol);
+      break;
+    }
+
+    case 'ladies-paris-beret': {
+      // Soft shoulder-length Parisian hair wave behind head (beret drawn on front layer)
+      const hairBase = isOutlineOnly ? 'transparent' : '#451A03';
+      ctx.beginPath();
+      ctx.moveTo(-headR * 1.04, -2);
+      ctx.quadraticCurveTo(-headR * 1.28, 13, -headR * 0.96, 22);
+      ctx.lineTo(headR * 0.96, 22);
+      ctx.quadraticCurveTo(headR * 1.28, 13, headR * 1.04, -2);
+      ctx.arc(0, -2, headR * 1.04, 0, Math.PI, true);
+      ctx.closePath();
+      fillAndStroke(hairBase, outlineCol);
+      break;
+    }
+
+    case 'old-ladies-bun': {
+      // Classic grandma back bun tucked cleanly behind upper crown
+      ctx.beginPath();
+      ctx.arc(0, -headR * 1.12, 7.6, 0, Math.PI * 2);
+      fillAndStroke(hairCol, outlineCol);
+      ctx.beginPath();
+      ctx.arc(0, 0, headR * 1.08, Math.PI * 0.88, Math.PI * 2.12);
+      ctx.closePath();
+      fillAndStroke(hairCol, outlineCol);
+      break;
+    }
+
+    case 'old-ladies-curls': {
+      // Soft fluffy silver grandma ear curls framing face
+      const backPuffs: [number, number, number][] = [
+        [-headR * 1.05, 2, 5.8],
+        [headR * 1.05, 2, 5.8],
+        [-headR * 1.0, 9, 5.0],
+        [headR * 1.0, 9, 5.0],
+      ];
+      for (const [px, py, pr] of backPuffs) {
+        ctx.beginPath();
+        ctx.arc(px, py, pr, 0, Math.PI * 2);
+        fillAndStroke(hairCol, outlineCol);
+      }
       break;
     }
 
@@ -529,6 +625,153 @@ export function drawHairFrontLayer(
       ctx.moveTo(0, -headR + 1);
       ctx.bezierCurveTo(-6, -headR - 10, 8, -headR - 9, 2, -headR + 2);
       ctx.stroke();
+      break;
+    }
+
+    case 'gents-uk-flatcap': {
+      // Classic British tweed flat cap / Peaky cap
+      const brimCol = isOutlineOnly ? 'transparent' : shadeHexColor(hairCol, -24);
+      ctx.beginPath();
+      ctx.moveTo(-headR * 1.06, -5);
+      ctx.quadraticCurveTo(-headR * 1.0, -headR * 1.22, 2, -headR * 1.15);
+      ctx.quadraticCurveTo(headR * 1.2, -headR * 1.05, headR * 1.12, -5.5);
+      ctx.closePath();
+      fillAndStroke(hairCol, outlineCol);
+      // Flat peak brim
+      ctx.beginPath();
+      ctx.moveTo(-headR * 0.9, -5.5);
+      ctx.quadraticCurveTo(5, -8.5, headR * 1.38, -4.5);
+      ctx.quadraticCurveTo(6, -2.5, -headR * 0.9, -5.5);
+      ctx.closePath();
+      fillAndStroke(brimCol, outlineCol);
+      break;
+    }
+
+    case 'gents-us-cowboy-hat': {
+      // Wide-brimmed American Stetson cowboy hat with pinched crown & leather band
+      const bandCol = isOutlineOnly ? 'transparent' : '#1E293B';
+      // Pinched crown
+      ctx.beginPath();
+      ctx.moveTo(-headR * 0.84, -7);
+      ctx.lineTo(-headR * 0.62, -headR * 1.48);
+      ctx.quadraticCurveTo(0, -headR * 1.22, headR * 0.62, -headR * 1.48);
+      ctx.lineTo(headR * 0.84, -7);
+      ctx.closePath();
+      fillAndStroke(hairCol, outlineCol);
+      // Hatband
+      ctx.fillStyle = bandCol;
+      if (!isOutlineOnly) {
+        ctx.fillRect(-headR * 0.8, -10.5, headR * 1.6, 3.2);
+      }
+      // Upturned wide cowboy brim
+      ctx.beginPath();
+      ctx.moveTo(-headR * 1.62, -9);
+      ctx.quadraticCurveTo(-headR * 1.1, -3.5, 0, -4.5);
+      ctx.quadraticCurveTo(headR * 1.1, -3.5, headR * 1.62, -9);
+      ctx.quadraticCurveTo(headR * 1.05, -6.5, 0, -7.2);
+      ctx.quadraticCurveTo(-headR * 1.05, -6.5, -headR * 1.62, -9);
+      ctx.closePath();
+      fillAndStroke(hairCol, outlineCol);
+      break;
+    }
+
+    case 'ladies-paris-beret': {
+      // Soft dark Parisian bangs under tilted wool beret
+      const bangCol = isOutlineOnly ? 'transparent' : '#451A03';
+      ctx.beginPath();
+      ctx.arc(0, -3.5, headR * 1.0, Math.PI * 0.96, Math.PI * 2.04);
+      ctx.quadraticCurveTo(5, -10.5, 0, -9);
+      ctx.quadraticCurveTo(-6, -10.5, -headR * 1.0, -3.5);
+      ctx.closePath();
+      fillAndStroke(bangCol, outlineCol);
+      // Tilted French beret
+      ctx.save();
+      ctx.translate(-2, -headR * 0.85);
+      ctx.rotate(-0.22);
+      ctx.beginPath();
+      ctx.ellipse(0, 0, headR * 1.18, 6.4, 0, 0, Math.PI * 2);
+      fillAndStroke(hairCol, outlineCol);
+      // Beret top stem
+      ctx.strokeStyle = outlineCol;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(0, -6.2);
+      ctx.lineTo(1.2, -9.5);
+      ctx.stroke();
+      ctx.restore();
+      break;
+    }
+
+    case 'old-gents-silver': {
+      // Distinguished silver side-combed elder hair with gentle temple wings
+      ctx.beginPath();
+      ctx.arc(0, -3.5, headR * 1.0, Math.PI * 0.96, Math.PI * 2.04);
+      ctx.quadraticCurveTo(7, -12, 2, -13);
+      ctx.quadraticCurveTo(-6, -12, -headR * 1.0, -3.5);
+      ctx.closePath();
+      fillAndStroke(hairCol, outlineCol);
+      // Side temple hair tufts
+      for (const side of [-1, 1]) {
+        ctx.beginPath();
+        ctx.ellipse(side * (headR * 0.94), -2, 2.8, 4.8, 0, 0, Math.PI * 2);
+        fillAndStroke(hairCol, outlineCol);
+      }
+      break;
+    }
+
+    case 'old-gents-fedora': {
+      // Classic UK/US senior felt fedora hat + silver side hair
+      const bandCol = isOutlineOnly ? 'transparent' : '#0F172A';
+      for (const side of [-1, 1]) {
+        ctx.beginPath();
+        ctx.ellipse(side * (headR * 0.92), -1.5, 2.6, 4.2, 0, 0, Math.PI * 2);
+        fillAndStroke(isOutlineOnly ? 'transparent' : '#CBD5E1', outlineCol);
+      }
+      // Crown
+      ctx.beginPath();
+      ctx.moveTo(-headR * 0.86, -6.5);
+      ctx.lineTo(-headR * 0.66, -headR * 1.38);
+      ctx.quadraticCurveTo(0, -headR * 1.24, headR * 0.66, -headR * 1.38);
+      ctx.lineTo(headR * 0.86, -6.5);
+      ctx.closePath();
+      fillAndStroke(hairCol, outlineCol);
+      // Ribbon band
+      if (!isOutlineOnly) {
+        ctx.fillStyle = bandCol;
+        ctx.fillRect(-headR * 0.82, -10, headR * 1.64, 3.2);
+      }
+      // Classic fedora brim
+      ctx.beginPath();
+      ctx.ellipse(0, -6.4, headR * 1.36, 3.0, 0, 0, Math.PI * 2);
+      fillAndStroke(hairCol, outlineCol);
+      break;
+    }
+
+    case 'old-ladies-bun': {
+      // Soft silver center-parted waves across forehead
+      ctx.beginPath();
+      ctx.arc(0, -3.2, headR * 1.03, Math.PI * 0.95, Math.PI * 2.05);
+      ctx.quadraticCurveTo(6, -10.5, 0, -8.5);
+      ctx.quadraticCurveTo(-6, -10.5, -headR * 1.03, -3.2);
+      ctx.closePath();
+      fillAndStroke(hairCol, outlineCol);
+      break;
+    }
+
+    case 'old-ladies-curls': {
+      // Iconic British/American grandma silver-grey curled coiffure
+      const curls: [number, number, number][] = [
+        [-12, -10, 5.2],
+        [-5, -14.8, 5.6],
+        [4, -14.8, 5.6],
+        [12, -10, 5.2],
+        [0, -12.5, 5.4],
+      ];
+      for (const [px, py, pr] of curls) {
+        ctx.beginPath();
+        ctx.arc(px, py, pr, 0, Math.PI * 2);
+        fillAndStroke(hairCol, outlineCol);
+      }
       break;
     }
 
@@ -785,6 +1028,324 @@ export function drawOutfitTorso(
     return;
   }
 
+  // European / UK Trench Coats (London Gents Trench & Parisian Ladies Trench)
+  if (clothStyle === 'gents-uk-trench' || clothStyle === 'ladies-euro-trench') {
+    const isLadiesTrench = clothStyle === 'ladies-euro-trench';
+    const topHalf = w * (bodyType === 'fatty' ? 0.62 : bodyType === 'bodybuilder' ? 0.62 : 0.52);
+    const hemHalf =
+      w * (isLadiesTrench ? 0.92 : 0.72) * (bodyType === 'fatty' ? 1.14 : 1);
+    const coatBottom = halfH + (isLadiesTrench ? 19 : 17);
+    ctx.beginPath();
+    ctx.moveTo(-topHalf, -halfH);
+    ctx.lineTo(topHalf, -halfH);
+    ctx.quadraticCurveTo(
+      w * (isLadiesTrench ? 0.34 : 0.52),
+      0,
+      hemHalf,
+      coatBottom
+    );
+    ctx.lineTo(-hemHalf, coatBottom);
+    ctx.quadraticCurveTo(
+      -w * (isLadiesTrench ? 0.34 : 0.52),
+      0,
+      -topHalf,
+      -halfH
+    );
+    ctx.closePath();
+    fillAndStroke(clothCol, outlineCol);
+
+    if (!isOutlineOnly) {
+      // Inner shirt V + lapels
+      ctx.fillStyle = '#F8FAFC';
+      ctx.beginPath();
+      ctx.moveTo(-5, -halfH + 1);
+      ctx.lineTo(5, -halfH + 1);
+      ctx.lineTo(0, -halfH + 13);
+      ctx.closePath();
+      ctx.fill();
+
+      // Notched trench lapels
+      const lapelCol = shadeHexColor(clothCol, -18);
+      ctx.fillStyle = lapelCol;
+      ctx.beginPath();
+      ctx.moveTo(-topHalf * 0.85, -halfH + 1);
+      ctx.lineTo(-4, -halfH + 1);
+      ctx.lineTo(0, -halfH + 13);
+      ctx.lineTo(-topHalf * 0.65, -halfH + 11);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(topHalf * 0.85, -halfH + 1);
+      ctx.lineTo(4, -halfH + 1);
+      ctx.lineTo(0, -halfH + 13);
+      ctx.lineTo(topHalf * 0.65, -halfH + 11);
+      ctx.closePath();
+      ctx.fill();
+
+      if (isLadiesTrench) {
+        // Chic Parisian knotted silk neck scarf
+        ctx.fillStyle = clothSubCol;
+        ctx.beginPath();
+        ctx.ellipse(0, -halfH + 3, 6.2, 3.0, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(1.5, -halfH + 4);
+        ctx.lineTo(6, -halfH + 14);
+        ctx.lineTo(2.5, -halfH + 15);
+        ctx.lineTo(-1, -halfH + 5);
+        ctx.closePath();
+        ctx.fill();
+      } else {
+        // Classic British necktie inside trench
+        ctx.fillStyle = '#991B1B';
+        ctx.beginPath();
+        ctx.moveTo(-1.5, -halfH + 2);
+        ctx.lineTo(1.5, -halfH + 2);
+        ctx.lineTo(1.8, -halfH + 11);
+        ctx.lineTo(0, -halfH + 13);
+        ctx.lineTo(-1.8, -halfH + 11);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // Double-breasted buttons
+      ctx.fillStyle = shadeHexColor(clothCol, -48);
+      for (const bx of [-3.6, 3.6]) {
+        for (const by of [-2, 6, 14]) {
+          ctx.beginPath();
+          ctx.arc(bx, by, 1.35, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // Belted trench waist + metallic buckle
+      ctx.fillStyle = shadeHexColor(clothCol, -28);
+      ctx.fillRect(-topHalf * 0.96, 1, topHalf * 1.92, 4.2);
+      ctx.strokeStyle = '#FACC15';
+      ctx.lineWidth = 1.3;
+      ctx.strokeRect(-2.6, 1.4, 5.2, 3.4);
+    }
+    return;
+  }
+
+  // European Fur-Trim Winter Coat (Ladies)
+  if (clothStyle === 'ladies-euro-winter') {
+    const topHalf = w * (bodyType === 'fatty' ? 0.6 : 0.5);
+    const hemHalf = w * 0.95 * (bodyType === 'fatty' ? 1.12 : 1);
+    const coatBottom = halfH + 20;
+    ctx.beginPath();
+    ctx.moveTo(-topHalf, -halfH);
+    ctx.lineTo(topHalf, -halfH);
+    ctx.quadraticCurveTo(w * 0.34, 0, hemHalf, coatBottom);
+    ctx.quadraticCurveTo(0, coatBottom + 3, -hemHalf, coatBottom);
+    ctx.quadraticCurveTo(-w * 0.34, 0, -topHalf, -halfH);
+    ctx.closePath();
+    fillAndStroke(clothCol, outlineCol);
+
+    if (!isOutlineOnly) {
+      // Plush winter fur collar & bottom hem trim
+      ctx.fillStyle = clothSubCol;
+      ctx.beginPath();
+      ctx.ellipse(-4.5, -halfH + 3, 6.2, 3.6, 0.25, 0, Math.PI * 2);
+      ctx.ellipse(4.5, -halfH + 3, 6.2, 3.6, -0.25, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = outlineCol;
+      ctx.lineWidth = 1.0;
+      ctx.stroke();
+
+      // Plush bottom fur trim
+      ctx.fillStyle = clothSubCol;
+      ctx.beginPath();
+      ctx.roundRect(-hemHalf, coatBottom - 4.2, hemHalf * 2, 4.8, 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Waist belt + gold buttons
+      ctx.fillStyle = shadeHexColor(clothCol, -30);
+      ctx.fillRect(-topHalf * 0.88, 1, topHalf * 1.76, 3.6);
+      ctx.fillStyle = '#FACC15';
+      for (const by of [-5, 7, 15]) {
+        ctx.beginPath();
+        ctx.arc(0, by, 1.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    return;
+  }
+
+  // European Summer Floral Sundress (Ladies)
+  if (clothStyle === 'ladies-euro-sundress') {
+    const topHalf = w * (bodyType === 'fatty' ? 0.58 : bodyType === 'girl' ? 0.42 : 0.48);
+    const flare = w * 0.96 * (bodyType === 'fatty' ? 1.12 : 1);
+    const skirtBottom = halfH + 19;
+    ctx.beginPath();
+    ctx.moveTo(-topHalf, -halfH + 3);
+    ctx.quadraticCurveTo(-topHalf * 0.45, -halfH - 1, 0, -halfH + 4);
+    ctx.quadraticCurveTo(topHalf * 0.45, -halfH - 1, topHalf, -halfH + 3);
+    ctx.quadraticCurveTo(w * 0.3, 0, flare, skirtBottom);
+    ctx.quadraticCurveTo(0, skirtBottom + 4, -flare, skirtBottom);
+    ctx.quadraticCurveTo(-w * 0.3, 0, -topHalf, -halfH + 3);
+    ctx.closePath();
+    fillAndStroke(clothCol, outlineCol);
+
+    if (!isOutlineOnly) {
+      // Waist ribbon sash
+      ctx.fillStyle = clothSubCol;
+      ctx.fillRect(-w * 0.46, 0, w * 0.92, 4.0);
+      // Mediterranean summer floral accents on skirt
+      const petals: [number, number][] = [
+        [-6, 10],
+        [4, 14],
+        [-2, 22],
+        [9, 24],
+        [-10, 25],
+      ];
+      for (const [fx, fy] of petals) {
+        ctx.fillStyle = clothSubCol;
+        ctx.beginPath();
+        ctx.arc(fx, fy, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.beginPath();
+        ctx.arc(fx, fy, 0.9, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    return;
+  }
+
+  // European Pinafore Jumper Dress (Child)
+  if (clothStyle === 'child-euro-pinafore') {
+    const flare = w * 0.92;
+    const skirtBottom = halfH + 14;
+    // White collared inner blouse at shoulders
+    ctx.beginPath();
+    ctx.roundRect(-w * 0.48, -halfH, w * 0.96, 14, [rad, rad, 2, 2]);
+    fillAndStroke(clothSubCol, outlineCol);
+    // Pinafore dress body + flared skirt
+    ctx.beginPath();
+    ctx.moveTo(-w * 0.42, -halfH + 6);
+    ctx.lineTo(w * 0.42, -halfH + 6);
+    ctx.quadraticCurveTo(w * 0.46, 3, flare, skirtBottom);
+    ctx.quadraticCurveTo(0, skirtBottom + 3, -flare, skirtBottom);
+    ctx.quadraticCurveTo(-w * 0.46, 3, -w * 0.42, -halfH + 6);
+    ctx.closePath();
+    fillAndStroke(clothCol, outlineCol);
+
+    if (!isOutlineOnly) {
+      // Shoulder pinafore straps + cute white buttons
+      ctx.fillStyle = clothCol;
+      ctx.fillRect(-w * 0.36, -halfH, 3.6, 8);
+      ctx.fillRect(w * 0.36 - 3.6, -halfH, 3.6, 8);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.arc(-w * 0.24, -halfH + 8, 1.5, 0, Math.PI * 2);
+      ctx.arc(w * 0.24, -halfH + 8, 1.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    return;
+  }
+
+  // European Grandma Floral Dress (Old Age)
+  if (clothStyle === 'old-ladies-floral') {
+    const topHalf = w * (bodyType === 'fatty' ? 0.6 : 0.5);
+    const flare = w * 0.94 * (bodyType === 'fatty' ? 1.1 : 1);
+    const dressBottom = halfH + 23;
+    ctx.beginPath();
+    ctx.moveTo(-topHalf, -halfH);
+    ctx.lineTo(topHalf, -halfH);
+    ctx.quadraticCurveTo(w * 0.48, 2, flare, dressBottom);
+    ctx.quadraticCurveTo(0, dressBottom + 3, -flare, dressBottom);
+    ctx.quadraticCurveTo(-w * 0.48, 2, -topHalf, -halfH);
+    ctx.closePath();
+    fillAndStroke(clothCol, outlineCol);
+
+    if (!isOutlineOnly) {
+      // Vintage white lace Peter Pan collar
+      ctx.fillStyle = clothSubCol;
+      ctx.beginPath();
+      ctx.ellipse(-4.2, -halfH + 3.2, 4.8, 2.8, 0.2, 0, Math.PI * 2);
+      ctx.ellipse(4.2, -halfH + 3.2, 4.8, 2.8, -0.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = outlineCol;
+      ctx.lineWidth = 0.9;
+      ctx.stroke();
+
+      // Subtle classic floral buds across skirt & bodice
+      const blossoms: [number, number][] = [
+        [-5, -3],
+        [6, -1],
+        [-7, 10],
+        [3, 13],
+        [-2, 22],
+        [8, 25],
+        [-10, 26],
+      ];
+      for (const [fx, fy] of blossoms) {
+        ctx.fillStyle = clothSubCol;
+        ctx.beginPath();
+        ctx.arc(fx, fy, 2.1, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = '#FACC15';
+        ctx.beginPath();
+        ctx.arc(fx, fy, 0.85, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Waist ribbon
+      ctx.fillStyle = shadeHexColor(clothCol, -25);
+      ctx.fillRect(-topHalf * 0.95, 2, topHalf * 1.9, 3.2);
+    }
+    return;
+  }
+
+  // European Elder Coat & Draped Plaid Shawl (Old Age)
+  if (clothStyle === 'old-ladies-shawl') {
+    const topHalf = w * (bodyType === 'fatty' ? 0.62 : 0.52);
+    const hemHalf = w * 0.9 * (bodyType === 'fatty' ? 1.1 : 1);
+    const coatBottom = halfH + 22;
+    ctx.beginPath();
+    ctx.moveTo(-topHalf, -halfH);
+    ctx.lineTo(topHalf, -halfH);
+    ctx.lineTo(hemHalf, coatBottom);
+    ctx.quadraticCurveTo(0, coatBottom + 3, -hemHalf, coatBottom);
+    ctx.closePath();
+    fillAndStroke(clothCol, outlineCol);
+
+    if (!isOutlineOnly) {
+      // Cozy triangular draped wool shawl across shoulders & chest
+      ctx.beginPath();
+      ctx.moveTo(-topHalf * 1.12, -halfH + 2);
+      ctx.lineTo(topHalf * 1.12, -halfH + 2);
+      ctx.lineTo(topHalf * 0.72, 6);
+      ctx.lineTo(0, 12);
+      ctx.lineTo(-topHalf * 0.72, 6);
+      ctx.closePath();
+      fillAndStroke(clothSubCol, outlineCol);
+
+      // Subtle tartan plaid cross lines on shawl
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.32)';
+      ctx.lineWidth = 1.0;
+      ctx.beginPath();
+      ctx.moveTo(-topHalf * 0.75, -halfH + 7);
+      ctx.lineTo(topHalf * 0.75, -halfH + 7);
+      ctx.moveTo(-4, -halfH + 2);
+      ctx.lineTo(-4, 9);
+      ctx.moveTo(4, -halfH + 2);
+      ctx.lineTo(4, 9);
+      ctx.stroke();
+
+      // Vintage gold brooch pin at collar
+      ctx.fillStyle = '#FACC15';
+      ctx.beginPath();
+      ctx.arc(0, -halfH + 7, 2.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = outlineCol;
+      ctx.lineWidth = 0.9;
+      ctx.stroke();
+    }
+    return;
+  }
+
   // Standard torso shape for remaining styles (now anatomically sculpted by bodyType!)
   const baseFill =
     clothStyle === 'none'
@@ -1010,6 +1571,573 @@ export function drawOutfitTorso(
       break;
     }
 
+    // === NEW EUROPEAN / UK / US GENTS OUTFITS ===
+    case 'gents-uk-tweed':
+    case 'old-gents-tweed': {
+      // Woven tweed speckle/crosshatch texture
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.22)';
+      ctx.lineWidth = 0.9;
+      for (let ty = -halfH + 6; ty < halfH - 4; ty += 5) {
+        ctx.beginPath();
+        ctx.moveTo(-w * 0.42, ty);
+        ctx.lineTo(w * 0.42, ty);
+        ctx.stroke();
+      }
+      // Contrasting British waistcoat vest inside open jacket
+      ctx.fillStyle = clothSubCol;
+      ctx.beginPath();
+      ctx.moveTo(-5.8, -halfH + 3);
+      ctx.lineTo(5.8, -halfH + 3);
+      ctx.lineTo(4.6, halfH - 2);
+      ctx.lineTo(-4.6, halfH - 2);
+      ctx.closePath();
+      ctx.fill();
+      // Crisp white collared shirt V
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.moveTo(-4.8, -halfH + 1);
+      ctx.lineTo(4.8, -halfH + 1);
+      ctx.lineTo(0, -halfH + 11);
+      ctx.closePath();
+      ctx.fill();
+      // Burgundy heritage tie or bowtie
+      ctx.fillStyle = '#991B1B';
+      ctx.beginPath();
+      ctx.moveTo(-1.5, -halfH + 2.5);
+      ctx.lineTo(1.5, -halfH + 2.5);
+      ctx.lineTo(1.9, -halfH + 10);
+      ctx.lineTo(0, -halfH + 12.5);
+      ctx.lineTo(-1.9, -halfH + 10);
+      ctx.closePath();
+      ctx.fill();
+      // Gold pocket-watch chain draped across waistcoat!
+      ctx.strokeStyle = '#FACC15';
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      ctx.moveTo(0, 1);
+      ctx.quadraticCurveTo(3.5, 6.5, 6.5, 2.5);
+      ctx.stroke();
+      break;
+    }
+
+    case 'gents-euro-turtleneck': {
+      // Open European wool coat with sleek inner turtleneck sweater
+      ctx.fillStyle = clothSubCol;
+      ctx.fillRect(-5.2, -halfH - 2.5, 10.4, torsoH + 1.5);
+      // High ribbed turtleneck collar
+      ctx.fillStyle = shadeHexColor(clothSubCol, 15);
+      ctx.beginPath();
+      ctx.roundRect(-5.4, -halfH - 3.5, 10.8, 6.2, 2);
+      ctx.fill();
+      ctx.strokeStyle = outlineCol;
+      ctx.lineWidth = 1.0;
+      ctx.stroke();
+      // Tailored overcoat lapels
+      ctx.strokeStyle = shadeHexColor(clothCol, -28);
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(-5.2, -halfH + 2);
+      ctx.lineTo(-8.5, -halfH + 10);
+      ctx.lineTo(-5.2, -halfH + 16);
+      ctx.moveTo(5.2, -halfH + 2);
+      ctx.lineTo(8.5, -halfH + 10);
+      ctx.lineTo(5.2, -halfH + 16);
+      ctx.stroke();
+      break;
+    }
+
+    case 'gents-us-varsity':
+    case 'child-us-varsity': {
+      // White contrast raglan shoulder trim + center snap placket
+      ctx.fillStyle = '#F8FAFC';
+      ctx.fillRect(-1.5, -halfH + 2, 3.0, torsoH - 4);
+      // Striped varsity knit collar & waist cuff
+      ctx.fillStyle = '#F8FAFC';
+      ctx.fillRect(-w * 0.48, halfH - 5, w * 0.96, 4.2);
+      ctx.fillStyle = clothCol;
+      ctx.fillRect(-w * 0.48, halfH - 3.5, w * 0.96, 1.4);
+      // Varsity snap buttons
+      ctx.fillStyle = '#0F172A';
+      for (const by of [-10, -3, 4, 11]) {
+        ctx.beginPath();
+        ctx.arc(0, by, 1.1, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Classic chest varsity letter patch ('V' / 'A')
+      ctx.fillStyle = '#FACC15';
+      ctx.beginPath();
+      ctx.roundRect(2.6, -10, 6.2, 7.2, 1.5);
+      ctx.fill();
+      ctx.strokeStyle = '#0F172A';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(4.0, -8.5);
+      ctx.lineTo(5.7, -4.5);
+      ctx.lineTo(7.4, -8.5);
+      ctx.stroke();
+      break;
+    }
+
+    case 'gents-us-flannel': {
+      // Classic American plaid checkered flannel grid
+      ctx.save();
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.45)';
+      ctx.lineWidth = 2.0;
+      for (let gx = -w * 0.36; gx <= w * 0.36; gx += 6.5) {
+        ctx.beginPath();
+        ctx.moveTo(gx, -halfH + 2);
+        ctx.lineTo(gx, halfH - 5);
+        ctx.stroke();
+      }
+      for (let gy = -halfH + 6; gy <= halfH - 6; gy += 6.5) {
+        ctx.beginPath();
+        ctx.moveTo(-w * 0.46, gy);
+        ctx.lineTo(w * 0.46, gy);
+        ctx.stroke();
+      }
+      // White shirt collar + twin buttoned chest pockets
+      ctx.fillStyle = shadeHexColor(clothCol, -18);
+      ctx.fillRect(-w * 0.38, -8, 5.2, 5.2);
+      ctx.fillRect(w * 0.38 - 5.2, -8, 5.2, 5.2);
+      // Brown leather belt + brass buckle
+      ctx.fillStyle = '#78350F';
+      ctx.fillRect(-w * 0.48, halfH - 5.2, w * 0.96, 4.4);
+      ctx.fillStyle = '#FACC15';
+      ctx.fillRect(-2.4, halfH - 4.8, 4.8, 3.6);
+      ctx.restore();
+      break;
+    }
+
+    case 'gents-us-cowboy': {
+      // Western light shirt inside open brown suede vest
+      ctx.fillStyle = '#FEF3C7';
+      ctx.fillRect(-5.0, -halfH + 1, 10.0, torsoH - 5);
+      // Red cowboy triangular neck bandana
+      ctx.fillStyle = '#DC2626';
+      ctx.beginPath();
+      ctx.moveTo(-6.5, -halfH + 1);
+      ctx.lineTo(6.5, -halfH + 1);
+      ctx.lineTo(0, -halfH + 11.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = outlineCol;
+      ctx.lineWidth = 1.0;
+      ctx.stroke();
+      // Fringed vest hem ticks
+      ctx.strokeStyle = shadeHexColor(clothCol, -35);
+      ctx.lineWidth = 1.2;
+      for (let fx = -w * 0.42; fx <= w * 0.42; fx += 3.2) {
+        if (Math.abs(fx) < 3.5) continue;
+        ctx.beginPath();
+        ctx.moveTo(fx, halfH - 8);
+        ctx.lineTo(fx, halfH - 4);
+        ctx.stroke();
+      }
+      // Leather rodeo belt + big gold Western buckle
+      ctx.fillStyle = '#451A03';
+      ctx.fillRect(-w * 0.48, halfH - 5, w * 0.96, 4.5);
+      ctx.fillStyle = '#FACC15';
+      ctx.beginPath();
+      ctx.ellipse(0, halfH - 2.8, 4.2, 2.8, 0, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+
+    case 'gents-euro-polo': {
+      // Crisp preppy European polo collar + 2-button placket
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.moveTo(-6.2, -halfH + 1);
+      ctx.lineTo(-1, -halfH + 6.5);
+      ctx.lineTo(-1, -halfH + 1);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(6.2, -halfH + 1);
+      ctx.lineTo(1, -halfH + 6.5);
+      ctx.lineTo(1, -halfH + 1);
+      ctx.closePath();
+      ctx.fill();
+      // Placket + buttons
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(0, -halfH + 4);
+      ctx.lineTo(0, -halfH + 12);
+      ctx.stroke();
+      // Small preppy chest crest
+      ctx.fillStyle = '#FACC15';
+      ctx.beginPath();
+      ctx.arc(4.8, -6, 2.0, 0, Math.PI * 2);
+      ctx.fill();
+      // Smart tan leather belt over chinos
+      ctx.fillStyle = '#78350F';
+      ctx.fillRect(-w * 0.48, halfH - 5.2, w * 0.96, 4.2);
+      ctx.fillStyle = '#E2E8F0';
+      ctx.fillRect(-2.0, halfH - 4.8, 4.0, 3.4);
+      break;
+    }
+
+    // === NEW EUROPEAN / UK / US LADIES OUTFITS ===
+    case 'ladies-uk-tartan': {
+      // White Peter Pan collar at sweater neckline
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.ellipse(-4, -halfH + 2.5, 4.5, 2.5, 0.2, 0, Math.PI * 2);
+      ctx.ellipse(4, -halfH + 2.5, 4.5, 2.5, -0.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = outlineCol;
+      ctx.lineWidth = 0.9;
+      ctx.stroke();
+      // Flared British/Scottish Tartan plaid skirt
+      const skTop = 1;
+      const skBot = halfH + 15;
+      ctx.beginPath();
+      ctx.moveTo(-w * 0.5, skTop);
+      ctx.lineTo(w * 0.5, skTop);
+      ctx.lineTo(w * 0.94, skBot);
+      ctx.lineTo(-w * 0.94, skBot);
+      ctx.closePath();
+      fillAndStroke(clothSubCol, outlineCol);
+      // Tartan cross plaid stripes on skirt
+      ctx.strokeStyle = '#0F172A';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(-w * 0.65, skTop + 6);
+      ctx.lineTo(w * 0.65, skTop + 6);
+      ctx.moveTo(-w * 0.82, skTop + 13);
+      ctx.lineTo(w * 0.82, skTop + 13);
+      ctx.moveTo(-4, skTop + 1);
+      ctx.lineTo(-7, skBot - 1);
+      ctx.moveTo(4, skTop + 1);
+      ctx.lineTo(7, skBot - 1);
+      ctx.stroke();
+      ctx.strokeStyle = '#FACC15';
+      ctx.lineWidth = 0.8;
+      ctx.beginPath();
+      ctx.moveTo(0, skTop + 1);
+      ctx.lineTo(0, skBot - 1);
+      ctx.stroke();
+      break;
+    }
+
+    case 'ladies-euro-chic': {
+      // French Breton horizontal navy stripes on top
+      ctx.fillStyle = '#1E3A8A';
+      for (let sy = -halfH + 5; sy <= 0; sy += 4.5) {
+        ctx.fillRect(-w * 0.46, sy, w * 0.92, 1.8);
+      }
+      // Iconic knotted Parisian red neckerchief
+      ctx.fillStyle = '#DC2626';
+      ctx.beginPath();
+      ctx.ellipse(0, -halfH + 2.5, 5.4, 2.4, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(2, -halfH + 3.5);
+      ctx.lineTo(6.5, -halfH + 11);
+      ctx.lineTo(3.2, -halfH + 12);
+      ctx.closePath();
+      ctx.fill();
+      // High-waisted flared Parisian skirt
+      ctx.beginPath();
+      ctx.moveTo(-w * 0.48, 2);
+      ctx.lineTo(w * 0.48, 2);
+      ctx.lineTo(w * 0.9, halfH + 15);
+      ctx.lineTo(-w * 0.9, halfH + 15);
+      ctx.closePath();
+      fillAndStroke(clothSubCol, outlineCol);
+      break;
+    }
+
+    case 'ladies-us-denim': {
+      // White inner tee visible down center of open American denim jacket
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(-3.8, -halfH + 1, 7.6, torsoH - 3);
+      // Gold topstitch seams + chest flap pockets
+      ctx.strokeStyle = '#F59E0B';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(-4.6, -halfH + 2);
+      ctx.lineTo(-4.6, halfH - 2);
+      ctx.moveTo(4.6, -halfH + 2);
+      ctx.lineTo(4.6, halfH - 2);
+      ctx.stroke();
+      ctx.strokeRect(-w * 0.42, -9, 4.4, 4.4);
+      ctx.strokeRect(w * 0.42 - 4.4, -9, 4.4, 4.4);
+      // Denim silver buttons
+      ctx.fillStyle = '#E2E8F0';
+      for (const by of [-6, 1, 8]) {
+        ctx.beginPath();
+        ctx.arc(-4.6, by, 1.0, 0, Math.PI * 2);
+        ctx.arc(4.6, by, 1.0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      break;
+    }
+
+    case 'ladies-us-athleisure': {
+      // Center athletic half-zipper + crisp white racing side stripes
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(0, -halfH + 1);
+      ctx.lineTo(0, -halfH + 13);
+      ctx.stroke();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(-w * 0.46, -halfH + 4, 2.0, torsoH - 10);
+      ctx.fillRect(w * 0.46 - 2.0, -halfH + 4, 2.0, torsoH - 10);
+      // Sleek high-waisted dark active legging band
+      ctx.fillStyle = clothSubCol;
+      ctx.fillRect(-w * 0.48, halfH - 7, w * 0.96, 7);
+      break;
+    }
+
+    // === NEW EUROPEAN / UK / US CHILD OUTFITS ===
+    case 'child-uk-prep': {
+      // Crisp white shirt V + British diagonal-striped school tie
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.moveTo(-5.0, -halfH + 1);
+      ctx.lineTo(5.0, -halfH + 1);
+      ctx.lineTo(0, -halfH + 13);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#DC2626';
+      ctx.beginPath();
+      ctx.moveTo(-1.5, -halfH + 2);
+      ctx.lineTo(1.5, -halfH + 2);
+      ctx.lineTo(1.8, -halfH + 13);
+      ctx.lineTo(0, -halfH + 16);
+      ctx.lineTo(-1.8, -halfH + 13);
+      ctx.closePath();
+      ctx.fill();
+      // Gold school blazer trim & crest badge
+      ctx.strokeStyle = '#FACC15';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(-w * 0.46, -halfH + 2);
+      ctx.lineTo(-w * 0.46, halfH - 2);
+      ctx.moveTo(w * 0.46, -halfH + 2);
+      ctx.lineTo(w * 0.46, halfH - 2);
+      ctx.stroke();
+      ctx.fillStyle = '#FACC15';
+      ctx.beginPath();
+      ctx.arc(5.0, -6, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+      // Tailored shorts/skirt hem
+      ctx.beginPath();
+      ctx.roundRect(-w * 0.5, halfH - 4, w, 10, 2);
+      fillAndStroke(clothSubCol, outlineCol);
+      break;
+    }
+
+    case 'child-us-hoodie': {
+      // Color-block upper chest stripe + white drawstrings + star patch
+      ctx.fillStyle = shadeHexColor(clothCol, -22);
+      ctx.fillRect(-w * 0.46, -halfH + 10, w * 0.92, 6);
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(-3.2, -halfH + 2);
+      ctx.lineTo(-3.2, -halfH + 10);
+      ctx.moveTo(3.2, -halfH + 2);
+      ctx.lineTo(3.2, -halfH + 10);
+      ctx.stroke();
+      // Bright yellow US kid star graphic
+      ctx.fillStyle = '#FACC15';
+      ctx.beginPath();
+      ctx.arc(0, -3, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+      // Kangaroo front pocket
+      ctx.fillStyle = shadeHexColor(clothCol, -18);
+      ctx.beginPath();
+      ctx.roundRect(-w * 0.34, 4, w * 0.68, 8, 3);
+      ctx.fill();
+      break;
+    }
+
+    case 'child-euro-sailor': {
+      // Iconic European navy sailor flap collar with white double trim
+      ctx.fillStyle = clothSubCol;
+      ctx.beginPath();
+      ctx.moveTo(-w * 0.5, -halfH + 1);
+      ctx.lineTo(w * 0.5, -halfH + 1);
+      ctx.lineTo(w * 0.4, -halfH + 13);
+      ctx.lineTo(0, -halfH + 8);
+      ctx.lineTo(-w * 0.4, -halfH + 13);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(-w * 0.42, -halfH + 10.5);
+      ctx.lineTo(0, -halfH + 6);
+      ctx.lineTo(w * 0.42, -halfH + 10.5);
+      ctx.stroke();
+      // Red sailor neckerchief bow
+      ctx.fillStyle = '#DC2626';
+      ctx.beginPath();
+      ctx.moveTo(-3.5, -halfH + 7);
+      ctx.lineTo(3.5, -halfH + 7);
+      ctx.lineTo(0, -halfH + 13);
+      ctx.closePath();
+      ctx.fill();
+      // Navy sailor shorts hem
+      ctx.beginPath();
+      ctx.roundRect(-w * 0.5, halfH - 5, w, 10, 2);
+      fillAndStroke(clothSubCol, outlineCol);
+      break;
+    }
+
+    case 'child-winter-puffer': {
+      // Quilted horizontal puffer baffle seams
+      ctx.strokeStyle = shadeHexColor(clothCol, -28);
+      ctx.lineWidth = 1.4;
+      for (let py = -halfH + 8; py < halfH - 2; py += 6.5) {
+        ctx.beginPath();
+        ctx.moveTo(-w * 0.47, py);
+        ctx.lineTo(w * 0.47, py);
+        ctx.stroke();
+      }
+      // Center zipper
+      ctx.strokeStyle = '#E2E8F0';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(0, -halfH + 3);
+      ctx.lineTo(0, halfH - 2);
+      ctx.stroke();
+      // Cozy striped winter wool scarf around neck + hanging end
+      ctx.fillStyle = clothSubCol;
+      ctx.beginPath();
+      ctx.roundRect(-w * 0.5, -halfH - 1, w, 5.5, 2.5);
+      ctx.fill();
+      ctx.strokeStyle = outlineCol;
+      ctx.lineWidth = 1.0;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.roundRect(2.2, -halfH + 3.5, 4.6, 12.5, 1.5);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(2.6, -halfH + 8, 3.8, 1.8);
+      ctx.fillRect(2.6, -halfH + 12, 3.8, 1.8);
+      break;
+    }
+
+    // === NEW EUROPEAN / UK / US OLD AGE OUTFITS ===
+    case 'old-gents-cardigan': {
+      // White collared shirt V + muted knit tie inside grandpa cardigan
+      ctx.fillStyle = '#F8FAFC';
+      ctx.beginPath();
+      ctx.moveTo(-5.6, -halfH + 1);
+      ctx.lineTo(5.6, -halfH + 1);
+      ctx.lineTo(0, -halfH + 15);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#991B1B';
+      ctx.beginPath();
+      ctx.moveTo(-1.6, -halfH + 3);
+      ctx.lineTo(1.6, -halfH + 3);
+      ctx.lineTo(2.0, -halfH + 13);
+      ctx.lineTo(0, -halfH + 15.5);
+      ctx.lineTo(-2.0, -halfH + 13);
+      ctx.closePath();
+      ctx.fill();
+      // Center button placket & wooden cardigan buttons
+      ctx.strokeStyle = shadeHexColor(clothCol, -30);
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(0, -halfH + 14);
+      ctx.lineTo(0, halfH - 1);
+      ctx.stroke();
+      ctx.fillStyle = '#451A03';
+      for (const by of [1, 7, 13]) {
+        ctx.beginPath();
+        ctx.arc(0, by, 1.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Twin cozy knit side pockets
+      ctx.fillStyle = shadeHexColor(clothCol, -16);
+      ctx.fillRect(-w * 0.42, 4, 5.4, 6.2);
+      ctx.fillRect(w * 0.42 - 5.4, 4, 5.4, 6.2);
+      break;
+    }
+
+    case 'old-gents-suspenders': {
+      // Crisp shirt center button line + bow tie
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.25)';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(0, -halfH + 4);
+      ctx.lineTo(0, halfH - 8);
+      ctx.stroke();
+      // Classic grandpa red/burgundy bow tie
+      ctx.fillStyle = '#991B1B';
+      ctx.beginPath();
+      ctx.moveTo(0, -halfH + 3.5);
+      ctx.lineTo(-4.8, -halfH + 1.2);
+      ctx.lineTo(-4.8, -halfH + 6.0);
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(0, -halfH + 3.5);
+      ctx.lineTo(4.8, -halfH + 1.2);
+      ctx.lineTo(4.8, -halfH + 6.0);
+      ctx.closePath();
+      ctx.fill();
+      // High-waisted trousers band
+      ctx.fillStyle = clothSubCol;
+      ctx.fillRect(-w * 0.5, halfH - 10, w, 10.5);
+      // Twin vertical suspenders/braces + metal clips!
+      ctx.fillStyle = '#7C2D12';
+      ctx.fillRect(-w * 0.3, -halfH + 1, 2.8, torsoH - 9);
+      ctx.fillRect(w * 0.3 - 2.8, -halfH + 1, 2.8, torsoH - 9);
+      ctx.fillStyle = '#E2E8F0';
+      ctx.fillRect(-w * 0.3 - 0.5, halfH - 11.2, 3.8, 2.4);
+      ctx.fillRect(w * 0.3 - 3.3, halfH - 11.2, 3.8, 2.4);
+      break;
+    }
+
+    case 'old-ladies-cardigan': {
+      // Soft blouse collar + pearl necklace beads!
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.arc(0, -halfH + 1.5, 5.2, 0, Math.PI);
+      ctx.fill();
+      ctx.fillStyle = '#FEFCE8';
+      for (const px of [-4.2, -2.1, 0, 2.1, 4.2]) {
+        const py = -halfH + 5.8 - Math.abs(px) * 0.45;
+        ctx.beginPath();
+        ctx.arc(px, py, 1.35, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Cardigan buttons down front
+      ctx.fillStyle = '#FFFFFF';
+      for (const by of [-4, 0]) {
+        ctx.beginPath();
+        ctx.arc(0, by, 1.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Modest British grandmother pleated calf-length skirt
+      ctx.beginPath();
+      ctx.moveTo(-w * 0.52, 2);
+      ctx.lineTo(w * 0.52, 2);
+      ctx.lineTo(w * 0.88, halfH + 20);
+      ctx.lineTo(-w * 0.88, halfH + 20);
+      ctx.closePath();
+      fillAndStroke(clothSubCol, outlineCol);
+      // Vertical skirt pleats
+      ctx.strokeStyle = 'rgba(15, 23, 42, 0.32)';
+      ctx.lineWidth = 1.0;
+      for (const px of [-4.5, 0, 4.5]) {
+        ctx.beginPath();
+        ctx.moveTo(px, 3);
+        ctx.lineTo(px * 1.45, halfH + 19);
+        ctx.stroke();
+      }
+      break;
+    }
+
     default:
       break;
   }
@@ -1139,6 +2267,72 @@ export function drawShoeAtFoot(
       ctx.moveTo(2, -1);
       ctx.lineTo(6.5, 2);
       ctx.stroke();
+      break;
+    }
+
+    case 'gents-chelsea':
+    case 'ladies-ankle-boots': {
+      // Sleek European / UK Chelsea or ankle boot with elastic side panel
+      ctx.beginPath();
+      ctx.roundRect(-3.8, -6.5, 7.6, 8.2, 2);
+      ctx.ellipse(3.0, 1.4, 6.2, 3.0, 0, 0, Math.PI * 2);
+      fillAndStroke(shoeCol, outlineCol);
+      if (!isOutlineOnly) {
+        ctx.fillStyle = '#0F172A';
+        ctx.fillRect(-1.4, -5.0, 2.8, 4.4);
+      }
+      break;
+    }
+
+    case 'gents-cowboy-boots': {
+      // Pointed US Western cowboy boot with stacked heel & decorative shaft stitch
+      ctx.beginPath();
+      ctx.roundRect(-4.0, -9.5, 7.8, 11.2, 1.5);
+      ctx.moveTo(-4.0, 1.5);
+      ctx.lineTo(10.5, 2.2);
+      ctx.quadraticCurveTo(8.5, -1.8, 3.4, -1.5);
+      ctx.closePath();
+      fillAndStroke(shoeCol, outlineCol);
+      if (!isOutlineOnly) {
+        ctx.strokeStyle = '#FACC15';
+        ctx.lineWidth = 1.0;
+        ctx.beginPath();
+        ctx.moveTo(-2.2, -7.2);
+        ctx.lineTo(0, -4.5);
+        ctx.lineTo(2.2, -7.2);
+        ctx.stroke();
+      }
+      break;
+    }
+
+    case 'old-brogues': {
+      // Classic UK Elder Oxford brogue with wingtip detailing
+      ctx.beginPath();
+      ctx.moveTo(-4.6, -2.0);
+      ctx.lineTo(1.6, -2.5);
+      ctx.quadraticCurveTo(9.4, -1.0, 9.4, 2.5);
+      ctx.lineTo(-4.6, 2.5);
+      ctx.closePath();
+      fillAndStroke(shoeCol, outlineCol);
+      if (!isOutlineOnly) {
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+        ctx.lineWidth = 1.0;
+        ctx.beginPath();
+        ctx.arc(5.5, 1.2, 2.4, Math.PI, Math.PI * 1.85);
+        ctx.stroke();
+      }
+      break;
+    }
+
+    case 'old-comfort-shoes': {
+      // Soft rounded elder comfort walking shoe / slipper with cushioned sole
+      ctx.beginPath();
+      ctx.ellipse(2.2, 0.8, 6.6, 3.4, 0, 0, Math.PI * 2);
+      fillAndStroke(shoeCol, outlineCol);
+      if (!isOutlineOnly) {
+        ctx.fillStyle = '#E2E8F0';
+        ctx.fillRect(-3.8, 2.4, 12.0, 1.8);
+      }
       break;
     }
 

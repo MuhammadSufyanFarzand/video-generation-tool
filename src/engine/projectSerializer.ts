@@ -169,15 +169,37 @@ export async function exportProjectToJsonFile(
     `SketchMotion Project ${stamp}`;
   const fileName = sanitizeProjectFileName(cleanDisplayName);
 
+  const embedFaceControls = async (
+    fc: CanvasSceneItem['faceControls']
+  ): Promise<CanvasSceneItem['faceControls']> => {
+    if (!fc?.customFace?.imageUrl) return fc;
+    return {
+      ...fc,
+      customFace: {
+        ...fc.customFace,
+        imageUrl: await urlToEmbeddedDataUrl(fc.customFace.imageUrl),
+        originalImageUrl: fc.customFace.originalImageUrl
+          ? await urlToEmbeddedDataUrl(fc.customFace.originalImageUrl)
+          : undefined,
+      },
+    };
+  };
+
   const embeddedItems: CanvasSceneItem[] = await Promise.all(
-    snapshot.items.map(async (item) =>
-      item.customImageUrl
-        ? {
-            ...item,
-            customImageUrl: await urlToEmbeddedDataUrl(item.customImageUrl),
-          }
-        : item
-    )
+    snapshot.items.map(async (item) => ({
+      ...item,
+      customImageUrl: item.customImageUrl
+        ? await urlToEmbeddedDataUrl(item.customImageUrl)
+        : undefined,
+      faceControls: await embedFaceControls(item.faceControls),
+    }))
+  );
+
+  const embeddedFlowActors: StudioFlowActor[] = await Promise.all(
+    snapshot.flowActors.map(async (actor) => ({
+      ...actor,
+      faceControls: await embedFaceControls(actor.faceControls),
+    }))
   );
 
   const payload: SketchMotionProjectFile = {
@@ -210,7 +232,7 @@ export async function exportProjectToJsonFile(
       audioTrack: embeddedAudio,
     },
     flowStudio: {
-      actors: snapshot.flowActors,
+      actors: embeddedFlowActors,
     },
   };
 
@@ -262,6 +284,22 @@ export async function importProjectFromJsonFile(
     throw new Error('INVALID_PROJECT');
   }
 
+  const restoreFaceControls = (
+    fc: CanvasSceneItem['faceControls']
+  ): CanvasSceneItem['faceControls'] => {
+    if (!fc?.customFace?.imageUrl) return fc;
+    return {
+      ...fc,
+      customFace: {
+        ...fc.customFace,
+        imageUrl: dataUrlToRuntimeUrl(fc.customFace.imageUrl),
+        originalImageUrl: fc.customFace.originalImageUrl
+          ? dataUrlToRuntimeUrl(fc.customFace.originalImageUrl)
+          : undefined,
+      },
+    };
+  };
+
   // Deduplicate instanceIds defensively so React keys are always unique
   const seenItemIds = new Set<string>();
   const idRemap = new Map<string, string>();
@@ -283,6 +321,7 @@ export async function importProjectFromJsonFile(
       customImageUrl: item.customImageUrl
         ? dataUrlToRuntimeUrl(item.customImageUrl)
         : undefined,
+      faceControls: restoreFaceControls(item.faceControls),
     };
   });
 
@@ -325,7 +364,10 @@ export async function importProjectFromJsonFile(
   const restoredFlowActors: StudioFlowActor[] = Array.isArray(
     data.flowStudio?.actors
   )
-    ? data.flowStudio.actors
+    ? data.flowStudio.actors.map((actor) => ({
+        ...actor,
+        faceControls: restoreFaceControls(actor.faceControls),
+      }))
     : [];
 
   const studio = data.studio;
