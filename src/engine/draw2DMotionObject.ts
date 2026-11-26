@@ -21,7 +21,7 @@ import { renderGeneticsExplainerObject } from './renderers/renderGeneticsExplain
 import { renderVirologyAnatomyObject } from './renderers/renderVirologyAnatomy';
 import { renderClinicalSymptomsObject } from './renderers/renderClinicalSymptoms';
 import { renderPublicHealthWorldObject } from './renderers/renderPublicHealthWorld';
-import { renderStickmanObject } from './renderers/renderStickmen';
+import { isStickmanObjectId, renderStickmanObject } from './renderers/renderStickmen';
 import { renderFinanceBusinessObject } from './renderers/renderFinanceBusiness';
 import { renderTechHistoryPeopleLocs } from './renderers/renderTechHistoryPeopleLocs';
 import { renderTechHistoryHardwareProducts } from './renderers/renderTechHistoryHardwareProducts';
@@ -29,6 +29,8 @@ import { renderTechHistorySoftwareFinanceLogos } from './renderers/renderTechHis
 import { renderTechHistoryMediaTimelinesConceptsBg } from './renderers/renderTechHistoryMediaTimelinesConceptsBg';
 import { renderColaWarsPack1 } from './renderers/renderColaWarsPack1';
 import { renderColaWarsPack2 } from './renderers/renderColaWarsPack2';
+import { renderFurniturePack1 } from './renderers/renderFurniturePack1';
+import { renderFurniturePack2 } from './renderers/renderFurniturePack2';
 
 export interface DrawObjectOptions {
   ctx: CanvasRenderingContext2D;
@@ -48,10 +50,10 @@ export interface DrawObjectOptions {
 }
 
 /**
- * Renders 1,160 100% unique ultra-high-resolution 2D vector graphics, stickmen & character poses with transparent background
- * and intrinsic mechanical/organic animation (242 Apple & Tech History + 60 Stickmen + 20 Finance + 141 Virology/Clinical/Public Health + 40 Genetics/Explainer + 320 Character Poses + 337 Motion Objects).
- * In Colored mode, renders full-opacity multi-tone shaded graphics with studio lighting and
- * dark vector contours (zero white scratch lines).
+ * Renders 1,232 100% unique ultra-high-resolution 2D vector graphics, stickmen & character poses with transparent background
+ * and intrinsic mechanical/organic animation.
+ * In Colored mode, renders clean borderless multi-tone shaded vector graphics with studio lighting so adjacent or tiled
+ * copies blend seamlessly without thick dark outer seam lines (while keeping Stickman outlines & No-Color outline mode crisp).
  */
 export function draw2DMotionObject(opts: DrawObjectOptions): void {
   const {
@@ -80,8 +82,8 @@ export function draw2DMotionObject(opts: DrawObjectOptions): void {
   const isOutlineOnly = sketchStyle === 'outline-only';
   const isColorFilled = !isOutlineOnly;
   const isDuotone = sketchStyle === 'duotone-ink';
+  const isStickman = isStickmanObjectId(objectId);
 
-  // In Colored mode, use rich dark charcoal ink (#0F172A) instead of white (#F8FAFC) so objects look like realistic colored graphics
   const effectiveLineWidth = isOutlineOnly ? strokeWidth : Math.max(1.6, strokeWidth * 0.65);
   ctx.lineWidth = effectiveLineWidth;
 
@@ -110,8 +112,9 @@ export function draw2DMotionObject(opts: DrawObjectOptions): void {
   glassSheen.addColorStop(1, 'rgba(2, 132, 199, 0.25)');
 
   const fillAndStroke = (fillStyle?: string, strokeStyle?: string) => {
+    const targetFill = fillStyle || primaryFill;
+
     if (isColorFilled) {
-      const targetFill = fillStyle || primaryFill;
       ctx.fillStyle = targetFill;
       ctx.fill();
 
@@ -119,7 +122,14 @@ export function draw2DMotionObject(opts: DrawObjectOptions): void {
         ctx.fillStyle = targetFill === glassFill ? glassSheen : studioSheen;
         ctx.fill();
       }
+
+      // Skip outer dark border lines on filled colored elements so multiple copies join seamlessly with zero seam lines.
+      // Only keep strokes for unfilled ring/frame shapes ('transparent') and Stickman characters.
+      if (targetFill !== 'transparent' && !isStickman) {
+        return;
+      }
     }
+
     const resolvedStroke =
       !isOutlineOnly && (!strokeStyle || strokeStyle.toUpperCase() === '#F8FAFC')
         ? '#0F172A'
@@ -152,8 +162,10 @@ export function draw2DMotionObject(opts: DrawObjectOptions): void {
     fillAndStroke,
   };
 
-  // Delegate to the bespoke category renderers (1,191 unique ultra-high-res objects)
+  // Delegate to the bespoke category renderers (1,232 unique ultra-high-res objects)
   const handled =
+    renderFurniturePack1(objectId, params) ||
+    renderFurniturePack2(objectId, params) ||
     renderColaWarsPack1(objectId, params) ||
     renderColaWarsPack2(objectId, params) ||
     renderTechHistoryPeopleLocs(objectId, params) ||

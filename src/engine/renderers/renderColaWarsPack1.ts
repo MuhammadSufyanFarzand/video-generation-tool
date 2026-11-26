@@ -255,10 +255,15 @@ function drawGlassBottle(
     ctx.restore();
   }
 
-  // Re-stroke contour crisply
+  // Re-stroke contour only in outline-only mode (subtle translucent glass rim in colored mode)
   traceBottle();
-  ctx.strokeStyle = isColorFilled ? '#0F172A' : p.mainStroke;
-  ctx.lineWidth = Math.max(1.4, p.strokeWidth * 0.85);
+  if (isColorFilled) {
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.28)';
+    ctx.lineWidth = 1;
+  } else {
+    ctx.strokeStyle = p.mainStroke;
+    ctx.lineWidth = Math.max(1.4, p.strokeWidth * 0.85);
+  }
   ctx.stroke();
 
   // Crimped crown cap

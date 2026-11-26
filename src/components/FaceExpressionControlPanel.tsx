@@ -57,6 +57,7 @@ import {
   StickmanExpressionCue,
   StickmanEyeStyle,
   StickmanFaceControls,
+  StickmanFaceView,
   StickmanHairStyle,
   StickmanLipStyle,
   StickmanShoeStyle,
@@ -625,6 +626,7 @@ export const FaceExpressionControlPanel: React.FC<
   }
 
   const fc = activeStickman?.faceControls || {};
+  const faceView: StickmanFaceView = fc.faceView || 'front';
   const eyeScale = fc.eyeScale ?? 1;
   const mouthScale = fc.mouthScale ?? 1;
   const eyeOffsetX = fc.eyeOffsetX ?? 0;
@@ -640,6 +642,10 @@ export const FaceExpressionControlPanel: React.FC<
 
   const padFaceOffX = customFace?.imageUrl ? customFace.offsetX ?? 0 : 0;
   const padFaceOffY = customFace?.imageUrl ? customFace.offsetY ?? -1 : 0;
+  const padProfileEyeShiftX =
+    faceView === 'left' ? -6.8 : faceView === 'right' ? 6.8 : 0;
+  const padProfileMouthShiftX =
+    faceView === 'left' ? -8.4 : faceView === 'right' ? 8.4 : 0;
 
   // Compute exact pixel coordinates of Eyes & Mouth handles on the 220x220 interactive face pad
   const padTiltRad = (headTiltDeg * Math.PI) / 180;
@@ -655,11 +661,11 @@ export const FaceExpressionControlPanel: React.FC<
   };
 
   const eyesHandlePx = localHeadToPadPx(
-    padFaceOffX + eyeOffsetX,
+    padFaceOffX + padProfileEyeShiftX + eyeOffsetX,
     padFaceOffY - 2 + eyeOffsetY
   );
   const mouthHandlePx = localHeadToPadPx(
-    padFaceOffX + mouthOffsetX,
+    padFaceOffX + padProfileMouthShiftX + mouthOffsetX,
     padFaceOffY + 6 + mouthOffsetY
   );
 
@@ -899,6 +905,51 @@ export const FaceExpressionControlPanel: React.FC<
           >
             🧑 {t('Realistic', 'حقیقی')}
           </button>
+        </div>
+
+        {/* Quick 1-Click Face View Selector: One-Side Left | Front (Two-Side) | One-Side Right */}
+        <div className="space-y-1 pt-0.5">
+          <div className="flex items-center justify-between text-[10px] text-sky-300 font-semibold">
+            <span>{t('Face View (1-Side / Front)', 'چہرے کا رخ (ون سائیڈ / فرنٹ)')}</span>
+            <span className="font-mono text-[9px] text-slate-400 uppercase">
+              {faceView === 'front'
+                ? t('2-Side Front', 'فرنٹ')
+                : faceView === 'left'
+                  ? t('1-Side Left', 'بائیں سائیڈ')
+                  : t('1-Side Right', 'دائیں سائیڈ')}
+            </span>
+          </div>
+          <div className="grid grid-cols-3 gap-1">
+            {(
+              [
+                {
+                  id: 'left' as StickmanFaceView,
+                  label: t('◀ Left Side', '◀ بائیں سائیڈ'),
+                },
+                {
+                  id: 'front' as StickmanFaceView,
+                  label: t('◉ Front', '◉ فرنٹ'),
+                },
+                {
+                  id: 'right' as StickmanFaceView,
+                  label: t('Right Side ▶', 'دائیں سائیڈ ▶'),
+                },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => updateFaceControls({ faceView: opt.id })}
+                className={`py-1 px-1.5 rounded text-[10px] font-semibold border cursor-pointer transition-colors truncate ${
+                  faceView === opt.id
+                    ? 'bg-sky-500 text-slate-950 border-sky-300 shadow-sm'
+                    : 'bg-slate-900 text-slate-300 border-slate-700 hover:border-sky-400 hover:text-white'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
         </div>
 
         {/* Hidden File Input for Custom Attached Face Image */}
@@ -2169,6 +2220,65 @@ export const FaceExpressionControlPanel: React.FC<
                 )}
               </div>
             )}
+          </div>
+
+          {/* FACE DIRECTION: ONE-SIDE PROFILE (LEFT / RIGHT) VS TWO-SIDE FRONT */}
+          <div className="p-2.5 rounded-lg bg-sky-950/30 border border-sky-500/35 space-y-2">
+            <div className="flex items-center justify-between text-xs font-semibold text-sky-200">
+              <span>
+                {t('Face View (One-Side / Two-Side)', 'چہرے کا رخ (ون سائیڈ / فرنٹ)')}
+              </span>
+              <span className="text-[10px] font-mono text-sky-300 uppercase">
+                {faceView === 'front'
+                  ? t('2-Side Front', 'فرنٹ 2-Side')
+                  : faceView === 'left'
+                    ? t('1-Side Left', 'بائیں 1-Side')
+                    : t('1-Side Right', 'دائیں 1-Side')}
+              </span>
+            </div>
+            <div className="grid grid-cols-3 gap-1.5">
+              {(
+                [
+                  {
+                    id: 'left' as StickmanFaceView,
+                    title: t('◀ Left Side', '◀ بائیں سائیڈ'),
+                    sub: t('1 Eye · Profile', '1 آنکھ · سائیڈ'),
+                  },
+                  {
+                    id: 'front' as StickmanFaceView,
+                    title: t('◉ Front', '◉ فرنٹ'),
+                    sub: t('2 Eyes · Full', 'پورا چہرہ'),
+                  },
+                  {
+                    id: 'right' as StickmanFaceView,
+                    title: t('Right Side ▶', 'دائیں سائیڈ ▶'),
+                    sub: t('1 Eye · Profile', '1 آنکھ · سائیڈ'),
+                  },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => updateFaceControls({ faceView: opt.id })}
+                  className={`py-1.5 px-1.5 rounded-lg border text-center cursor-pointer transition-colors ${
+                    faceView === opt.id
+                      ? 'bg-sky-500 text-slate-950 border-sky-300 shadow-sm'
+                      : 'bg-slate-900/90 text-slate-200 border-slate-700 hover:border-sky-400'
+                  }`}
+                >
+                  <div className="text-[10px] font-bold leading-tight truncate">
+                    {opt.title}
+                  </div>
+                  <div
+                    className={`text-[9px] leading-tight mt-0.5 truncate ${
+                      faceView === opt.id ? 'text-slate-900/80 font-medium' : 'text-slate-400'
+                    }`}
+                  >
+                    {opt.sub}
+                  </div>
+                </button>
+              ))}
+            </div>
           </div>
 
           {/* FACE EXPRESSION CONTROL SECTION (Works on Both Default Stickman AND Attached Custom Face!) */}

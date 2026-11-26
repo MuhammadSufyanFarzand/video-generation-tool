@@ -2,6 +2,7 @@ export type AspectRatioPreset = '16:9' | '9:16' | '1:1';
 
 export type ObjectCategory =
   | 'all'
+  | 'furniture_pack'
   | 'cola_wars_pack'
   | 'stickman_studio'
   | 'tech_history_pack'
@@ -135,7 +136,11 @@ export interface StickmanCustomFaceConfig {
   showExpressionsOnFace?: boolean;
 }
 
+export type StickmanFaceView = 'front' | 'left' | 'right';
+
 export interface StickmanFaceControls {
+  /** Face viewing angle: 'front' (Two-Side full front face), 'left' (One-Side left profile), 'right' (One-Side right profile) */
+  faceView?: StickmanFaceView;
   eyeScale?: number;
   mouthScale?: number;
   /** Horizontal shift for eyes/eyebrows (-18 to +18) for exact placement on any face */

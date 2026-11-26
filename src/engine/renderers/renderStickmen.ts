@@ -2,6 +2,7 @@ import {
   CharacterRenderStyle,
   StickmanAction,
   StickmanExpression,
+  StickmanFaceView,
   StickmanThickness,
 } from '../../types/studio';
 import { RenderParams } from './helpers';
@@ -468,6 +469,10 @@ export function renderStickmanObject(
     tiltRad = 0,
     isSleepingDefault = false
   ) => {
+    const faceView: StickmanFaceView = faceControls?.faceView || 'front';
+    const isSideProfile = faceView === 'left' || faceView === 'right';
+    const sideDir: -1 | 1 = faceView === 'left' ? -1 : 1;
+
     const eyeScale = Math.max(0.6, Math.min(1.6, faceControls?.eyeScale ?? 1));
     const mouthScale = Math.max(0.6, Math.min(1.6, faceControls?.mouthScale ?? 1));
     const eyeOffsetX = Math.max(-18, Math.min(18, faceControls?.eyeOffsetX ?? 0));
@@ -505,6 +510,8 @@ export function renderStickmanObject(
 
     // Back hairstyle layer (long hair, ponytail, braids, pigtails, hijab drape) behind head
     if (!hideDefaultHead || wardrobe.hairStyle !== 'none') {
+      ctx.save();
+      if (faceView === 'left') ctx.scale(-1, 1);
       drawHairBackLayer(
         ctx,
         wardrobe.hairStyle,
@@ -515,10 +522,11 @@ export function renderStickmanObject(
         isOutlineOnly,
         fillAndStroke
       );
+      ctx.restore();
     }
 
-    // Realistic side ears when in realistic mode (hidden when default head is replaced by custom face)
-    if (isRealistic && !hideDefaultHead) {
+    // Realistic side ears in Front (Two-Side) view (single side-profile ear is drawn on top of head below)
+    if (isRealistic && !hideDefaultHead && !isSideProfile) {
       for (const side of [-1, 1]) {
         ctx.beginPath();
         ctx.arc(side * (dims.headR - 0.5), 1, 3.4, 0, Math.PI * 2);
@@ -531,13 +539,43 @@ export function renderStickmanObject(
       ctx.scale(1.12, 1.18);
     }
 
-    // Default round head contour (automatically hidden when a custom face replaces it cleanly)
+    // Default round head contour (or side-profile silhouette with subtle integrated nose bump!)
     if (!hideDefaultHead) {
       const headRx = bodyType === 'fatty' ? dims.headR * 1.1 : dims.headR;
       const headRy = bodyType === 'fatty' ? dims.headR * 0.98 : dims.headR;
-      ctx.beginPath();
-      ctx.ellipse(0, 0, headRx, headRy, 0, 0, Math.PI * 2);
-      fillAndStroke(isRealistic ? skinCol : bodyCol, outlineCol);
+
+      if (isSideProfile) {
+        // Side-profile head shape facing sideDir (+1 right, -1 left) with clean cartoon nose contour
+        ctx.save();
+        ctx.scale(sideDir, 1);
+        ctx.beginPath();
+        // Smooth circular head from upper forehead around back & chin to lower cheek
+        ctx.arc(0, 0, headRx, 0.24, Math.PI * 2 - 0.16, false);
+        // Subtle integrated side-profile nose bridge protruding smoothly forward
+        ctx.quadraticCurveTo(headRx + 3.4, 0.3, headRx + 2.8, 1.9);
+        ctx.quadraticCurveTo(headRx + 1.8, 3.2, headRx * Math.cos(0.24), headRy * Math.sin(0.24));
+        ctx.closePath();
+        fillAndStroke(isRealistic ? skinCol : bodyCol, outlineCol);
+        ctx.restore();
+
+        // Single side-profile ear on the back-middle of the head (Realistic mode)
+        if (isRealistic) {
+          ctx.save();
+          ctx.beginPath();
+          ctx.ellipse(-sideDir * (headRx * 0.28), 2.0, 2.7, 3.6, 0, 0, Math.PI * 2);
+          fillAndStroke(skinCol, outlineCol);
+          ctx.strokeStyle = outlineCol;
+          ctx.lineWidth = 1.1;
+          ctx.beginPath();
+          ctx.arc(-sideDir * (headRx * 0.28), 2.0, 1.3, 0.3, Math.PI - 0.3);
+          ctx.stroke();
+          ctx.restore();
+        }
+      } else {
+        ctx.beginPath();
+        ctx.ellipse(0, 0, headRx, headRy, 0, 0, Math.PI * 2);
+        fillAndStroke(isRealistic ? skinCol : bodyCol, outlineCol);
+      }
 
       // Subtle facial age creases for Old Age body type
       if (bodyType === 'old') {
@@ -545,17 +583,27 @@ export function renderStickmanObject(
         ctx.strokeStyle = isOutlineOnly ? outlineCol : 'rgba(15, 23, 42, 0.32)';
         ctx.lineWidth = 1.0;
         ctx.lineCap = 'round';
-        // Forehead worry/wisdom lines
         ctx.beginPath();
-        ctx.moveTo(-6, -10.5);
-        ctx.quadraticCurveTo(0, -11.5, 6, -10.5);
-        ctx.moveTo(-4.5, -8.8);
-        ctx.quadraticCurveTo(0, -9.4, 4.5, -8.8);
-        // Nasolabial cheek smile creases
-        ctx.moveTo(-9.5, 2.2);
-        ctx.quadraticCurveTo(-11.2, 5.5, -9.2, 8.6);
-        ctx.moveTo(9.5, 2.2);
-        ctx.quadraticCurveTo(11.2, 5.5, 9.2, 8.6);
+        if (isSideProfile) {
+          // Forehead & cheek creases on visible facing side only
+          ctx.moveTo(sideDir * 2.5, -10.4);
+          ctx.quadraticCurveTo(sideDir * 6.5, -11.0, sideDir * 9.8, -9.8);
+          ctx.moveTo(sideDir * 3.5, -8.6);
+          ctx.quadraticCurveTo(sideDir * 7.0, -9.0, sideDir * 9.5, -8.2);
+          ctx.moveTo(sideDir * 5.2, 2.6);
+          ctx.quadraticCurveTo(sideDir * 3.6, 5.4, sideDir * 5.2, 8.2);
+        } else {
+          // Forehead worry/wisdom lines
+          ctx.moveTo(-6, -10.5);
+          ctx.quadraticCurveTo(0, -11.5, 6, -10.5);
+          ctx.moveTo(-4.5, -8.8);
+          ctx.quadraticCurveTo(0, -9.4, 4.5, -8.8);
+          // Nasolabial cheek smile creases
+          ctx.moveTo(-9.5, 2.2);
+          ctx.quadraticCurveTo(-11.2, 5.5, -9.2, 8.6);
+          ctx.moveTo(9.5, 2.2);
+          ctx.quadraticCurveTo(11.2, 5.5, 9.2, 8.6);
+        }
         ctx.stroke();
         ctx.restore();
       }
@@ -588,8 +636,10 @@ export function renderStickmanObject(
       ctx.restore();
     }
 
-    // Front hairstyle, bangs, cap, headband or beard (keeps facial expression 100% readable)
+    // Front hairstyle, bangs, cap, headband or beard (mirrors naturally when facing left!)
     if (wardrobe.hairStyle !== 'none') {
+      ctx.save();
+      if (faceView === 'left') ctx.scale(-1, 1);
       drawHairFrontLayer(
         ctx,
         wardrobe.hairStyle,
@@ -599,6 +649,7 @@ export function renderStickmanObject(
         isOutlineOnly,
         fillAndStroke
       );
+      ctx.restore();
     }
 
     // If user explicitly turned off expression overlay on a face that already has painted eyes/mouth
@@ -611,12 +662,16 @@ export function renderStickmanObject(
     const exprOutlineCol = hasAttachedFace ? '#0F172A' : outlineCol;
     const exprIsOutlineOnly = hasAttachedFace ? false : isOutlineOnly;
 
-    // Optional Rosy Cheeks (Blush) anchored to the active face center
+    // Optional Rosy Cheeks (Blush) anchored to the active face view (2 cheeks Front, 1 cheek Side)
     if (showBlush && !exprIsOutlineOnly) {
       ctx.fillStyle = 'rgba(244, 114, 182, 0.55)';
       ctx.beginPath();
-      ctx.ellipse(faceOffX - 9.2, faceOffY + 3.2, 3.1, 1.9, 0, 0, Math.PI * 2);
-      ctx.ellipse(faceOffX + 9.2, faceOffY + 3.2, 3.1, 1.9, 0, 0, Math.PI * 2);
+      if (isSideProfile) {
+        ctx.ellipse(faceOffX + sideDir * 4.5, faceOffY + 3.4, 3.1, 1.9, 0, 0, Math.PI * 2);
+      } else {
+        ctx.ellipse(faceOffX - 9.2, faceOffY + 3.2, 3.1, 1.9, 0, 0, Math.PI * 2);
+        ctx.ellipse(faceOffX + 9.2, faceOffY + 3.2, 3.1, 1.9, 0, 0, Math.PI * 2);
+      }
       ctx.fill();
     }
 
@@ -627,21 +682,32 @@ export function renderStickmanObject(
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
 
+    // Profile anchor offsets for One-Side (Left / Right) vs Two-Side (Front)
+    const profileEyeShiftX = isSideProfile ? sideDir * 6.8 : 0;
+    const profileMouthShiftX = isSideProfile ? sideDir * 8.4 : 0;
+
     // Helper for independent Eye/Brow scaling + custom X/Y/spacing placement around (0, -2)
     const withEyeScale = (fn: () => void) => {
       ctx.save();
-      ctx.translate(faceOffX + eyeOffsetX, faceOffY - 2 + eyeOffsetY);
-      ctx.scale(eyeScale * eyeSpacing, eyeScale);
+      ctx.translate(
+        faceOffX + profileEyeShiftX + eyeOffsetX,
+        faceOffY - 2 + eyeOffsetY
+      );
+      ctx.scale(isSideProfile ? eyeScale : eyeScale * eyeSpacing, eyeScale);
       ctx.translate(0, 2);
       fn();
       ctx.restore();
     };
 
     // Helper for independent Mouth scaling + custom X/Y placement around (0, 6)
+    // In One-Side profile, mirrors X by sideDir so +x always faces forward toward the front edge of the head!
     const withMouthScale = (fn: () => void) => {
       ctx.save();
-      ctx.translate(faceOffX + mouthOffsetX, faceOffY + 6 + mouthOffsetY);
-      ctx.scale(mouthScale, mouthScale);
+      ctx.translate(
+        faceOffX + profileMouthShiftX + mouthOffsetX,
+        faceOffY + 6 + mouthOffsetY
+      );
+      ctx.scale(isSideProfile ? mouthScale * sideDir : mouthScale, mouthScale);
       ctx.translate(0, -6);
       fn();
       ctx.restore();
@@ -651,7 +717,8 @@ export function renderStickmanObject(
     if (isSleepingDefault && !faceExpression) {
       withEyeScale(() => {
         ctx.lineWidth = 2;
-        for (const ex of [-5.2, 5.2]) {
+        const eyeXs = isSideProfile ? [0] : [-5.2, 5.2];
+        for (const ex of eyeXs) {
           ctx.beginPath();
           ctx.arc(ex, -1.5, 3.2, 0.15, Math.PI - 0.15);
           ctx.stroke();
@@ -659,7 +726,7 @@ export function renderStickmanObject(
       });
       withMouthScale(() => {
         ctx.beginPath();
-        ctx.arc(0, 5.5, 2.2, 0, Math.PI * 2);
+        ctx.arc(isSideProfile ? 2.0 : 0, 5.6, 2.1, 0, Math.PI * 2);
         ctx.stroke();
       });
       ctx.restore();
@@ -678,7 +745,8 @@ export function renderStickmanObject(
           blinkScale,
           exprOutlineCol,
           exprIsOutlineOnly,
-          bodyType === 'old'
+          bodyType === 'old',
+          faceView
         );
       });
     }
@@ -695,27 +763,52 @@ export function renderStickmanObject(
           t,
           exprOutlineCol,
           exprIsOutlineOnly,
-          fillAndStroke
+          fillAndStroke,
+          faceView
         );
       });
     }
+
+    // Helper for drawing 1 side-profile oval eye (slightly foreshortened) or 2 front oval eyes
+    const drawSimpleEyes = (ey: number, rx: number, ry: number) => {
+      const eyeXs = isSideProfile ? [0] : [-5.2, 5.2];
+      const finalRx = isSideProfile ? rx * 0.88 : rx;
+      for (const ex of eyeXs) {
+        ctx.save();
+        ctx.translate(ex, ey);
+        ctx.scale(1, blinkScale);
+        ctx.beginPath();
+        ctx.ellipse(0, 0, finalRx, ry, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+    };
 
     switch (activeExpr) {
       case 'happy': {
         if (!customEyesDrawn) withEyeScale(() => {
           ctx.lineWidth = 2.1;
-          for (const ex of [-5.4, 5.4]) {
+          const eyeXs = isSideProfile ? [0] : [-5.4, 5.4];
+          for (const ex of eyeXs) {
             ctx.beginPath();
-            ctx.arc(ex, -1.5, 3.2, Math.PI + 0.25, -0.25);
+            ctx.arc(ex, -1.5, 3.1, Math.PI + 0.25, -0.25);
             ctx.stroke();
           }
         });
         if (!customLipsDrawn) withMouthScale(() => {
           ctx.beginPath();
-          ctx.moveTo(-6, 3.5);
-          ctx.lineTo(6, 3.5);
-          ctx.quadraticCurveTo(5.5, 11.5, 0, 11.5);
-          ctx.quadraticCurveTo(-5.5, 11.5, -6, 3.5);
+          if (isSideProfile) {
+            // Side-profile laughing open mouth (cheek corner -> front open jaw)
+            ctx.moveTo(-3.2, 3.8);
+            ctx.lineTo(4.0, 3.5);
+            ctx.quadraticCurveTo(3.8, 10.8, 0.2, 10.8);
+            ctx.quadraticCurveTo(-2.6, 10.4, -3.2, 3.8);
+          } else {
+            ctx.moveTo(-6, 3.5);
+            ctx.lineTo(6, 3.5);
+            ctx.quadraticCurveTo(5.5, 11.5, 0, 11.5);
+            ctx.quadraticCurveTo(-5.5, 11.5, -6, 3.5);
+          }
           ctx.closePath();
           if (!exprIsOutlineOnly) {
             ctx.fillStyle = '#EF4444';
@@ -732,26 +825,28 @@ export function renderStickmanObject(
         if (!customEyesDrawn) withEyeScale(() => {
           ctx.lineWidth = 1.9;
           ctx.beginPath();
-          ctx.moveTo(-8.2, -6.2);
-          ctx.lineTo(-2.4, -5.2);
-          ctx.moveTo(2.4, -5.2);
-          ctx.lineTo(8.2, -6.2);
-          ctx.stroke();
-          for (const ex of [-5.2, 5.2]) {
-            ctx.save();
-            ctx.translate(ex, -1.6);
-            ctx.scale(1, blinkScale);
-            ctx.beginPath();
-            ctx.ellipse(0, 0, 2.2, 2.5, 0, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.restore();
+          if (isSideProfile) {
+            ctx.moveTo(-sideDir * 3.2, -6.2);
+            ctx.lineTo(sideDir * 3.0, -5.2);
+          } else {
+            ctx.moveTo(-8.2, -6.2);
+            ctx.lineTo(-2.4, -5.2);
+            ctx.moveTo(2.4, -5.2);
+            ctx.lineTo(8.2, -6.2);
           }
+          ctx.stroke();
+          drawSimpleEyes(-1.6, 2.2, 2.5);
         });
         if (!customLipsDrawn) withMouthScale(() => {
           ctx.lineWidth = 2.1;
           ctx.beginPath();
-          ctx.moveTo(-5, 6);
-          ctx.lineTo(5, 6);
+          if (isSideProfile) {
+            ctx.moveTo(-2.8, 6.0);
+            ctx.lineTo(3.8, 6.0);
+          } else {
+            ctx.moveTo(-5, 6);
+            ctx.lineTo(5, 6);
+          }
           ctx.stroke();
         });
         break;
@@ -761,26 +856,28 @@ export function renderStickmanObject(
         if (!customEyesDrawn) withEyeScale(() => {
           ctx.lineWidth = 1.8;
           ctx.beginPath();
-          ctx.moveTo(-8.2, -7.2);
-          ctx.quadraticCurveTo(-5.2, -9.2, -2.4, -7);
-          ctx.moveTo(2.4, -5.6);
-          ctx.lineTo(8.2, -5.6);
-          ctx.stroke();
-          for (const ex of [-5.2, 5.2]) {
-            ctx.save();
-            ctx.translate(ex, -2.2);
-            ctx.scale(1, blinkScale);
-            ctx.beginPath();
-            ctx.ellipse(0, 0, 2.1, 2.5, 0, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.restore();
+          if (isSideProfile) {
+            ctx.moveTo(-sideDir * 3.2, -7.2);
+            ctx.quadraticCurveTo(0, -9.2, sideDir * 3.0, -7.0);
+          } else {
+            ctx.moveTo(-8.2, -7.2);
+            ctx.quadraticCurveTo(-5.2, -9.2, -2.4, -7);
+            ctx.moveTo(2.4, -5.6);
+            ctx.lineTo(8.2, -5.6);
           }
+          ctx.stroke();
+          drawSimpleEyes(-2.2, 2.1, 2.5);
         });
         if (!customLipsDrawn) withMouthScale(() => {
           ctx.lineWidth = 2;
           ctx.beginPath();
-          ctx.moveTo(-4.5, 6.2);
-          ctx.quadraticCurveTo(0, 4.4, 4.8, 6.4);
+          if (isSideProfile) {
+            ctx.moveTo(-2.6, 6.5);
+            ctx.quadraticCurveTo(0.8, 4.8, 3.8, 5.8);
+          } else {
+            ctx.moveTo(-4.5, 6.2);
+            ctx.quadraticCurveTo(0, 4.4, 4.8, 6.4);
+          }
           ctx.stroke();
         });
         break;
@@ -790,25 +887,28 @@ export function renderStickmanObject(
         if (!customEyesDrawn) withEyeScale(() => {
           ctx.lineWidth = 1.8;
           ctx.beginPath();
-          ctx.moveTo(-8.4, -4.6);
-          ctx.lineTo(-2.6, -7);
-          ctx.moveTo(2.6, -7);
-          ctx.lineTo(8.4, -4.6);
-          ctx.stroke();
-          for (const ex of [-5.2, 5.2]) {
-            ctx.save();
-            ctx.translate(ex, -1.5);
-            ctx.scale(1, blinkScale);
-            ctx.beginPath();
-            ctx.ellipse(0, 0, 2.1, 2.5, 0, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.restore();
+          if (isSideProfile) {
+            ctx.moveTo(-sideDir * 3.4, -4.6);
+            ctx.lineTo(sideDir * 3.0, -7.0);
+          } else {
+            ctx.moveTo(-8.4, -4.6);
+            ctx.lineTo(-2.6, -7);
+            ctx.moveTo(2.6, -7);
+            ctx.lineTo(8.4, -4.6);
           }
+          ctx.stroke();
+          drawSimpleEyes(-1.5, 2.1, 2.5);
         });
         if (!customLipsDrawn) withMouthScale(() => {
           ctx.lineWidth = 2.1;
           ctx.beginPath();
-          ctx.arc(0, 9.5, 5, Math.PI + 0.35, -0.35);
+          if (isSideProfile) {
+            // Side-profile sad drooping mouth
+            ctx.moveTo(-2.8, 7.6);
+            ctx.quadraticCurveTo(0.6, 5.2, 3.8, 6.8);
+          } else {
+            ctx.arc(0, 9.5, 5, Math.PI + 0.35, -0.35);
+          }
           ctx.stroke();
         });
         break;
@@ -818,24 +918,27 @@ export function renderStickmanObject(
         if (!customEyesDrawn) withEyeScale(() => {
           ctx.lineWidth = 2.1;
           ctx.beginPath();
-          ctx.moveTo(-8.4, -7.6);
-          ctx.lineTo(-2.2, -4.4);
-          ctx.moveTo(8.4, -7.6);
-          ctx.lineTo(2.2, -4.4);
-          ctx.stroke();
-          for (const ex of [-5.2, 5.2]) {
-            ctx.save();
-            ctx.translate(ex, -1.2);
-            ctx.scale(1, blinkScale);
-            ctx.beginPath();
-            ctx.ellipse(0, 0, 2.2, 2.4, 0, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.restore();
+          if (isSideProfile) {
+            ctx.moveTo(-sideDir * 3.6, -7.6);
+            ctx.lineTo(sideDir * 3.0, -4.4);
+          } else {
+            ctx.moveTo(-8.4, -7.6);
+            ctx.lineTo(-2.2, -4.4);
+            ctx.moveTo(8.4, -7.6);
+            ctx.lineTo(2.2, -4.4);
           }
+          ctx.stroke();
+          drawSimpleEyes(-1.2, 2.2, 2.4);
         });
         if (!customLipsDrawn) withMouthScale(() => {
+          ctx.lineWidth = 2.1;
           ctx.beginPath();
-          ctx.arc(0, 9.8, 5, Math.PI + 0.4, -0.4);
+          if (isSideProfile) {
+            ctx.moveTo(-2.8, 7.6);
+            ctx.quadraticCurveTo(0.8, 5.4, 3.8, 6.2);
+          } else {
+            ctx.arc(0, 9.8, 5, Math.PI + 0.4, -0.4);
+          }
           ctx.stroke();
         });
         break;
@@ -844,22 +947,35 @@ export function renderStickmanObject(
       case 'surprised': {
         if (!customEyesDrawn) withEyeScale(() => {
           ctx.lineWidth = 1.8;
-          ctx.beginPath();
-          ctx.arc(-5.2, -6.5, 3.2, Math.PI + 0.3, -0.3);
-          ctx.stroke();
-          ctx.beginPath();
-          ctx.arc(5.2, -6.5, 3.2, Math.PI + 0.3, -0.3);
-          ctx.stroke();
-          for (const ex of [-5.2, 5.2]) {
+          if (isSideProfile) {
             ctx.beginPath();
-            ctx.arc(ex, -2, 2.6, 0, Math.PI * 2);
+            ctx.arc(0, -6.5, 3.1, Math.PI + 0.3, -0.3);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.ellipse(0, -2, 2.3, 2.6, 0, 0, Math.PI * 2);
             ctx.fill();
+          } else {
+            ctx.beginPath();
+            ctx.arc(-5.2, -6.5, 3.2, Math.PI + 0.3, -0.3);
+            ctx.stroke();
+            ctx.beginPath();
+            ctx.arc(5.2, -6.5, 3.2, Math.PI + 0.3, -0.3);
+            ctx.stroke();
+            for (const ex of [-5.2, 5.2]) {
+              ctx.beginPath();
+              ctx.arc(ex, -2, 2.6, 0, Math.PI * 2);
+              ctx.fill();
+            }
           }
         });
         if (!customLipsDrawn) withMouthScale(() => {
           ctx.lineWidth = 2;
           ctx.beginPath();
-          ctx.ellipse(0, 6.8, 3.3, 4.3, 0, 0, Math.PI * 2);
+          if (isSideProfile) {
+            ctx.ellipse(2.2, 6.8, 2.3, 4.0, 0, 0, Math.PI * 2);
+          } else {
+            ctx.ellipse(0, 6.8, 3.3, 4.3, 0, 0, Math.PI * 2);
+          }
           if (!exprIsOutlineOnly) {
             ctx.fillStyle = '#EF4444';
             ctx.fill();
@@ -872,21 +988,29 @@ export function renderStickmanObject(
       case 'tired': {
         if (!customEyesDrawn) withEyeScale(() => {
           ctx.lineWidth = 2;
-          for (const ex of [-5.2, 5.2]) {
+          const eyeXs = isSideProfile ? [0] : [-5.2, 5.2];
+          for (const ex of eyeXs) {
             ctx.beginPath();
-            ctx.moveTo(ex - 3, -2);
-            ctx.lineTo(ex + 3, -2);
+            ctx.moveTo(ex - 2.8, -2);
+            ctx.lineTo(ex + 2.8, -2);
             ctx.stroke();
             ctx.beginPath();
-            ctx.arc(ex, -2, 2.3, 0, Math.PI);
+            ctx.arc(ex, -2, 2.2, 0, Math.PI);
             ctx.fill();
           }
         });
         if (!customLipsDrawn) withMouthScale(() => {
+          ctx.lineWidth = 2;
           ctx.beginPath();
-          ctx.moveTo(-5.2, 6.2);
-          ctx.quadraticCurveTo(-2, 4.2, 0, 6.2);
-          ctx.quadraticCurveTo(2.4, 8.2, 5.2, 5.8);
+          if (isSideProfile) {
+            ctx.moveTo(-2.8, 6.2);
+            ctx.quadraticCurveTo(0.2, 4.6, 1.8, 6.4);
+            ctx.quadraticCurveTo(3.0, 7.6, 3.8, 5.8);
+          } else {
+            ctx.moveTo(-5.2, 6.2);
+            ctx.quadraticCurveTo(-2, 4.2, 0, 6.2);
+            ctx.quadraticCurveTo(2.4, 8.2, 5.2, 5.8);
+          }
           ctx.stroke();
         });
         break;
@@ -898,14 +1022,23 @@ export function renderStickmanObject(
           ctx.font = 'bold 9.5px sans-serif';
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
-          ctx.fillText('$', -5.4, -1.8);
-          ctx.fillText('$', 5.4, -1.8);
+          if (isSideProfile) {
+            ctx.fillText('$', 0, -1.8);
+          } else {
+            ctx.fillText('$', -5.4, -1.8);
+            ctx.fillText('$', 5.4, -1.8);
+          }
         });
         if (!customLipsDrawn) withMouthScale(() => {
           ctx.strokeStyle = exprOutlineCol;
           ctx.lineWidth = 2.1;
           ctx.beginPath();
-          ctx.arc(0, 3.6, 5.8, 0.15, Math.PI - 0.15);
+          if (isSideProfile) {
+            ctx.moveTo(-3.4, 4.5);
+            ctx.quadraticCurveTo(0.2, 8.6, 4.1, 5.3);
+          } else {
+            ctx.arc(0, 3.6, 5.8, 0.15, Math.PI - 0.15);
+          }
           ctx.stroke();
         });
         break;
@@ -913,17 +1046,30 @@ export function renderStickmanObject(
 
       case 'wink': {
         if (!customEyesDrawn) withEyeScale(() => {
-          ctx.beginPath();
-          ctx.ellipse(-5.2, -2, 2.2, 2.7, 0, 0, Math.PI * 2);
-          ctx.fill();
-          ctx.lineWidth = 2.1;
-          ctx.beginPath();
-          ctx.arc(5.4, -1.5, 3, Math.PI + 0.25, -0.25);
-          ctx.stroke();
+          if (isSideProfile) {
+            ctx.lineWidth = 2.1;
+            ctx.beginPath();
+            ctx.arc(0, -1.5, 3, Math.PI + 0.25, -0.25);
+            ctx.stroke();
+          } else {
+            ctx.beginPath();
+            ctx.ellipse(-5.2, -2, 2.2, 2.7, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.lineWidth = 2.1;
+            ctx.beginPath();
+            ctx.arc(5.4, -1.5, 3, Math.PI + 0.25, -0.25);
+            ctx.stroke();
+          }
         });
         if (!customLipsDrawn) withMouthScale(() => {
+          ctx.lineWidth = 2.1;
           ctx.beginPath();
-          ctx.arc(0.5, 4.0, 5.4, 0.15, Math.PI - 0.25);
+          if (isSideProfile) {
+            ctx.moveTo(-3.2, 4.8);
+            ctx.quadraticCurveTo(0.2, 8.2, 4.0, 5.4);
+          } else {
+            ctx.arc(0.5, 4.0, 5.4, 0.15, Math.PI - 0.25);
+          }
           ctx.stroke();
         });
         break;
@@ -932,20 +1078,18 @@ export function renderStickmanObject(
       case 'smile':
       default: {
         if (!customEyesDrawn) withEyeScale(() => {
-          for (const ex of [-5.2, 5.2]) {
-            ctx.save();
-            ctx.translate(ex, -2);
-            ctx.scale(1, blinkScale);
-            ctx.beginPath();
-            ctx.ellipse(0, 0, 2.2, 2.7, 0, 0, Math.PI * 2);
-            ctx.fill();
-            ctx.restore();
-          }
+          drawSimpleEyes(-2, 2.2, 2.7);
         });
         if (!customLipsDrawn) withMouthScale(() => {
           ctx.lineWidth = 2.1;
           ctx.beginPath();
-          ctx.arc(0, 4.2, 5.2, 0.2, Math.PI - 0.2);
+          if (isSideProfile) {
+            // Classic side-profile smile: tucked upward cheek corner -> front lip edge
+            ctx.moveTo(-3.2, 4.6);
+            ctx.quadraticCurveTo(0.2, 8.2, 3.9, 5.4);
+          } else {
+            ctx.arc(0, 4.2, 5.2, 0.2, Math.PI - 0.2);
+          }
           ctx.stroke();
         });
         break;
@@ -955,11 +1099,12 @@ export function renderStickmanObject(
     // Sweat drop on temple (shown on 'tired' expression OR whenever user enables Sweat Drop control)
     if (activeExpr === 'tired' || showExtraSweat) {
       const dropY = faceOffY - 6 + ((t * 14) % 8);
+      const dropX = isSideProfile ? faceOffX - sideDir * 7.5 : faceOffX + 11;
       ctx.fillStyle = exprIsOutlineOnly ? exprOutlineCol : '#38BDF8';
       ctx.beginPath();
-      ctx.moveTo(faceOffX + 11, dropY - 4);
-      ctx.quadraticCurveTo(faceOffX + 14.5, dropY + 1, faceOffX + 11, dropY + 3.5);
-      ctx.quadraticCurveTo(faceOffX + 7.5, dropY + 1, faceOffX + 11, dropY - 4);
+      ctx.moveTo(dropX, dropY - 4);
+      ctx.quadraticCurveTo(dropX + 3.5, dropY + 1, dropX, dropY + 3.5);
+      ctx.quadraticCurveTo(dropX - 3.5, dropY + 1, dropX, dropY - 4);
       ctx.fill();
     }
 

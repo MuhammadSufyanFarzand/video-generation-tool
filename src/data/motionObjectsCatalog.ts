@@ -2,13 +2,15 @@ import { MotionObjectDefinition, MotionPreset, ObjectCategory } from '../types/s
 import { CHARACTER_POSES_CATALOG } from './characterPosesCatalog';
 import { TECH_HISTORY_CATALOG } from './techHistoryCatalog';
 import { COLA_WARS_CATALOG } from './colaWarsCatalog';
+import { FURNITURE_CATALOG } from './furnitureCatalog';
 
 export const MOTION_OBJECT_CATEGORIES: {
   id: ObjectCategory;
   label: string;
   urduLabel: string;
 }[] = [
-  { id: 'all', label: 'All (1192)', urduLabel: 'تمام آبجیکٹس اور پوزیز (1192)' },
+  { id: 'all', label: 'All (1232)', urduLabel: 'تمام آبجیکٹس اور پوزیز (1232)' },
+  { id: 'furniture_pack', label: '★ Furniture & Interior Pack (40)', urduLabel: '★ فرنیچر اور انٹیریئر پیک (40)' },
   { id: 'cola_wars_pack', label: '★ Cola Wars Story Pack (32)', urduLabel: '★ کولا وارز اسٹوری پیک (32)' },
   { id: 'tech_history_pack', label: '★ Apple & Tech History (242)', urduLabel: 'ایپل، اسٹیو جابز اور ٹیکنالوجی اسٹوری (242)' },
   { id: 'stickman_studio', label: '★ Stickmen Section (60)', urduLabel: 'اسپیکشل اسٹک مین سیکشن (سفید)' },
@@ -726,6 +728,7 @@ const FINANCE_BUSINESS_LIST: CompactItem[] = [
 ];
 
 export const MOTION_OBJECTS_CATALOG: MotionObjectDefinition[] = [
+  ...FURNITURE_CATALOG,
   ...COLA_WARS_CATALOG,
   ...TECH_HISTORY_CATALOG,
   ...buildCategory('stickman_studio', STICKMEN_STUDIO_LIST),

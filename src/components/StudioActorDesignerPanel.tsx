@@ -27,6 +27,7 @@ import {
   CharacterRenderStyle,
   SketchStyleMode,
   StickmanFaceControls,
+  StickmanFaceView,
   StickmanThickness,
   StickmanVarietyGroup,
   StickmanWardrobe,
@@ -747,6 +748,44 @@ export const StudioActorDesignerPanel: React.FC<StudioActorDesignerPanelProps> =
       {/* TAB 3: FACE FINE-TUNING */}
       {subTab === 'face' && isStickman && (
         <div className="space-y-3">
+          {/* Face Direction: One-Side Left / Two-Side Front / One-Side Right */}
+          <div className="p-2.5 rounded-lg bg-sky-950/25 border border-sky-500/35 space-y-1.5">
+            <div className="flex items-center justify-between text-[11px] font-semibold text-sky-200">
+              <span>
+                {t('Face View (One-Side / Two-Side Front)', 'چہرے کا رخ (ون سائیڈ / فرنٹ)')}
+              </span>
+              <span className="text-[10px] font-mono text-sky-300 uppercase">
+                {(fc.faceView || 'front') === 'front'
+                  ? t('2-Side Front', 'فرنٹ 2-Side')
+                  : fc.faceView === 'left'
+                    ? t('1-Side Left', 'بائیں 1-Side')
+                    : t('1-Side Right', 'دائیں 1-Side')}
+              </span>
+            </div>
+            <div className="grid grid-cols-3 gap-1.5">
+              {(
+                [
+                  { id: 'left' as StickmanFaceView, label: t('◀ Left Side (1-Side)', '◀ بائیں سائیڈ (1-Side)') },
+                  { id: 'front' as StickmanFaceView, label: t('◉ Front (2-Side)', '◉ فرنٹ (2-Side)') },
+                  { id: 'right' as StickmanFaceView, label: t('Right Side (1-Side) ▶', 'دائیں سائیڈ (1-Side) ▶') },
+                ] as const
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => patchFace({ faceView: opt.id })}
+                  className={`py-1.5 px-2 rounded text-[11px] font-semibold border cursor-pointer transition-colors truncate ${
+                    (fc.faceView || 'front') === opt.id
+                      ? 'bg-sky-500 text-slate-950 border-sky-300 shadow-sm'
+                      : 'bg-slate-950 text-slate-300 border-slate-800 hover:border-sky-400 hover:text-white'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <label className="block space-y-1">
               <span className="text-[11px] text-slate-300 flex justify-between">
@@ -846,6 +885,7 @@ export const StudioActorDesignerPanel: React.FC<StudioActorDesignerPanelProps> =
               onClick={() =>
                 onChange({
                   faceControls: {
+                    faceView: 'front',
                     eyeScale: 1,
                     mouthScale: 1,
                     headTiltDeg: 0,

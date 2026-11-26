@@ -3,6 +3,7 @@ import {
   StickmanClothStyle,
   StickmanExpression,
   StickmanEyeStyle,
+  StickmanFaceView,
   StickmanHairStyle,
   StickmanLipStyle,
   StickmanShoeStyle,
@@ -2356,68 +2357,135 @@ export function drawCustomEyePair(
   blinkScale: number,
   outlineCol: string,
   isOutlineOnly: boolean,
-  isElderBody: boolean
+  isElderBody: boolean,
+  faceView: StickmanFaceView = 'front'
 ): boolean {
   if (eyeStyle === 'default') return false;
+
+  const isSideProfile = faceView === 'left' || faceView === 'right';
+  const sideDir: -1 | 1 = faceView === 'left' ? -1 : 1;
 
   ctx.save();
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   ctx.strokeStyle = isElderBody && !isOutlineOnly ? '#64748B' : outlineCol;
 
-  // 1. Expression-driven Eyebrows
+  // 1. Expression-driven Eyebrows (two brows in Front view, single angled brow in One-Side profile)
   ctx.lineWidth = isElderBody ? 2.1 : 1.7;
-  if (activeExpr === 'serious') {
-    ctx.beginPath();
-    ctx.moveTo(-8.6, -6.8);
-    ctx.lineTo(-2.2, -5.8);
-    ctx.moveTo(2.2, -5.8);
-    ctx.lineTo(8.6, -6.8);
-    ctx.stroke();
-  } else if (activeExpr === 'angry') {
-    ctx.lineWidth = 2.2;
-    ctx.beginPath();
-    ctx.moveTo(-8.8, -8.0);
-    ctx.lineTo(-2.0, -4.8);
-    ctx.moveTo(8.8, -8.0);
-    ctx.lineTo(2.0, -4.8);
-    ctx.stroke();
-  } else if (activeExpr === 'sad') {
-    ctx.beginPath();
-    ctx.moveTo(-8.8, -5.2);
-    ctx.lineTo(-2.4, -7.6);
-    ctx.moveTo(2.4, -7.6);
-    ctx.lineTo(8.8, -5.2);
-    ctx.stroke();
-  } else if (activeExpr === 'thinking') {
-    ctx.beginPath();
-    ctx.moveTo(-8.6, -7.8);
-    ctx.quadraticCurveTo(-5.4, -9.8, -2.2, -7.5);
-    ctx.moveTo(2.2, -6.2);
-    ctx.lineTo(8.6, -6.2);
-    ctx.stroke();
-  } else if (activeExpr === 'surprised') {
-    ctx.beginPath();
-    ctx.arc(-5.4, -7.2, 3.2, Math.PI + 0.3, -0.3);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(5.4, -7.2, 3.2, Math.PI + 0.3, -0.3);
-    ctx.stroke();
-  } else if (eyeStyle === 'lashes' || eyeStyle === 'almond' || eyeStyle === 'elder') {
-    // Soft neutral arched brows
-    ctx.lineWidth = eyeStyle === 'elder' ? 2.0 : 1.3;
-    ctx.beginPath();
-    ctx.arc(-5.4, -5.8, 3.4, Math.PI + 0.45, -0.45);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(5.4, -5.8, 3.4, Math.PI + 0.45, -0.45);
-    ctx.stroke();
+  if (isSideProfile) {
+    if (activeExpr === 'serious') {
+      ctx.beginPath();
+      ctx.moveTo(-sideDir * 3.6, -6.8);
+      ctx.lineTo(sideDir * 3.2, -5.6);
+      ctx.stroke();
+    } else if (activeExpr === 'angry') {
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(-sideDir * 3.8, -8.1);
+      ctx.lineTo(sideDir * 3.2, -4.8);
+      ctx.stroke();
+    } else if (activeExpr === 'sad') {
+      ctx.beginPath();
+      ctx.moveTo(-sideDir * 3.8, -5.2);
+      ctx.lineTo(sideDir * 3.2, -7.6);
+      ctx.stroke();
+    } else if (activeExpr === 'thinking') {
+      ctx.beginPath();
+      ctx.moveTo(-sideDir * 3.6, -7.4);
+      ctx.quadraticCurveTo(0, -9.6, sideDir * 3.2, -7.2);
+      ctx.stroke();
+    } else if (activeExpr === 'surprised') {
+      ctx.beginPath();
+      ctx.arc(0, -7.2, 3.1, Math.PI + 0.3, -0.3);
+      ctx.stroke();
+    } else if (eyeStyle === 'lashes' || eyeStyle === 'almond' || eyeStyle === 'elder') {
+      ctx.lineWidth = eyeStyle === 'elder' ? 2.0 : 1.3;
+      ctx.beginPath();
+      ctx.arc(0, -5.8, 3.2, Math.PI + 0.45, -0.45);
+      ctx.stroke();
+    }
+  } else {
+    if (activeExpr === 'serious') {
+      ctx.beginPath();
+      ctx.moveTo(-8.6, -6.8);
+      ctx.lineTo(-2.2, -5.8);
+      ctx.moveTo(2.2, -5.8);
+      ctx.lineTo(8.6, -6.8);
+      ctx.stroke();
+    } else if (activeExpr === 'angry') {
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(-8.8, -8.0);
+      ctx.lineTo(-2.0, -4.8);
+      ctx.moveTo(8.8, -8.0);
+      ctx.lineTo(2.0, -4.8);
+      ctx.stroke();
+    } else if (activeExpr === 'sad') {
+      ctx.beginPath();
+      ctx.moveTo(-8.8, -5.2);
+      ctx.lineTo(-2.4, -7.6);
+      ctx.moveTo(2.4, -7.6);
+      ctx.lineTo(8.8, -5.2);
+      ctx.stroke();
+    } else if (activeExpr === 'thinking') {
+      ctx.beginPath();
+      ctx.moveTo(-8.6, -7.8);
+      ctx.quadraticCurveTo(-5.4, -9.8, -2.2, -7.5);
+      ctx.moveTo(2.2, -6.2);
+      ctx.lineTo(8.6, -6.2);
+      ctx.stroke();
+    } else if (activeExpr === 'surprised') {
+      ctx.beginPath();
+      ctx.arc(-5.4, -7.2, 3.2, Math.PI + 0.3, -0.3);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(5.4, -7.2, 3.2, Math.PI + 0.3, -0.3);
+      ctx.stroke();
+    } else if (eyeStyle === 'lashes' || eyeStyle === 'almond' || eyeStyle === 'elder') {
+      // Soft neutral arched brows
+      ctx.lineWidth = eyeStyle === 'elder' ? 2.0 : 1.3;
+      ctx.beginPath();
+      ctx.arc(-5.4, -5.8, 3.4, Math.PI + 0.45, -0.45);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(5.4, -5.8, 3.4, Math.PI + 0.45, -0.45);
+      ctx.stroke();
+    }
   }
 
   // Sunglasses renders sleek tinted shades directly over the eye area
   if (eyeStyle === 'sunglasses') {
     ctx.strokeStyle = outlineCol;
     ctx.lineWidth = 1.6;
+    if (isSideProfile) {
+      // Single side-profile tinted lens + temple arm extending back to ear
+      const lx = sideDir === 1 ? -3.6 : -4.8;
+      ctx.beginPath();
+      ctx.roundRect(lx, -5.6, 8.4, 6.6, 2.2);
+      if (!isOutlineOnly) {
+        ctx.fillStyle = eyeCol || '#0F172A';
+        ctx.fill();
+      }
+      ctx.stroke();
+      if (!isOutlineOnly) {
+        ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+        ctx.lineWidth = 1.3;
+        ctx.beginPath();
+        ctx.moveTo(lx + 1.8, -4.4);
+        ctx.lineTo(lx + 4.4, -0.5);
+        ctx.stroke();
+        ctx.strokeStyle = outlineCol;
+        ctx.lineWidth = 1.6;
+      }
+      // Side temple bar toward ear
+      ctx.beginPath();
+      ctx.moveTo(-sideDir * 3.8, -3.2);
+      ctx.lineTo(-sideDir * 12.6, -2.0);
+      ctx.stroke();
+      ctx.restore();
+      return true;
+    }
+
     for (const side of [-1, 1]) {
       ctx.beginPath();
       ctx.roundRect(side === -1 ? -11.2 : 1.0, -5.6, 10.2, 6.8, 2.2);
@@ -2451,10 +2519,10 @@ export function drawCustomEyePair(
     return true;
   }
 
-  // Draw individual eyes (left & right)
+  // Draw individual eyes (left & right in Front view, single side-profile eye in Left/Right view)
   const drawSingleEye = (ex: number, side: -1 | 1) => {
-    // Handle wink right eye or happy closed arc eyes cleanly
-    if (activeExpr === 'wink' && side === 1) {
+    // Handle wink right eye (or single visible profile eye) or happy closed arc eyes cleanly
+    if (activeExpr === 'wink' && (isSideProfile || side === 1)) {
       ctx.strokeStyle = outlineCol;
       ctx.lineWidth = 2.0;
       ctx.beginPath();
@@ -2671,30 +2739,53 @@ export function drawCustomEyePair(
     ctx.restore();
   };
 
-  drawSingleEye(-5.6, -1);
-  drawSingleEye(5.6, 1);
+  if (isSideProfile) {
+    ctx.save();
+    ctx.scale(0.86, 1);
+    drawSingleEye(0, sideDir);
+    ctx.restore();
 
-  // Round eyeglasses frame overlay
-  if (eyeStyle === 'glasses') {
-    ctx.strokeStyle = isOutlineOnly ? outlineCol : '#1E293B';
-    ctx.lineWidth = 1.6;
-    for (const ex of [-5.6, 5.6]) {
+    if (eyeStyle === 'glasses') {
+      ctx.strokeStyle = isOutlineOnly ? outlineCol : '#1E293B';
+      ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.arc(ex, -2.0, 4.9, 0, Math.PI * 2);
+      ctx.ellipse(0, -2.0, 4.2, 4.8, 0, 0, Math.PI * 2);
       if (!isOutlineOnly) {
         ctx.fillStyle = 'rgba(186, 230, 253, 0.22)';
         ctx.fill();
       }
       ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-sideDir * 4.2, -2.2);
+      ctx.lineTo(-sideDir * 12.6, -1.4);
+      ctx.stroke();
     }
-    ctx.beginPath();
-    ctx.moveTo(-0.7, -2.0);
-    ctx.lineTo(0.7, -2.0);
-    ctx.moveTo(-10.5, -2.2);
-    ctx.lineTo(-14.2, -1.4);
-    ctx.moveTo(10.5, -2.2);
-    ctx.lineTo(14.2, -1.4);
-    ctx.stroke();
+  } else {
+    drawSingleEye(-5.6, -1);
+    drawSingleEye(5.6, 1);
+
+    // Round eyeglasses frame overlay
+    if (eyeStyle === 'glasses') {
+      ctx.strokeStyle = isOutlineOnly ? outlineCol : '#1E293B';
+      ctx.lineWidth = 1.6;
+      for (const ex of [-5.6, 5.6]) {
+        ctx.beginPath();
+        ctx.arc(ex, -2.0, 4.9, 0, Math.PI * 2);
+        if (!isOutlineOnly) {
+          ctx.fillStyle = 'rgba(186, 230, 253, 0.22)';
+          ctx.fill();
+        }
+        ctx.stroke();
+      }
+      ctx.beginPath();
+      ctx.moveTo(-0.7, -2.0);
+      ctx.lineTo(0.7, -2.0);
+      ctx.moveTo(-10.5, -2.2);
+      ctx.lineTo(-14.2, -1.4);
+      ctx.moveTo(10.5, -2.2);
+      ctx.lineTo(14.2, -1.4);
+      ctx.stroke();
+    }
   }
 
   ctx.restore();
@@ -2716,9 +2807,12 @@ export function drawCustomLipsAndMouth(
   t: number,
   outlineCol: string,
   isOutlineOnly: boolean,
-  fillAndStroke: (fillStyle?: string, strokeStyle?: string) => void
+  fillAndStroke: (fillStyle?: string, strokeStyle?: string) => void,
+  faceView: StickmanFaceView = 'front'
 ): boolean {
   if (lipStyle === 'default' && !isSpeaking) return false;
+
+  const isSideProfile = faceView === 'left' || faceView === 'right';
 
   ctx.save();
   ctx.lineCap = 'round';
@@ -2738,6 +2832,188 @@ export function drawCustomLipsAndMouth(
           : lipCol || '#D9776C';
 
   const facialHairCol = isOutlineOnly ? 'transparent' : lipCol || '#1E293B';
+
+  // --- ONE-SIDE PROFILE MOUTH & LIPS (canonical +x = front lip edge, -x = inner cheek corner) ---
+  if (isSideProfile) {
+    const jawDrop = isSpeaking
+      ? Math.max(0, Math.sin(t * 15) * 1.1 + 0.8)
+      : 0;
+
+    // Optional Side-Profile Beard along lower jaw & chin
+    if (lipStyle === 'beard-lips') {
+      ctx.beginPath();
+      ctx.moveTo(-5.2, 3.8);
+      ctx.quadraticCurveTo(-4.8, 13.4 + jawDrop, 0.8, 14.8 + jawDrop);
+      ctx.quadraticCurveTo(4.6, 14.2 + jawDrop, 5.2, 9.6 + jawDrop * 0.6);
+      ctx.quadraticCurveTo(1.2, 10.2 + jawDrop * 0.4, -2.6, 7.6);
+      ctx.closePath();
+      fillAndStroke(facialHairCol, outlineCol);
+    }
+
+    if (isSpeaking) {
+      const wave =
+        Math.sin(t * 14.5) * 0.55 +
+        Math.sin(t * 23.0 + 1.1) * 0.28 +
+        Math.sin(t * 7.4 + 0.4) * 0.17;
+      const openAmt = Math.max(0.08, Math.min(1, 0.52 + wave * 0.52));
+      const mh = 1.0 + openAmt * (lipStyle === 'bold' ? 4.5 : 3.9);
+      const my = 6.2 + openAmt * 0.4;
+      const lipThick =
+        lipStyle === 'full' || lipStyle === 'lipstick' || lipStyle === 'bold'
+          ? 1.7
+          : lipStyle === 'thin' || lipStyle === 'default'
+            ? 1.0
+            : 1.35;
+
+      // Side-view hinged talking mouth cavity (opens forward at front lip edge +4.2)
+      ctx.beginPath();
+      ctx.moveTo(-3.4, my);
+      ctx.quadraticCurveTo(0.8, my - mh * 0.95, 4.2, my - mh * 0.72);
+      ctx.quadraticCurveTo(5.0, my, 3.8, my + mh * 0.82);
+      ctx.quadraticCurveTo(0.2, my + mh * 1.05, -3.4, my);
+      ctx.closePath();
+      if (!isOutlineOnly) {
+        ctx.fillStyle = '#6B1324';
+        ctx.fill();
+      }
+      ctx.strokeStyle = outlineCol;
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+
+      // Visible front teeth & tongue inside speaking profile mouth
+      if (!isOutlineOnly && openAmt > 0.28) {
+        ctx.save();
+        ctx.clip();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0.6, my - mh, 4.0, Math.min(2.0, mh * 0.52));
+        if (openAmt > 0.45) {
+          ctx.fillStyle = '#FB7185';
+          ctx.beginPath();
+          ctx.ellipse(1.4, my + mh * 0.75, 2.8, mh * 0.52, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      if (lipStyle !== 'default') {
+        // Side upper lip
+        ctx.beginPath();
+        ctx.moveTo(-3.4, my);
+        ctx.quadraticCurveTo(1.2, my - mh - lipThick, 4.6, my - mh * 0.65);
+        ctx.quadraticCurveTo(1.0, my - mh * 0.55, -3.4, my);
+        ctx.closePath();
+        fillAndStroke(effectiveLipFill, outlineCol);
+
+        // Side lower lip
+        ctx.beginPath();
+        ctx.moveTo(-3.2, my);
+        ctx.quadraticCurveTo(0.8, my + mh + lipThick * 1.05, 4.2, my + mh * 0.72);
+        ctx.quadraticCurveTo(0.6, my + mh * 0.55, -3.2, my);
+        ctx.closePath();
+        fillAndStroke(effectiveLipFill, outlineCol);
+      }
+
+      if (lipStyle === 'mustache' || lipStyle === 'beard-lips') {
+        const stacheLift = openAmt * 0.75;
+        ctx.beginPath();
+        ctx.moveTo(4.6, 3.4 - stacheLift);
+        ctx.quadraticCurveTo(0.6, 1.8 - stacheLift, -3.6, 4.8 - stacheLift * 0.4);
+        ctx.quadraticCurveTo(0.6, 5.2 - stacheLift * 0.4, 4.6, 4.2 - stacheLift);
+        ctx.closePath();
+        fillAndStroke(facialHairCol, outlineCol);
+      }
+
+      ctx.restore();
+      return true;
+    }
+
+    // Non-speaking side-profile custom lips
+    const isFrown = activeExpr === 'sad' || activeExpr === 'angry';
+    const isSerious =
+      activeExpr === 'serious' || activeExpr === 'thinking' || activeExpr === 'tired';
+    const isWideHappy = activeExpr === 'happy';
+    const isSurprised = activeExpr === 'surprised';
+    const lipH =
+      lipStyle === 'thin'
+        ? 1.05
+        : lipStyle === 'full' || lipStyle === 'lipstick' || lipStyle === 'bold'
+          ? 2.2
+          : 1.65;
+
+    if (isSurprised) {
+      ctx.beginPath();
+      ctx.ellipse(2.2, 6.8, 2.5, 3.9, 0, 0, Math.PI * 2);
+      fillAndStroke(effectiveLipFill, outlineCol);
+      if (!isOutlineOnly) {
+        ctx.beginPath();
+        ctx.ellipse(2.4, 6.8, 1.3, 2.2, 0, 0, Math.PI * 2);
+        ctx.fillStyle = '#6B1324';
+        ctx.fill();
+      }
+    } else if (isWideHappy) {
+      ctx.beginPath();
+      ctx.moveTo(-3.4, 4.2);
+      ctx.quadraticCurveTo(1.2, 2.8, 4.4, 3.8);
+      ctx.quadraticCurveTo(4.2, 11.0, 0.4, 11.0);
+      ctx.quadraticCurveTo(-2.6, 10.6, -3.4, 4.2);
+      ctx.closePath();
+      fillAndStroke(effectiveLipFill, outlineCol);
+      if (!isOutlineOnly) {
+        ctx.beginPath();
+        ctx.moveTo(-2.2, 5.0);
+        ctx.lineTo(3.4, 4.8);
+        ctx.quadraticCurveTo(3.0, 9.4, 0.2, 9.4);
+        ctx.quadraticCurveTo(-1.8, 9.0, -2.2, 5.0);
+        ctx.closePath();
+        ctx.fillStyle = '#7F1D1D';
+        ctx.fill();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0.2, 4.8, 3.0, 1.4);
+      }
+    } else {
+      const yBase = isFrown ? 7.0 : 6.0;
+      const cornerY = isFrown ? yBase + 1.4 : isSerious ? yBase : yBase - 1.3;
+      const frontY = isFrown ? yBase - 0.3 : yBase + 0.2;
+
+      // Sculpted side-profile upper lip
+      ctx.beginPath();
+      ctx.moveTo(-3.4, cornerY);
+      ctx.quadraticCurveTo(1.0, frontY - lipH * 1.15, 4.3, frontY - 0.3);
+      ctx.quadraticCurveTo(1.0, frontY + 0.5, -3.4, cornerY);
+      ctx.closePath();
+      fillAndStroke(effectiveLipFill, outlineCol);
+
+      // Sculpted side-profile lower lip
+      ctx.beginPath();
+      ctx.moveTo(-3.2, cornerY);
+      ctx.quadraticCurveTo(0.8, frontY + lipH * 1.3, 4.0, frontY + 0.2);
+      ctx.quadraticCurveTo(0.8, frontY + 0.3, -3.2, cornerY);
+      ctx.closePath();
+      fillAndStroke(effectiveLipFill, outlineCol);
+
+      if (
+        !isOutlineOnly &&
+        (lipStyle === 'lipstick' || lipStyle === 'soft-pink' || lipStyle === 'cute')
+      ) {
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.55)';
+        ctx.beginPath();
+        ctx.ellipse(2.0, frontY + lipH * 0.45, 1.1, 0.5, -0.1, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    if (lipStyle === 'mustache' || lipStyle === 'beard-lips') {
+      ctx.beginPath();
+      ctx.moveTo(4.6, 3.2);
+      ctx.quadraticCurveTo(0.6, 1.6, -3.8, 4.8);
+      ctx.quadraticCurveTo(0.6, 5.2, 4.6, 4.1);
+      ctx.closePath();
+      fillAndStroke(facialHairCol, outlineCol);
+    }
+
+    ctx.restore();
+    return true;
+  }
 
   // Optional Beard framing the chin beneath the mouth
   if (lipStyle === 'beard-lips') {

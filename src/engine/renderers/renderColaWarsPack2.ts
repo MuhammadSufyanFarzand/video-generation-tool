@@ -549,14 +549,17 @@ export function renderColaWarsPack2(
       }
       ctx.restore();
 
-      // Rolling ocean waves in foreground
+      // Rolling ocean waves in foreground (exact 2-cycle periodic curve across [-54, 54] for seamless tiling)
+      const waveStartX = -54;
+      const waveEndX = 54;
+      const waveFreq = (Math.PI * 2 * 2) / (waveEndX - waveStartX);
       ctx.beginPath();
-      ctx.moveTo(-54, 46);
-      for (let x = -54; x <= 54; x += 6) {
-        const wy = 22 + Math.sin(x * 0.14 - t * 3.5) * 4.5;
+      ctx.moveTo(waveStartX, 46);
+      for (let x = waveStartX; x <= waveEndX; x += 3) {
+        const wy = 22 + Math.sin((x - waveStartX) * waveFreq - t * 3.5) * 4.5;
         ctx.lineTo(x, wy);
       }
-      ctx.lineTo(54, 46);
+      ctx.lineTo(waveEndX, 46);
       ctx.closePath();
       fillAndStroke('#0284C7');
       return true;
@@ -679,8 +682,9 @@ export function renderColaWarsPack2(
       ctx.closePath();
       fillAndStroke('#475569');
 
-      // Road strip
-      rr(ctx, -52, 18, 104, 24, 2);
+      // Road strip (square edges for seamless horizontal tiling)
+      ctx.beginPath();
+      ctx.rect(-54, 18, 108, 24);
       fillAndStroke('#1E293B');
 
       // Line of delivery trucks rolling steadily right
