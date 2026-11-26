@@ -20,13 +20,16 @@ import {
   Image as ImageIcon,
   RefreshCw,
   Video,
+  Film,
+  Scissors,
 } from 'lucide-react';
 import {
-  AudioTrackData,
+  AudioClipItem,
   BackgroundClipItem,
   CameraClipItem,
   CameraMovePreset,
   CanvasSceneItem,
+  VideoClipItem,
 } from '../types/studio';
 import { useLanguage } from '../context/LanguageContext';
 
@@ -42,18 +45,28 @@ interface TimelinePanelProps {
     patch: Partial<BackgroundClipItem>
   ) => void;
   onDeleteBackgroundClip: (id: string) => void;
+  onSplitBackgroundClip: (id: string, cutTime: number) => void;
+  videoClips: VideoClipItem[];
+  selectedVideoClipId: string | null;
+  onSelectVideoClip: (id: string | null) => void;
+  onAddVideoFiles: (files: FileList | File[]) => void;
+  onUpdateVideoClip: (id: string, patch: Partial<VideoClipItem>) => void;
+  onDeleteVideoClip: (id: string) => void;
+  onSplitVideoClip: (id: string, cutTime: number) => void;
   cameraClips: CameraClipItem[];
   selectedCameraClipId: string | null;
   onSelectCameraClip: (id: string | null) => void;
   onAddCameraClip: (preset?: CameraMovePreset) => void;
   onUpdateCameraClip: (id: string, patch: Partial<CameraClipItem>) => void;
   onDeleteCameraClip: (id: string) => void;
+  onSplitCameraClip: (id: string, cutTime: number) => void;
   trackCount: number;
   onAddTrackLine: () => void;
   selectedInstanceId: string | null;
   onSelectInstance: (id: string | null) => void;
   onUpdateItem: (id: string, patch: Partial<CanvasSceneItem>) => void;
   onDeleteItem: (id: string) => void;
+  onSplitItem: (id: string, cutTime: number) => void;
   onSequenceChainAllSameTrack: () => void;
   onStackSeparateTracks: () => void;
   currentTime: number;
@@ -64,10 +77,18 @@ interface TimelinePanelProps {
   isPlaying: boolean;
   onTogglePlay: () => void;
   onResetPlayhead: () => void;
-  audioTrack: AudioTrackData | null;
+  audioClips: AudioClipItem[];
+  selectedAudioClipId: string | null;
+  onSelectAudioClip: (id: string | null) => void;
   onImportAudioFile: (file: File) => void;
   onLoadDemoVoice: () => void;
-  onRemoveAudio: () => void;
+  onUpdateAudioClip: (id: string, patch: Partial<AudioClipItem>) => void;
+  onDeleteAudioClip: (id: string) => void;
+  onSplitAudioClip: (id: string, cutTime: number) => void;
+  onRemoveAllAudio: () => void;
+  onSplitSelectedAtPlayhead: () => void;
+  onSplitAllAtPlayhead: () => void;
+  onDeleteSelectedClip: () => void;
   isMuted: boolean;
   onToggleMute: () => void;
   isRecordingMic: boolean;
@@ -86,17 +107,28 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
   onReplaceBackgroundFile,
   onUpdateBackgroundClip,
   onDeleteBackgroundClip,
+  onSplitBackgroundClip,
+  videoClips,
+  selectedVideoClipId,
+  onSelectVideoClip,
+  onAddVideoFiles,
+  onUpdateVideoClip,
+  onDeleteVideoClip,
+  onSplitVideoClip,
   cameraClips,
   selectedCameraClipId,
   onSelectCameraClip,
   onAddCameraClip,
   onUpdateCameraClip,
   onDeleteCameraClip,
+  onSplitCameraClip,
   trackCount,
   onAddTrackLine,
   selectedInstanceId,
   onSelectInstance,
   onUpdateItem,
+  onDeleteItem,
+  onSplitItem,
   onSequenceChainAllSameTrack,
   onStackSeparateTracks,
   currentTime,
@@ -107,10 +139,18 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
   isPlaying,
   onTogglePlay,
   onResetPlayhead,
-  audioTrack,
+  audioClips,
+  selectedAudioClipId,
+  onSelectAudioClip,
   onImportAudioFile,
   onLoadDemoVoice,
-  onRemoveAudio,
+  onUpdateAudioClip,
+  onDeleteAudioClip,
+  onSplitAudioClip,
+  onRemoveAllAudio,
+  onSplitSelectedAtPlayhead,
+  onSplitAllAtPlayhead,
+  onDeleteSelectedClip,
   isMuted,
   onToggleMute,
   isRecordingMic,
@@ -118,20 +158,25 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
 }) => {
   const { isUrdu, t } = useLanguage();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const videoFileInputRef = useRef<HTMLInputElement | null>(null);
   const bgFileInputRef = useRef<HTMLInputElement | null>(null);
   const bgReplaceInputRef = useRef<HTMLInputElement | null>(null);
   const [replacingBgId, setReplacingBgId] = useState<string | null>(null);
   const trackAreaRef = useRef<HTMLDivElement | null>(null);
   const rulerLaneRef = useRef<HTMLDivElement | null>(null);
 
+  // Interactive Razor / Cut Tool Mode (click anywhere on ANY clip in ANY track to slice!)
+  const [cutToolActive, setCutToolActive] = useState<boolean>(false);
+  const [razorHoverTime, setRazorHoverTime] = useState<number | null>(null);
+
   // Playhead ("Candle") interactive scrubbing state
   const [isScrubbingPlayhead, setIsScrubbingPlayhead] =
     useState<boolean>(false);
 
   // Panel vertical resize & minimize state
-  const [panelHeight, setPanelHeight] = useState<number>(340);
+  const [panelHeight, setPanelHeight] = useState<number>(360);
   const [isMinimized, setIsMinimized] = useState<boolean>(false);
-  const [lastExpandedHeight, setLastExpandedHeight] = useState<number>(340);
+  const [lastExpandedHeight, setLastExpandedHeight] = useState<number>(360);
   const [isResizingPanel, setIsResizingPanel] = useState<boolean>(false);
   const panelResizeStartRef = useRef<{
     startY: number;
@@ -161,6 +206,28 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
     initialEnd: number;
   } | null>(null);
 
+  // Video Clip Dragging State
+  const [videoDragState, setVideoDragState] = useState<{
+    videoId: string;
+    mode: 'move' | 'trim-start' | 'trim-end';
+    initialX: number;
+    initialStart: number;
+    initialEnd: number;
+    initialMediaOffset: number;
+    sourceDuration: number;
+  } | null>(null);
+
+  // Audio Clip Dragging State
+  const [audioDragState, setAudioDragState] = useState<{
+    audioId: string;
+    mode: 'move' | 'trim-start' | 'trim-end';
+    initialX: number;
+    initialStart: number;
+    initialEnd: number;
+    initialMediaOffset: number;
+    sourceDuration: number;
+  } | null>(null);
+
   // Camera Clip Dragging State
   const [camDragState, setCamDragState] = useState<{
     camId: string;
@@ -169,6 +236,24 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
     initialStart: number;
     initialEnd: number;
   } | null>(null);
+
+  const hasAnySelection = Boolean(
+    selectedInstanceId ||
+      selectedBgClipId ||
+      selectedVideoClipId ||
+      selectedCameraClipId ||
+      selectedAudioClipId
+  );
+
+  const clearOtherSelections = (
+    keep: 'item' | 'bg' | 'video' | 'cam' | 'audio'
+  ) => {
+    if (keep !== 'item') onSelectInstance(null);
+    if (keep !== 'bg') onSelectBgClip(null);
+    if (keep !== 'video') onSelectVideoClip(null);
+    if (keep !== 'cam') onSelectCameraClip(null);
+    if (keep !== 'audio') onSelectAudioClip(null);
+  };
 
   // Ensure enough track lanes to display all items' trackIndex
   const maxItemTrack = items.reduce(
@@ -279,7 +364,16 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
   };
 
   const handleRulerOrTrackClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (dragState || bgDragState || camDragState || isScrubbingPlayhead) return;
+    if (
+      dragState ||
+      bgDragState ||
+      videoDragState ||
+      audioDragState ||
+      camDragState ||
+      isScrubbingPlayhead
+    ) {
+      return;
+    }
     onSeek(clientXToTimelineSeconds(e.clientX));
   };
 
@@ -309,16 +403,20 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
     }
   };
 
-  // Object Clip Pointer Handlers
+  // Object Clip Pointer Handlers (supports Razor Cut Tool click-to-split!)
   const handleClipPointerDown = (
     e: React.PointerEvent<HTMLDivElement>,
     item: CanvasSceneItem,
     mode: 'move' | 'trim-start' | 'trim-end'
   ) => {
     e.stopPropagation();
-    onSelectBgClip(null);
-    onSelectCameraClip(null);
+    clearOtherSelections('item');
     onSelectInstance(item.instanceId);
+    if (cutToolActive && mode === 'move') {
+      const clickSec = clientXToTimelineSeconds(e.clientX);
+      onSplitItem(item.instanceId, clickSec);
+      return;
+    }
     setDragState({
       instanceId: item.instanceId,
       mode,
@@ -359,7 +457,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
       const nextStart = Math.max(
         0,
         Math.min(
-          dragState.initialEnd - 0.5,
+          dragState.initialEnd - 0.3,
           dragState.initialStart + deltaSeconds
         )
       );
@@ -368,7 +466,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
       });
     } else if (dragState.mode === 'trim-end') {
       const nextEnd = Math.max(
-        dragState.initialStart + 0.5,
+        dragState.initialStart + 0.3,
         dragState.initialEnd + deltaSeconds
       );
       if (nextEnd > totalDuration) {
@@ -394,8 +492,13 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
     mode: 'move' | 'trim-start' | 'trim-end'
   ) => {
     e.stopPropagation();
-    onSelectInstance(null);
+    clearOtherSelections('bg');
     onSelectBgClip(bg.id);
+    if (cutToolActive && mode === 'move') {
+      const clickSec = clientXToTimelineSeconds(e.clientX);
+      onSplitBackgroundClip(bg.id, clickSec);
+      return;
+    }
     setBgDragState({
       bgId: bg.id,
       mode,
@@ -425,7 +528,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
       const nextStart = Math.max(
         0,
         Math.min(
-          bgDragState.initialEnd - 0.5,
+          bgDragState.initialEnd - 0.3,
           bgDragState.initialStart + deltaSeconds
         )
       );
@@ -434,7 +537,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
       });
     } else if (bgDragState.mode === 'trim-end') {
       const nextEnd = Math.max(
-        bgDragState.initialStart + 0.5,
+        bgDragState.initialStart + 0.3,
         bgDragState.initialEnd + deltaSeconds
       );
       if (nextEnd > totalDuration) {
@@ -453,6 +556,194 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
     }
   };
 
+  // Video Clip Pointer Handlers (preserves mediaOffset on left trim & supports Razor Cut Tool!)
+  const handleVideoClipPointerDown = (
+    e: React.PointerEvent<HTMLDivElement>,
+    vid: VideoClipItem,
+    mode: 'move' | 'trim-start' | 'trim-end'
+  ) => {
+    e.stopPropagation();
+    clearOtherSelections('video');
+    onSelectVideoClip(vid.id);
+    if (cutToolActive && mode === 'move') {
+      const clickSec = clientXToTimelineSeconds(e.clientX);
+      onSplitVideoClip(vid.id, clickSec);
+      return;
+    }
+    setVideoDragState({
+      videoId: vid.id,
+      mode,
+      initialX: e.clientX,
+      initialStart: vid.startTime,
+      initialEnd: vid.endTime,
+      initialMediaOffset: vid.mediaOffset,
+      sourceDuration: vid.sourceDuration,
+    });
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const handleVideoClipPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!videoDragState) return;
+    const deltaSeconds =
+      ((e.clientX - videoDragState.initialX) / timelinePixelWidth) *
+      totalDuration;
+
+    if (videoDragState.mode === 'move') {
+      const clipLen = videoDragState.initialEnd - videoDragState.initialStart;
+      const nextStart = Math.max(0, videoDragState.initialStart + deltaSeconds);
+      if (nextStart + clipLen > totalDuration) {
+        onChangeTotalDuration(Math.ceil(nextStart + clipLen + 4));
+      }
+      onUpdateVideoClip(videoDragState.videoId, {
+        startTime: Number(nextStart.toFixed(1)),
+        endTime: Number((nextStart + clipLen).toFixed(1)),
+      });
+    } else if (videoDragState.mode === 'trim-start') {
+      const minStart = Math.max(
+        0,
+        videoDragState.initialStart - videoDragState.initialMediaOffset
+      );
+      const nextStart = Math.max(
+        minStart,
+        Math.min(
+          videoDragState.initialEnd - 0.3,
+          videoDragState.initialStart + deltaSeconds
+        )
+      );
+      const shift = nextStart - videoDragState.initialStart;
+      const nextOffset = Math.max(
+        0,
+        Math.min(
+          videoDragState.sourceDuration - 0.2,
+          videoDragState.initialMediaOffset + shift
+        )
+      );
+      onUpdateVideoClip(videoDragState.videoId, {
+        startTime: Number(nextStart.toFixed(1)),
+        mediaOffset: Number(nextOffset.toFixed(2)),
+      });
+    } else if (videoDragState.mode === 'trim-end') {
+      const maxClipLen = Math.max(
+        0.3,
+        videoDragState.sourceDuration - videoDragState.initialMediaOffset
+      );
+      const nextEnd = Math.max(
+        videoDragState.initialStart + 0.3,
+        Math.min(
+          videoDragState.initialStart + maxClipLen,
+          videoDragState.initialEnd + deltaSeconds
+        )
+      );
+      if (nextEnd > totalDuration) {
+        onChangeTotalDuration(Math.ceil(nextEnd + 4));
+      }
+      onUpdateVideoClip(videoDragState.videoId, {
+        endTime: Number(nextEnd.toFixed(1)),
+      });
+    }
+  };
+
+  const handleVideoClipPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (videoDragState) {
+      setVideoDragState(null);
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+  };
+
+  // Audio / Voiceover Clip Pointer Handlers (supports splitting, trimming with mediaOffset, moving, and deleting!)
+  const handleAudioClipPointerDown = (
+    e: React.PointerEvent<HTMLDivElement>,
+    aud: AudioClipItem,
+    mode: 'move' | 'trim-start' | 'trim-end'
+  ) => {
+    e.stopPropagation();
+    clearOtherSelections('audio');
+    onSelectAudioClip(aud.id);
+    if (cutToolActive && mode === 'move') {
+      const clickSec = clientXToTimelineSeconds(e.clientX);
+      onSplitAudioClip(aud.id, clickSec);
+      return;
+    }
+    setAudioDragState({
+      audioId: aud.id,
+      mode,
+      initialX: e.clientX,
+      initialStart: aud.startTime,
+      initialEnd: aud.endTime,
+      initialMediaOffset: aud.mediaOffset,
+      sourceDuration: aud.sourceDuration,
+    });
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const handleAudioClipPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!audioDragState) return;
+    const deltaSeconds =
+      ((e.clientX - audioDragState.initialX) / timelinePixelWidth) *
+      totalDuration;
+
+    if (audioDragState.mode === 'move') {
+      const clipLen = audioDragState.initialEnd - audioDragState.initialStart;
+      const nextStart = Math.max(0, audioDragState.initialStart + deltaSeconds);
+      if (nextStart + clipLen > totalDuration) {
+        onChangeTotalDuration(Math.ceil(nextStart + clipLen + 4));
+      }
+      onUpdateAudioClip(audioDragState.audioId, {
+        startTime: Number(nextStart.toFixed(1)),
+        endTime: Number((nextStart + clipLen).toFixed(1)),
+      });
+    } else if (audioDragState.mode === 'trim-start') {
+      const minStart = Math.max(
+        0,
+        audioDragState.initialStart - audioDragState.initialMediaOffset
+      );
+      const nextStart = Math.max(
+        minStart,
+        Math.min(
+          audioDragState.initialEnd - 0.3,
+          audioDragState.initialStart + deltaSeconds
+        )
+      );
+      const shift = nextStart - audioDragState.initialStart;
+      const nextOffset = Math.max(
+        0,
+        Math.min(
+          audioDragState.sourceDuration - 0.2,
+          audioDragState.initialMediaOffset + shift
+        )
+      );
+      onUpdateAudioClip(audioDragState.audioId, {
+        startTime: Number(nextStart.toFixed(1)),
+        mediaOffset: Number(nextOffset.toFixed(2)),
+      });
+    } else if (audioDragState.mode === 'trim-end') {
+      const maxClipLen = Math.max(
+        0.3,
+        audioDragState.sourceDuration - audioDragState.initialMediaOffset
+      );
+      const nextEnd = Math.max(
+        audioDragState.initialStart + 0.3,
+        Math.min(
+          audioDragState.initialStart + maxClipLen,
+          audioDragState.initialEnd + deltaSeconds
+        )
+      );
+      if (nextEnd > totalDuration) {
+        onChangeTotalDuration(Math.ceil(nextEnd + 4));
+      }
+      onUpdateAudioClip(audioDragState.audioId, {
+        endTime: Number(nextEnd.toFixed(1)),
+      });
+    }
+  };
+
+  const handleAudioClipPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (audioDragState) {
+      setAudioDragState(null);
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+  };
+
   // Camera Clip Pointer Handlers
   const handleCamClipPointerDown = (
     e: React.PointerEvent<HTMLDivElement>,
@@ -460,9 +751,13 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
     mode: 'move' | 'trim-start' | 'trim-end'
   ) => {
     e.stopPropagation();
-    onSelectInstance(null);
-    onSelectBgClip(null);
+    clearOtherSelections('cam');
     onSelectCameraClip(cam.id);
+    if (cutToolActive && mode === 'move') {
+      const clickSec = clientXToTimelineSeconds(e.clientX);
+      onSplitCameraClip(cam.id, clickSec);
+      return;
+    }
     setCamDragState({
       camId: cam.id,
       mode,
@@ -493,7 +788,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
       const nextStart = Math.max(
         0,
         Math.min(
-          camDragState.initialEnd - 0.5,
+          camDragState.initialEnd - 0.3,
           camDragState.initialStart + deltaSeconds
         )
       );
@@ -502,7 +797,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
       });
     } else if (camDragState.mode === 'trim-end') {
       const nextEnd = Math.max(
-        camDragState.initialStart + 0.5,
+        camDragState.initialStart + 0.3,
         camDragState.initialEnd + deltaSeconds
       );
       if (nextEnd > totalDuration) {
@@ -544,6 +839,22 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
         onChange={(e) => {
           const f = e.target.files?.[0];
           if (f) onImportAudioFile(f);
+          e.target.value = '';
+        }}
+        className="hidden"
+      />
+
+      {/* Hidden Laptop Video File Input (supports multiple videos!) */}
+      <input
+        ref={videoFileInputRef}
+        type="file"
+        accept="video/*,.mp4,.webm,.mov,.m4v,.ogv,.mkv"
+        multiple
+        onChange={(e) => {
+          if (e.target.files && e.target.files.length > 0) {
+            onAddVideoFiles(e.target.files);
+            if (isMinimized) setIsMinimized(false);
+          }
           e.target.value = '';
         }}
         className="hidden"
@@ -685,20 +996,88 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
           </div>
         </div>
 
-        {/* Center: Same-Line Chain, New Line & Timeline Scroll Zoom */}
-        <div className="flex items-center gap-2">
+        {/* Center: Universal Cut / Split / Delete + Same-Line Chain + Zoom */}
+        <div className="flex items-center gap-1.5">
+          {/* Split / Cut Selected Clip at Playhead */}
+          <button
+            onClick={() => {
+              onSplitSelectedAtPlayhead();
+              if (isMinimized) setIsMinimized(false);
+            }}
+            title={t(
+              'Cut / Split selected clip at playhead (Shortcut: S)',
+              'منتخب کلپ کو پلے ہیڈ پر کاٹیں (شارٹ کٹ: S)'
+            )}
+            className="flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-rose-600/25 hover:bg-rose-600 border border-rose-500/50 text-rose-200 hover:text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <Scissors className="w-3.5 h-3.5" />
+            <span>{t('Split', 'کٹ')}</span>
+          </button>
+
+          {/* Interactive Razor / Cut Tool Toggle (Click anywhere on any track to cut!) */}
+          <button
+            onClick={() => {
+              setCutToolActive((prev) => !prev);
+              if (isMinimized) setIsMinimized(false);
+            }}
+            title={t(
+              'Razor Cut Tool: click directly on any clip in ANY track (Voice, Video, BG, Camera, Objects) to cut it',
+              'کینچی ٹول: کسی بھی ٹریک (وائس، ویڈیو، بیک گراؤنڈ، کیمرہ، آبجیکٹ) پر کلک کر کے کٹ لگائیں'
+            )}
+            className={`flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+              cutToolActive
+                ? 'bg-rose-500 border-rose-300 text-white shadow-md shadow-rose-500/30'
+                : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-200'
+            }`}
+          >
+            <Scissors className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">
+              {cutToolActive
+                ? t('Razor ON', 'کینچی آن')
+                : t('Cut Tool', 'کینچی ٹول')}
+            </span>
+          </button>
+
+          {/* Split ALL Tracks at Playhead */}
+          <button
+            onClick={() => {
+              onSplitAllAtPlayhead();
+              if (isMinimized) setIsMinimized(false);
+            }}
+            title={t(
+              'Cut ALL tracks at playhead simultaneously',
+              'پلے ہیڈ پر تمام ٹریکس کو ایک ساتھ کاٹیں'
+            )}
+            className="hidden 2xl:flex items-center gap-1 px-2 py-1.5 rounded-md bg-slate-900 hover:bg-rose-950/70 border border-slate-700 hover:border-rose-500/50 text-slate-300 hover:text-rose-200 text-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <Scissors className="w-3 h-3 text-rose-400" />
+            <span>{t('Cut All', 'سب کٹ')}</span>
+          </button>
+
+          {/* Delete Selected Clip (Works on Voice, Video, BG, Camera, or Object clip!) */}
+          <button
+            onClick={onDeleteSelectedClip}
+            disabled={!hasAnySelection}
+            title={t(
+              'Delete selected cut clip from timeline (Shortcut: Delete)',
+              'منتخب کٹے ہوئے حصے کو ٹائم لائن سے ڈیلیٹ کریں (شارٹ کٹ: Delete)'
+            )}
+            className="flex items-center gap-1 px-2 py-1.5 rounded-md bg-slate-900 hover:bg-rose-600 disabled:opacity-40 disabled:hover:bg-slate-900 border border-slate-700 hover:border-rose-400 text-rose-300 hover:text-white text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            <span className="hidden xl:inline">{t('Delete', 'ڈیلیٹ')}</span>
+          </button>
+
           <button
             onClick={onSequenceChainAllSameTrack}
             title={t(
               'Put all objects on Track 1 one after another',
               'تمام آبجیکٹس کو ایک ہی لائن میں ایک کے آگے ایک لگائیں'
             )}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            className="hidden xl:flex items-center gap-1 px-2 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <ArrowRightLeft className="w-3.5 h-3.5 text-amber-400" />
-            <span className="hidden sm:inline">
-              {t('Same Line', 'ایک لائن')}
-            </span>
+            <span>{t('Same Line', 'ایک لائن')}</span>
           </button>
 
           <button
@@ -707,10 +1086,10 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
               'Move objects to separate lines so they play together',
               'آبجیکٹس کو الگ الگ لائنوں پر رکھیں تاکہ ساتھ چلیں'
             )}
-            className="hidden xl:flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-300 text-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            className="hidden 2xl:flex items-center gap-1 px-2 py-1.5 rounded-md bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-300 text-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <Layers className="w-3.5 h-3.5 text-sky-400" />
-            <span>{t('Separate Lines', 'الگ لائنیں')}</span>
+            <span>{t('Separate', 'الگ لائنیں')}</span>
           </button>
 
           <button
@@ -722,14 +1101,14 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
               'Add a new empty track line below',
               'نیچے نئی خالی ٹریک لائن شامل کریں'
             )}
-            className="flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-slate-900 hover:bg-slate-800 border border-slate-800 text-amber-300 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            className="flex items-center gap-1 px-2 py-1.5 rounded-md bg-slate-900 hover:bg-slate-800 border border-slate-800 text-amber-300 text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <Plus className="w-3.5 h-3.5" />
             <span>{t('+ Line', '+ لائن')}</span>
           </button>
 
           {/* Timeline Horizontal Zoom for Scrollbar Control */}
-          <div className="hidden md:flex items-center gap-1 bg-slate-900 border border-slate-800 rounded-md px-1.5 py-0.5">
+          <div className="hidden lg:flex items-center gap-0.5 bg-slate-900 border border-slate-800 rounded-md px-1 py-0.5">
             <button
               onClick={() => setPxPerSec((p) => Math.max(40, p - 20))}
               title={t('Zoom Out Timeline', 'ٹائم لائن زوم آؤٹ')}
@@ -737,9 +1116,6 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
             >
               <ZoomOut className="w-3.5 h-3.5" />
             </button>
-            <span className="text-[10px] font-mono text-slate-400 px-1">
-              {t('Scroll', 'اسکرول')}
-            </span>
             <button
               onClick={() => setPxPerSec((p) => Math.min(200, p + 25))}
               title={t('Zoom In Timeline', 'ٹائم لائن زوم ان')}
@@ -750,8 +1126,21 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
           </div>
         </div>
 
-        {/* Right: Camera Move + Background Image Upload + Voiceover Import + Minimize/Maximize Toggle */}
-        <div className="flex items-center gap-2">
+        {/* Right: Import Video + Camera Move + Background + Voiceover + Minimize/Maximize */}
+        <div className="flex items-center gap-1.5">
+          {/* Import Video to Timeline Button */}
+          <button
+            onClick={() => videoFileInputRef.current?.click()}
+            title={t(
+              'Import Video (MP4, WebM, MOV) directly onto the Timeline',
+              'کمپیوٹر سے ویڈیو (MP4, WebM, MOV) ٹائم لائن میں امپورٹ کریں'
+            )}
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0"
+          >
+            <Film className="w-3.5 h-3.5" />
+            <span>{t('+ Video', '+ ویڈیو')}</span>
+          </button>
+
           {/* Add Camera Movement to Timeline Button */}
           <button
             onClick={() => {
@@ -762,10 +1151,10 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
               'Add Camera Movement at Current Time',
               'موجودہ وقت پر کیمرہ موومنٹ شامل کریں'
             )}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-rose-600 hover:bg-rose-500 text-white text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            className="hidden sm:flex items-center gap-1 px-2 py-1.5 rounded-md bg-rose-600 hover:bg-rose-500 text-white text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <Video className="w-3.5 h-3.5" />
-            <span>{t('+ Camera Move', '+ کیمرہ موومنٹ')}</span>
+            <span className="hidden 2xl:inline">{t('+ Camera', '+ کیمرہ')}</span>
           </button>
 
           {/* Add Background Image to Timeline Button */}
@@ -775,26 +1164,28 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
               'Select Background Image from Computer for Timeline',
               'کمپیوٹر سے ٹائم لائن کے لیے بیک گراؤنڈ امیج منتخب کریں'
             )}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            className="flex items-center gap-1 px-2 py-1.5 rounded-md bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <ImageIcon className="w-3.5 h-3.5" />
-            <span className="hidden xl:inline">
-              {t('+ Background', '+ بیک گراؤنڈ')}
+            <span className="hidden 2xl:inline">
+              {t('+ BG', '+ بیک گراؤنڈ')}
             </span>
           </button>
 
           <button
             onClick={() => fileInputRef.current?.click()}
-            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            title={t('Import Voiceover Audio', 'آواز امپورٹ کریں')}
+            className="flex items-center gap-1 px-2 py-1.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <Upload className="w-3.5 h-3.5" />
-            <span className="hidden sm:inline">
-              {t('Import Voice', 'آواز امپورٹ')}
+            <span className="hidden xl:inline">
+              {t('Voice', 'آواز')}
             </span>
           </button>
 
           <button
             onClick={onToggleRecordMic}
+            title={t('Record Microphone Voiceover', 'مائیک سے آواز ریکارڈ کریں')}
             className={`flex items-center gap-1 px-2 py-1.5 rounded-md text-xs font-medium transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
               isRecordingMic
                 ? 'bg-rose-600 text-white'
@@ -804,14 +1195,14 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
             {isRecordingMic ? (
               <>
                 <Square className="w-3 h-3 fill-current" />
-                <span>{t('Stop', 'بند کریں')}</span>
+                <span>{t('Stop', 'بند')}</span>
               </>
             ) : (
               <Mic className="w-3.5 h-3.5 text-rose-400" />
             )}
           </button>
 
-          {!audioTrack && (
+          {audioClips.length === 0 && (
             <button
               onClick={onLoadDemoVoice}
               className="hidden 2xl:flex items-center gap-1 px-2 py-1.5 rounded-md bg-slate-900 hover:bg-slate-800 border border-slate-800 text-slate-300 text-xs transition-colors cursor-pointer whitespace-nowrap shrink-0"
@@ -829,7 +1220,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                 ? t('Maximize Timeline', 'ٹائم لائن کھولیں')
                 : t('Minimize Timeline to Play Bar', 'ٹائم لائن منیمائز کریں')
             }
-            className={`flex items-center gap-1 px-2.5 py-1.5 rounded-md border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
+            className={`flex items-center gap-1 px-2 py-1.5 rounded-md border text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap shrink-0 ${
               isMinimized
                 ? 'bg-amber-500 text-slate-950 border-amber-400'
                 : 'bg-slate-800 hover:bg-slate-700 text-amber-300 border-slate-700'
@@ -838,12 +1229,12 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
             {isMinimized ? (
               <>
                 <ChevronUp className="w-3.5 h-3.5" />
-                <span>{t('Show Timeline', 'ٹائم لائن کھولیں')}</span>
+                <span>{t('Show', 'کھولیں')}</span>
               </>
             ) : (
               <>
                 <ChevronDown className="w-3.5 h-3.5" />
-                <span>{t('Minimize', 'چھپائیں')}</span>
+                <span className="hidden xl:inline">{t('Hide', 'چھپائیں')}</span>
               </>
             )}
           </button>
@@ -852,7 +1243,37 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
 
       {/* Main Scrollable Timeline Area (Hidden when minimized so only Play Button Bar remains) */}
       {!isMinimized && (
-        <div className="flex-1 overflow-x-scroll overflow-y-scroll timeline-scroll relative bg-[#0D1322]">
+        <div
+          onMouseMove={(e) => {
+            if (!cutToolActive) return;
+            setRazorHoverTime(clientXToTimelineSeconds(e.clientX));
+          }}
+          onMouseLeave={() => setRazorHoverTime(null)}
+          className={`flex-1 overflow-x-scroll overflow-y-scroll timeline-scroll relative bg-[#0D1322] ${
+            cutToolActive ? 'cursor-crosshair' : ''
+          }`}
+        >
+          {/* Active Razor Mode Hint Banner */}
+          {cutToolActive && (
+            <div className="sticky top-0 left-0 right-0 z-50 px-3 py-1 bg-rose-600/95 text-white text-[11px] font-medium flex items-center justify-between gap-2 shadow">
+              <div className="flex items-center gap-1.5">
+                <Scissors className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {t(
+                    'Cut Tool Active — Click on any clip in ANY track (Voice, Video, Background, Camera, or Object) to cut it. Then click a cut piece & press Delete.',
+                    'کینچی ٹول آن ہے — کسی بھی ٹریک (وائس، ویڈیو، بیک گراؤنڈ، کیمرہ یا آبجیکٹ) کے کلپ پر کلک کر کے کٹ لگائیں، پھر کٹے حصے کو منتخب کر کے ڈیلیٹ کریں۔'
+                  )}
+                </span>
+              </div>
+              <button
+                onClick={() => setCutToolActive(false)}
+                className="px-2 py-0.5 rounded bg-slate-950/70 hover:bg-slate-950 text-white text-[10px] font-semibold cursor-pointer shrink-0"
+              >
+                {t('Done', 'مکمل')}
+              </button>
+            </div>
+          )}
+
           <div
             style={{ width: `${208 + timelinePixelWidth}px` }}
             className="min-w-full flex flex-col relative"
@@ -863,7 +1284,10 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
               <div className="sticky left-0 z-40 w-52 px-3 border-r border-slate-800 bg-[#0A0E1A] flex items-center justify-between text-[11px] font-medium text-slate-400 shrink-0">
                 <span>{t('TIMELINE TRACKS', 'ٹائم لائن ٹریکس')}</span>
                 <span className="font-mono tabular-nums">
-                  {t(`${items.length} clips`, `${items.length} کلپس`)}
+                  {t(
+                    `${items.length + videoClips.length + backgroundClips.length + audioClips.length} clips`,
+                    `${items.length + videoClips.length + backgroundClips.length + audioClips.length} کلپس`
+                  )}
                 </span>
               </div>
 
@@ -897,32 +1321,54 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
             {/* Row 1B: Dedicated Scene Camera Movement Track */}
             <div className="flex h-12 border-b border-slate-800/90 bg-rose-950/15">
               {/* Sticky Left Camera Track Header */}
-              <div className="sticky left-0 z-20 w-52 px-3 border-r border-slate-800 bg-[#1A0D18] flex items-center justify-between gap-2 shrink-0">
+              <div className="sticky left-0 z-20 w-52 px-2.5 border-r border-slate-800 bg-[#1A0D18] flex items-center justify-between gap-1.5 shrink-0">
                 <div className="min-w-0">
                   <div className="text-xs font-semibold text-rose-300 flex items-center gap-1.5 truncate">
                     <Video className="w-3.5 h-3.5 text-rose-400 shrink-0" />
-                    <span>{t('Camera Movement', 'کیمرہ موومنٹ')}</span>
+                    <span>{t('Camera', 'کیمرہ')}</span>
                   </div>
                   <div className="text-[10px] text-slate-400 truncate">
                     {cameraClips.length > 0
-                      ? t(
-                          `${cameraClips.length} camera move(s)`,
-                          `${cameraClips.length} کیمرہ موو`
-                        )
-                      : t('Set camera moves', 'کیمرہ موومنٹ سیٹ کریں')}
+                      ? t(`${cameraClips.length} clip(s)`, `${cameraClips.length} کلپ`)
+                      : t('Set camera moves', 'کیمرہ موو لگائیں')}
                   </div>
                 </div>
-                <button
-                  onClick={() => onAddCameraClip('zoom-in')}
-                  title={t(
-                    'Add Camera Movement at Playhead',
-                    'کیمرہ موومنٹ شامل کریں'
+                <div className="flex items-center gap-1 shrink-0">
+                  {cameraClips.some(
+                    (c) =>
+                      currentTime > c.startTime + 0.15 &&
+                      currentTime < c.endTime - 0.15
+                  ) && (
+                    <button
+                      onClick={() => {
+                        const target = cameraClips.find(
+                          (c) =>
+                            currentTime > c.startTime + 0.15 &&
+                            currentTime < c.endTime - 0.15
+                        );
+                        if (target) onSplitCameraClip(target.id, currentTime);
+                      }}
+                      title={t(
+                        'Cut Camera clip at playhead',
+                        'پلے ہیڈ پر کیمرہ کلپ کاٹیں'
+                      )}
+                      className="p-1 rounded bg-rose-600/30 hover:bg-rose-500 text-rose-200 hover:text-white border border-rose-500/40 cursor-pointer"
+                    >
+                      <Scissors className="w-3 h-3" />
+                    </button>
                   )}
-                  className="px-2 py-1 rounded bg-rose-600/30 hover:bg-rose-600 text-rose-200 hover:text-white border border-rose-500/40 text-[11px] font-medium flex items-center gap-1 cursor-pointer shrink-0 transition-colors"
-                >
-                  <Plus className="w-3 h-3" />
-                  <span>{t('Add', 'شامل')}</span>
-                </button>
+                  <button
+                    onClick={() => onAddCameraClip('zoom-in')}
+                    title={t(
+                      'Add Camera Movement at Playhead',
+                      'کیمرہ موومنٹ شامل کریں'
+                    )}
+                    className="px-1.5 py-1 rounded bg-rose-600/30 hover:bg-rose-600 text-rose-200 hover:text-white border border-rose-500/40 text-[11px] font-medium flex items-center gap-0.5 cursor-pointer transition-colors"
+                  >
+                    <Plus className="w-3 h-3" />
+                    <span>{t('Add', 'شامل')}</span>
+                  </button>
+                </div>
               </div>
 
               {/* Scrollable Camera Movement Clips Lane */}
@@ -934,6 +1380,9 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                 {cameraClips.length > 0 ? (
                   cameraClips.map((cam) => {
                     const isSelectedCam = cam.id === selectedCameraClipId;
+                    const canSplitAtPlayhead =
+                      currentTime > cam.startTime + 0.15 &&
+                      currentTime < cam.endTime - 0.15;
                     const leftPx = Math.max(
                       0,
                       (cam.startTime / totalDuration) * timelinePixelWidth
@@ -956,7 +1405,11 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                           left: `${leftPx}px`,
                           width: `${widthPx}px`,
                         }}
-                        className={`absolute h-9 rounded-md flex items-center justify-between px-1.5 cursor-grab active:cursor-grabbing border transition-shadow overflow-hidden ${
+                        className={`absolute h-9 rounded-md flex items-center justify-between px-1.5 border transition-shadow overflow-hidden ${
+                          cutToolActive
+                            ? 'cursor-crosshair hover:ring-2 hover:ring-rose-400'
+                            : 'cursor-grab active:cursor-grabbing'
+                        } ${
                           isSelectedCam
                             ? 'bg-rose-600/45 border-amber-400 text-white shadow-md z-10'
                             : 'bg-rose-900/60 border-rose-500/60 text-rose-100 hover:border-rose-300'
@@ -967,7 +1420,10 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                           onPointerDown={(e) =>
                             handleCamClipPointerDown(e, cam, 'trim-start')
                           }
-                          title="Drag to change camera start time"
+                          title={t(
+                            'Drag to change camera start time',
+                            'شروع کا وقت تبدیل کریں'
+                          )}
                           className="w-2.5 h-full -ml-1 cursor-ew-resize flex items-center justify-center group shrink-0"
                         >
                           <div className="w-1 h-4 rounded-full bg-rose-300 group-hover:bg-amber-400" />
@@ -1027,59 +1483,52 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                                 urduName,
                               });
                             }}
-                            className="bg-slate-950/80 border border-rose-400/40 rounded px-1 py-0.5 text-[11px] font-medium text-white cursor-pointer max-w-[130px] truncate"
+                            className="bg-slate-950/80 border border-rose-400/40 rounded px-1 py-0.5 text-[11px] font-medium text-white cursor-pointer max-w-[115px] truncate"
                           >
-                            <option value="zoom-in">
-                              {t('Zoom In', 'زوم ان')}
-                            </option>
-                            <option value="zoom-out">
-                              {t('Zoom Out', 'زوم آؤٹ')}
-                            </option>
-                            <option value="pan-right">
-                              {t('Pan Right →', 'دائیں پین →')}
-                            </option>
-                            <option value="pan-left">
-                              {t('← Pan Left', '← بائیں پین')}
-                            </option>
-                            <option value="pan-up">
-                              {t('Pan Up ↑', 'اوپر پین ↑')}
-                            </option>
-                            <option value="pan-down">
-                              {t('Pan Down ↓', 'نیچے پین ↓')}
-                            </option>
-                            <option value="focus-left">
-                              {t('Focus Left', 'بائیں فوکس')}
-                            </option>
-                            <option value="focus-right">
-                              {t('Focus Right', 'دائیں فوکس')}
-                            </option>
-                            <option value="focus-object">
-                              {t('Follow Object', 'آبجیکٹ فوکس')}
-                            </option>
-                            <option value="dutch-tilt">
-                              {t('Cinematic Tilt', 'فلمی ٹلٹ')}
-                            </option>
-                            <option value="handheld-shake">
-                              {t('Handheld Shake', 'ہینڈ ہیلڈ شیک')}
-                            </option>
+                            <option value="zoom-in">{t('Zoom In', 'زوم ان')}</option>
+                            <option value="zoom-out">{t('Zoom Out', 'زوم آؤٹ')}</option>
+                            <option value="pan-right">{t('Pan Right →', 'دائیں پین →')}</option>
+                            <option value="pan-left">{t('← Pan Left', '← بائیں پین')}</option>
+                            <option value="pan-up">{t('Pan Up ↑', 'اوپر پین ↑')}</option>
+                            <option value="pan-down">{t('Pan Down ↓', 'نیچے پین ↓')}</option>
+                            <option value="focus-left">{t('Focus Left', 'بائیں فوکس')}</option>
+                            <option value="focus-right">{t('Focus Right', 'دائیں فوکس')}</option>
+                            <option value="focus-object">{t('Follow Object', 'آبجیکٹ فوکس')}</option>
+                            <option value="dutch-tilt">{t('Cinematic Tilt', 'فلمی ٹلٹ')}</option>
+                            <option value="handheld-shake">{t('Handheld Shake', 'ہینڈ ہیلڈ شیک')}</option>
                           </select>
                           <span className="font-mono text-[10px] text-rose-200 tabular-nums shrink-0 pointer-events-none">
                             {cam.startTime.toFixed(1)}s–{cam.endTime.toFixed(1)}s
                           </span>
                         </div>
 
-                        {/* Delete Camera Clip Button */}
-                        <button
-                          onPointerDown={(e) => e.stopPropagation()}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onDeleteCameraClip(cam.id);
-                          }}
-                          title={t('Remove Camera Movement', 'کیمرہ موومنٹ ہٹائیں')}
-                          className="p-1 mr-1 rounded bg-slate-900/70 hover:bg-rose-600 text-slate-300 hover:text-white cursor-pointer shrink-0"
-                        >
-                          <Trash2 className="w-3 h-3" />
-                        </button>
+                        {/* Quick Cut & Delete Buttons inside Camera Clip */}
+                        <div className="flex items-center gap-0.5 mr-1 shrink-0">
+                          {canSplitAtPlayhead && (
+                            <button
+                              onPointerDown={(e) => e.stopPropagation()}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onSplitCameraClip(cam.id, currentTime);
+                              }}
+                              title={t('Cut here at playhead', 'یہاں کٹ لگائیں')}
+                              className="p-1 rounded bg-slate-900/75 hover:bg-amber-500 text-amber-300 hover:text-slate-950 cursor-pointer"
+                            >
+                              <Scissors className="w-3 h-3" />
+                            </button>
+                          )}
+                          <button
+                            onPointerDown={(e) => e.stopPropagation()}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onDeleteCameraClip(cam.id);
+                            }}
+                            title={t('Delete Camera Clip', 'کیمرہ کلپ ڈیلیٹ کریں')}
+                            className="p-1 rounded bg-slate-900/75 hover:bg-rose-600 text-slate-300 hover:text-white cursor-pointer"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        </div>
 
                         {/* Right Trim Handle */}
                         <div
@@ -1119,35 +1568,275 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
               </div>
             </div>
 
+            {/* Row 1C: Dedicated Imported Video Track (MP4, WebM, MOV — splittable & deletable!) */}
+            <div className="flex h-12 border-b border-slate-800/90 bg-cyan-950/15">
+              {/* Sticky Left Video Track Header */}
+              <div className="sticky left-0 z-20 w-52 px-2.5 border-r border-slate-800 bg-[#0A1722] flex items-center justify-between gap-1.5 shrink-0">
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-cyan-300 flex items-center gap-1.5 truncate">
+                    <Film className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                    <span>{t('Video Track', 'ویڈیو ٹریک')}</span>
+                  </div>
+                  <div className="text-[10px] text-slate-400 truncate">
+                    {videoClips.length > 0
+                      ? t(`${videoClips.length} video clip(s)`, `${videoClips.length} ویڈیو کلپ`)
+                      : t('Import MP4 / WebM', 'ویڈیو امپورٹ کریں')}
+                  </div>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  {videoClips.some(
+                    (v) =>
+                      currentTime > v.startTime + 0.15 &&
+                      currentTime < v.endTime - 0.15
+                  ) && (
+                    <button
+                      onClick={() => {
+                        const target = videoClips.find(
+                          (v) =>
+                            currentTime > v.startTime + 0.15 &&
+                            currentTime < v.endTime - 0.15
+                        );
+                        if (target) onSplitVideoClip(target.id, currentTime);
+                      }}
+                      title={t(
+                        'Cut Video clip at playhead',
+                        'پلے ہیڈ پر ویڈیو کلپ کاٹیں'
+                      )}
+                      className="p-1 rounded bg-rose-600/30 hover:bg-rose-500 text-rose-200 hover:text-white border border-rose-500/40 cursor-pointer"
+                    >
+                      <Scissors className="w-3 h-3" />
+                    </button>
+                  )}
+                  <button
+                    onClick={() => videoFileInputRef.current?.click()}
+                    title={t(
+                      'Import Video File from Computer',
+                      'کمپیوٹر سے ویڈیو امپورٹ کریں'
+                    )}
+                    className="px-1.5 py-1 rounded bg-cyan-600/30 hover:bg-cyan-600 text-cyan-200 hover:text-white border border-cyan-500/40 text-[11px] font-medium flex items-center gap-0.5 cursor-pointer transition-colors"
+                  >
+                    <Plus className="w-3 h-3" />
+                    <span>{t('Video', 'ویڈیو')}</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Scrollable Video Clips Lane */}
+              <div
+                onClick={handleRulerOrTrackClick}
+                style={{ width: `${timelinePixelWidth}px` }}
+                className="relative h-12 bg-cyan-950/10 flex items-center px-1 shrink-0 cursor-pointer"
+              >
+                {videoClips.length > 0 ? (
+                  videoClips.map((vid) => {
+                    const isSelectedVid = vid.id === selectedVideoClipId;
+                    const canSplitAtPlayhead =
+                      currentTime > vid.startTime + 0.15 &&
+                      currentTime < vid.endTime - 0.15;
+                    const leftPx = Math.max(
+                      0,
+                      (vid.startTime / totalDuration) * timelinePixelWidth
+                    );
+                    const widthPx = Math.max(
+                      56,
+                      ((vid.endTime - vid.startTime) / totalDuration) *
+                        timelinePixelWidth
+                    );
+
+                    return (
+                      <div
+                        key={vid.id}
+                        onPointerDown={(e) =>
+                          handleVideoClipPointerDown(e, vid, 'move')
+                        }
+                        onPointerMove={handleVideoClipPointerMove}
+                        onPointerUp={handleVideoClipPointerUp}
+                        style={{
+                          left: `${leftPx}px`,
+                          width: `${widthPx}px`,
+                        }}
+                        className={`absolute h-9 rounded-md flex items-center justify-between px-1.5 border transition-shadow overflow-hidden ${
+                          cutToolActive
+                            ? 'cursor-crosshair hover:ring-2 hover:ring-rose-400'
+                            : 'cursor-grab active:cursor-grabbing'
+                        } ${
+                          isSelectedVid
+                            ? 'bg-cyan-600/45 border-amber-400 text-white shadow-md z-10'
+                            : 'bg-cyan-900/60 border-cyan-500/60 text-cyan-100 hover:border-cyan-300'
+                        }`}
+                      >
+                        {/* Left Trim Handle */}
+                        <div
+                          onPointerDown={(e) =>
+                            handleVideoClipPointerDown(e, vid, 'trim-start')
+                          }
+                          title={t(
+                            'Drag to trim video start',
+                            'ویڈیو شروع سے ٹرم کریں'
+                          )}
+                          className="w-2.5 h-full -ml-1 cursor-ew-resize flex items-center justify-center group shrink-0"
+                        >
+                          <div className="w-1 h-4 rounded-full bg-cyan-300 group-hover:bg-amber-400" />
+                        </div>
+
+                        {/* Video Thumbnail + Name + Timestamp */}
+                        <div className="flex items-center gap-1.5 min-w-0 px-1 flex-1 pointer-events-none">
+                          {vid.thumbnailUrl ? (
+                            <img
+                              src={vid.thumbnailUrl}
+                              alt=""
+                              className="w-8 h-6 rounded object-cover border border-white/25 shrink-0"
+                            />
+                          ) : (
+                            <Film className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
+                          )}
+                          <span className="text-xs font-medium truncate">
+                            {vid.name}
+                          </span>
+                          <span className="font-mono text-[10px] text-cyan-200 tabular-nums shrink-0">
+                            {vid.startTime.toFixed(1)}s–{vid.endTime.toFixed(1)}s
+                          </span>
+                        </div>
+
+                        {/* Inline Mute + Cut + Delete Controls */}
+                        <div className="flex items-center gap-0.5 mr-1 shrink-0">
+                          <button
+                            onPointerDown={(e) => e.stopPropagation()}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onUpdateVideoClip(vid.id, { muted: !vid.muted });
+                            }}
+                            title={
+                              vid.muted
+                                ? t('Unmute video audio', 'ویڈیو آواز آن کریں')
+                                : t('Mute video audio', 'ویڈیو آواز میوٹ کریں')
+                            }
+                            className="p-1 rounded bg-slate-900/75 hover:bg-cyan-600 text-cyan-200 hover:text-white cursor-pointer"
+                          >
+                            {vid.muted ? (
+                              <VolumeX className="w-3 h-3 text-rose-400" />
+                            ) : (
+                              <Volume2 className="w-3 h-3" />
+                            )}
+                          </button>
+                          {canSplitAtPlayhead && (
+                            <button
+                              onPointerDown={(e) => e.stopPropagation()}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onSplitVideoClip(vid.id, currentTime);
+                              }}
+                              title={t(
+                                'Cut video clip at playhead',
+                                'پلے ہیڈ پر ویڈیو کلپ کاٹیں'
+                              )}
+                              className="p-1 rounded bg-slate-900/75 hover:bg-amber-500 text-amber-300 hover:text-slate-950 cursor-pointer"
+                            >
+                              <Scissors className="w-3 h-3" />
+                            </button>
+                          )}
+                          <button
+                            onPointerDown={(e) => e.stopPropagation()}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onDeleteVideoClip(vid.id);
+                            }}
+                            title={t('Delete Video Clip', 'ویڈیو کلپ ڈیلیٹ کریں')}
+                            className="p-1 rounded bg-slate-900/75 hover:bg-rose-600 text-slate-300 hover:text-white cursor-pointer"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        </div>
+
+                        {/* Right Trim Handle */}
+                        <div
+                          onPointerDown={(e) =>
+                            handleVideoClipPointerDown(e, vid, 'trim-end')
+                          }
+                          title={t(
+                            'Drag to trim video end',
+                            'ویڈیو اختتام سے ٹرم کریں'
+                          )}
+                          className="w-2.5 h-full -mr-1 cursor-ew-resize flex items-center justify-center group shrink-0"
+                        >
+                          <div className="w-1 h-4 rounded-full bg-cyan-300 group-hover:bg-amber-400" />
+                        </div>
+                      </div>
+                    );
+                  })
+                ) : (
+                  <div className="flex items-center gap-3 px-3 text-xs text-slate-400">
+                    <span>
+                      {t(
+                        'Import MP4, WebM, or MOV video files onto the timeline — play, cut, trim & overlay 2D animations on top',
+                        'کمپیوٹر سے MP4، WebM یا MOV ویڈیو ٹائم لائن میں امپورٹ کریں — کٹ، ٹرم اور 2D اینیمیشن ساتھ چلائیں'
+                      )}
+                    </span>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        videoFileInputRef.current?.click();
+                      }}
+                      className="px-2.5 py-1 rounded bg-cyan-600/25 border border-cyan-500/40 text-cyan-200 text-xs hover:bg-cyan-600/40 cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      {t('Import Video File', 'ویڈیو امپورٹ کریں')}
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
+
             {/* Row 2: Dedicated Timeline Background Image Track */}
             <div className="flex h-12 border-b border-slate-800/90 bg-indigo-950/15">
               {/* Sticky Left Background Track Header */}
-              <div className="sticky left-0 z-20 w-52 px-3 border-r border-slate-800 bg-[#0B1022] flex items-center justify-between gap-2 shrink-0">
+              <div className="sticky left-0 z-20 w-52 px-2.5 border-r border-slate-800 bg-[#0B1022] flex items-center justify-between gap-1.5 shrink-0">
                 <div className="min-w-0">
                   <div className="text-xs font-semibold text-indigo-300 flex items-center gap-1.5 truncate">
                     <ImageIcon className="w-3.5 h-3.5 text-indigo-400 shrink-0" />
-                    <span>{t('Background Track', 'بیک گراؤنڈ ٹریک')}</span>
+                    <span>{t('Background', 'بیک گراؤنڈ')}</span>
                   </div>
                   <div className="text-[10px] text-slate-400 truncate">
                     {backgroundClips.length > 0
-                      ? t(
-                          `${backgroundClips.length} BG image(s) on timeline`,
-                          `${backgroundClips.length} بیک گراؤنڈ امیج`
-                        )
-                      : t('Add background image', 'بیک گراؤنڈ امیج لگائیں')}
+                      ? t(`${backgroundClips.length} clip(s)`, `${backgroundClips.length} کلپ`)
+                      : t('Add background image', 'بیک گراؤنڈ لگائیں')}
                   </div>
                 </div>
-                <button
-                  onClick={() => bgFileInputRef.current?.click()}
-                  title={t(
-                    'Add Background Image from Computer',
-                    'کمپیوٹر سے بیک گراؤنڈ امیج منتخب کریں'
+                <div className="flex items-center gap-1 shrink-0">
+                  {backgroundClips.some(
+                    (b) =>
+                      currentTime > b.startTime + 0.15 &&
+                      currentTime < b.endTime - 0.15
+                  ) && (
+                    <button
+                      onClick={() => {
+                        const target = backgroundClips.find(
+                          (b) =>
+                            currentTime > b.startTime + 0.15 &&
+                            currentTime < b.endTime - 0.15
+                        );
+                        if (target) onSplitBackgroundClip(target.id, currentTime);
+                      }}
+                      title={t(
+                        'Cut Background clip at playhead',
+                        'پلے ہیڈ پر بیک گراؤنڈ کلپ کاٹیں'
+                      )}
+                      className="p-1 rounded bg-rose-600/30 hover:bg-rose-500 text-rose-200 hover:text-white border border-rose-500/40 cursor-pointer"
+                    >
+                      <Scissors className="w-3 h-3" />
+                    </button>
                   )}
-                  className="px-2 py-1 rounded bg-indigo-600/30 hover:bg-indigo-600 text-indigo-200 hover:text-white border border-indigo-500/40 text-[11px] font-medium flex items-center gap-1 cursor-pointer shrink-0 transition-colors"
-                >
-                  <Plus className="w-3 h-3" />
-                  <span>{t('Add', 'شامل')}</span>
-                </button>
+                  <button
+                    onClick={() => bgFileInputRef.current?.click()}
+                    title={t(
+                      'Add Background Image from Computer',
+                      'کمپیوٹر سے بیک گراؤنڈ امیج منتخب کریں'
+                    )}
+                    className="px-1.5 py-1 rounded bg-indigo-600/30 hover:bg-indigo-600 text-indigo-200 hover:text-white border border-indigo-500/40 text-[11px] font-medium flex items-center gap-0.5 cursor-pointer transition-colors"
+                  >
+                    <Plus className="w-3 h-3" />
+                    <span>{t('Add', 'شامل')}</span>
+                  </button>
+                </div>
               </div>
 
               {/* Scrollable Background Clips Lane */}
@@ -1159,6 +1848,9 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                 {backgroundClips.length > 0 ? (
                   backgroundClips.map((bg) => {
                     const isSelectedBg = bg.id === selectedBgClipId;
+                    const canSplitAtPlayhead =
+                      currentTime > bg.startTime + 0.15 &&
+                      currentTime < bg.endTime - 0.15;
                     const leftPx = Math.max(
                       0,
                       (bg.startTime / totalDuration) * timelinePixelWidth
@@ -1181,7 +1873,11 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                           left: `${leftPx}px`,
                           width: `${widthPx}px`,
                         }}
-                        className={`absolute h-9 rounded-md flex items-center justify-between px-1.5 cursor-grab active:cursor-grabbing border transition-shadow overflow-hidden ${
+                        className={`absolute h-9 rounded-md flex items-center justify-between px-1.5 border transition-shadow overflow-hidden ${
+                          cutToolActive
+                            ? 'cursor-crosshair hover:ring-2 hover:ring-rose-400'
+                            : 'cursor-grab active:cursor-grabbing'
+                        } ${
                           isSelectedBg
                             ? 'bg-indigo-600/40 border-amber-400 text-white shadow-md z-10'
                             : 'bg-indigo-900/60 border-indigo-500/60 text-indigo-100 hover:border-indigo-300'
@@ -1192,29 +1888,45 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                           onPointerDown={(e) =>
                             handleBgClipPointerDown(e, bg, 'trim-start')
                           }
-                          title="Drag to change background start time"
+                          title={t(
+                            'Drag to change background start time',
+                            'شروع کا وقت تبدیل کریں'
+                          )}
                           className="w-2.5 h-full -ml-1 cursor-ew-resize flex items-center justify-center group shrink-0"
                         >
                           <div className="w-1 h-4 rounded-full bg-indigo-300 group-hover:bg-amber-400" />
                         </div>
 
                         {/* Background Image Thumbnail + Name + Timestamp */}
-                        <div className="flex items-center gap-2 min-w-0 px-1 flex-1">
+                        <div className="flex items-center gap-2 min-w-0 px-1 flex-1 pointer-events-none">
                           <img
                             src={bg.imageUrl}
                             alt={bg.name}
-                            className="w-7 h-6 rounded object-cover border border-white/20 shrink-0 pointer-events-none"
+                            className="w-7 h-6 rounded object-cover border border-white/20 shrink-0"
                           />
-                          <span className="text-xs font-medium truncate pointer-events-none">
+                          <span className="text-xs font-medium truncate">
                             {bg.name}
                           </span>
-                          <span className="font-mono text-[10px] text-indigo-200 tabular-nums shrink-0 pointer-events-none">
+                          <span className="font-mono text-[10px] text-indigo-200 tabular-nums shrink-0">
                             {bg.startTime.toFixed(1)}s–{bg.endTime.toFixed(1)}s
                           </span>
                         </div>
 
-                        {/* Quick Change Image & Delete Buttons inside Clip */}
-                        <div className="flex items-center gap-1 mr-1 shrink-0">
+                        {/* Quick Cut, Change Image & Delete Buttons inside Clip */}
+                        <div className="flex items-center gap-0.5 mr-1 shrink-0">
+                          {canSplitAtPlayhead && (
+                            <button
+                              onPointerDown={(e) => e.stopPropagation()}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onSplitBackgroundClip(bg.id, currentTime);
+                              }}
+                              title={t('Cut background here', 'یہاں بیک گراؤنڈ کاٹیں')}
+                              className="p-1 rounded bg-slate-900/75 hover:bg-amber-500 text-amber-300 hover:text-slate-950 cursor-pointer"
+                            >
+                              <Scissors className="w-3 h-3" />
+                            </button>
+                          )}
                           <button
                             onPointerDown={(e) => e.stopPropagation()}
                             onClick={(e) => {
@@ -1226,7 +1938,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                               'Change Background Image from Computer',
                               'کمپیوٹر سے بیک گراؤنڈ امیج تبدیل کریں'
                             )}
-                            className="p-1 rounded bg-slate-900/70 hover:bg-indigo-500 text-indigo-200 hover:text-white cursor-pointer"
+                            className="p-1 rounded bg-slate-900/75 hover:bg-indigo-500 text-indigo-200 hover:text-white cursor-pointer"
                           >
                             <RefreshCw className="w-3 h-3" />
                           </button>
@@ -1237,10 +1949,10 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                               onDeleteBackgroundClip(bg.id);
                             }}
                             title={t(
-                              'Remove Background Clip',
-                              'بیک گراؤنڈ کلپ ہٹائیں'
+                              'Delete Background Clip',
+                              'بیک گراؤنڈ کلپ ڈیلیٹ کریں'
                             )}
-                            className="p-1 rounded bg-slate-900/70 hover:bg-rose-600 text-slate-300 hover:text-white cursor-pointer"
+                            className="p-1 rounded bg-slate-900/75 hover:bg-rose-600 text-slate-300 hover:text-white cursor-pointer"
                           >
                             <Trash2 className="w-3 h-3" />
                           </button>
@@ -1284,90 +1996,254 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
               </div>
             </div>
 
-            {/* Row 3: Voiceover Audio Waveform Row */}
+            {/* Row 3: Splittable Multi-Clip Voiceover Audio Waveform Row */}
             <div className="flex h-12 border-b border-slate-800/90 bg-[#0B1220]">
               {/* Sticky Left Voiceover Header */}
-              <div className="sticky left-0 z-20 w-52 px-3 border-r border-slate-800 bg-[#0B1520] flex items-center justify-between gap-2 shrink-0">
+              <div className="sticky left-0 z-20 w-52 px-2.5 border-r border-slate-800 bg-[#0B1520] flex items-center justify-between gap-1.5 shrink-0">
                 <div className="min-w-0">
                   <div className="text-xs font-semibold text-emerald-300 truncate">
-                    {audioTrack
-                      ? audioTrack.name
-                      : t('Voiceover Track', 'وائس اوور ٹریک')}
+                    {t('Voiceover Track', 'وائس اوور ٹریک')}
                   </div>
-                  <div className="text-[11px] text-slate-400 truncate">
-                    {audioTrack
+                  <div className="text-[10px] text-slate-400 truncate">
+                    {audioClips.length > 0
                       ? t(
-                          `${audioTrack.duration}s · Audio Synced`,
-                          `${audioTrack.duration}s · آڈیو سنک ہے`
+                          `${audioClips.length} segment(s) · Cuttable`,
+                          `${audioClips.length} حصے · کٹ ایبل`
                         )
-                      : t('Import audio from PC', 'کمپیوٹر سے آڈیو امپورٹ کریں')}
+                      : t('Import audio from PC', 'آڈیو امپورٹ کریں')}
                   </div>
                 </div>
-                {audioTrack && (
-                  <div className="flex items-center gap-1 shrink-0">
+                <div className="flex items-center gap-1 shrink-0">
+                  {audioClips.some(
+                    (a) =>
+                      currentTime > a.startTime + 0.15 &&
+                      currentTime < a.endTime - 0.15
+                  ) && (
                     <button
-                      onClick={onToggleMute}
-                      title={
-                        isMuted
-                          ? t('Unmute Voice', 'آواز آن کریں')
-                          : t('Mute Voice', 'آواز میوٹ کریں')
-                      }
-                      className="p-1 rounded hover:bg-slate-800 text-slate-300 cursor-pointer"
-                    >
-                      {isMuted ? (
-                        <VolumeX className="w-3.5 h-3.5 text-rose-400" />
-                      ) : (
-                        <Volume2 className="w-3.5 h-3.5 text-emerald-400" />
+                      onClick={() => {
+                        const target = audioClips.find(
+                          (a) =>
+                            currentTime > a.startTime + 0.15 &&
+                            currentTime < a.endTime - 0.15
+                        );
+                        if (target) onSplitAudioClip(target.id, currentTime);
+                      }}
+                      title={t(
+                        'Cut Voiceover clip at playhead',
+                        'پلے ہیڈ پر وائس اوور کاٹیں'
                       )}
-                    </button>
-                    <button
-                      onClick={onRemoveAudio}
-                      title="Remove Voice Track"
-                      className="p-1 rounded hover:bg-slate-800 text-slate-400 hover:text-rose-400 cursor-pointer"
+                      className="p-1 rounded bg-rose-600/30 hover:bg-rose-500 text-rose-200 hover:text-white border border-rose-500/40 cursor-pointer"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      <Scissors className="w-3 h-3" />
                     </button>
-                  </div>
-                )}
+                  )}
+                  {audioClips.length > 0 ? (
+                    <>
+                      <button
+                        onClick={onToggleMute}
+                        title={
+                          isMuted
+                            ? t('Unmute Voice', 'آواز آن کریں')
+                            : t('Mute Voice', 'آواز میوٹ کریں')
+                        }
+                        className="p-1 rounded hover:bg-slate-800 text-slate-300 cursor-pointer"
+                      >
+                        {isMuted ? (
+                          <VolumeX className="w-3.5 h-3.5 text-rose-400" />
+                        ) : (
+                          <Volume2 className="w-3.5 h-3.5 text-emerald-400" />
+                        )}
+                      </button>
+                      <button
+                        onClick={onRemoveAllAudio}
+                        title={t('Clear all voice clips', 'تمام وائس کلپس ہٹائیں')}
+                        className="p-1 rounded hover:bg-slate-800 text-slate-400 hover:text-rose-400 cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      onClick={() => fileInputRef.current?.click()}
+                      className="px-1.5 py-1 rounded bg-emerald-600/25 hover:bg-emerald-600 text-emerald-200 hover:text-white border border-emerald-500/40 text-[11px] font-medium flex items-center gap-0.5 cursor-pointer"
+                    >
+                      <Plus className="w-3 h-3" />
+                      <span>{t('Add', 'شامل')}</span>
+                    </button>
+                  )}
+                </div>
               </div>
 
-              {/* Scrollable Voiceover Waveform Lane */}
+              {/* Scrollable Multi-Segment Voiceover Waveform Lane */}
               <div
                 onClick={handleRulerOrTrackClick}
                 style={{ width: `${timelinePixelWidth}px` }}
                 className="relative h-12 bg-emerald-950/10 flex items-center px-1 shrink-0 cursor-pointer"
               >
-                {audioTrack ? (
-                  <div
-                    style={{
-                      width: `${Math.min(
-                        timelinePixelWidth,
-                        (audioTrack.duration / totalDuration) *
-                          timelinePixelWidth
-                      )}px`,
-                    }}
-                    className="h-9 rounded bg-emerald-900/30 border border-emerald-500/40 flex items-center justify-between px-1.5 gap-[2px] overflow-hidden"
-                  >
-                    {audioTrack.waveformPeaks.map((peak, idx) => (
+                {audioClips.length > 0 ? (
+                  audioClips.map((aud) => {
+                    const isSelectedAud = aud.id === selectedAudioClipId;
+                    const canSplitAtPlayhead =
+                      currentTime > aud.startTime + 0.15 &&
+                      currentTime < aud.endTime - 0.15;
+                    const leftPx = Math.max(
+                      0,
+                      (aud.startTime / totalDuration) * timelinePixelWidth
+                    );
+                    const clipDur = Math.max(0.2, aud.endTime - aud.startTime);
+                    const widthPx = Math.max(
+                      48,
+                      (clipDur / totalDuration) * timelinePixelWidth
+                    );
+
+                    // Slice waveform peaks strictly for this segment's [mediaOffset, mediaOffset + clipDur] window!
+                    const totalPeaks = aud.waveformPeaks.length;
+                    const safeSrcDur = Math.max(0.2, aud.sourceDuration);
+                    const startPeakIdx = Math.max(
+                      0,
+                      Math.min(
+                        totalPeaks - 1,
+                        Math.floor((aud.mediaOffset / safeSrcDur) * totalPeaks)
+                      )
+                    );
+                    const endPeakIdx = Math.max(
+                      startPeakIdx + 1,
+                      Math.min(
+                        totalPeaks,
+                        Math.ceil(
+                          ((aud.mediaOffset + clipDur) / safeSrcDur) * totalPeaks
+                        )
+                      )
+                    );
+                    const segmentPeaks =
+                      totalPeaks > 0
+                        ? aud.waveformPeaks.slice(startPeakIdx, endPeakIdx)
+                        : [];
+
+                    return (
                       <div
-                        key={idx}
-                        style={{ height: `${Math.max(14, peak * 92)}%` }}
-                        className={`flex-1 rounded-full transition-colors ${
-                          (idx / audioTrack.waveformPeaks.length) *
-                            audioTrack.duration <=
-                          currentTime
-                            ? 'bg-emerald-400'
-                            : 'bg-emerald-500/45'
+                        key={aud.id}
+                        onPointerDown={(e) =>
+                          handleAudioClipPointerDown(e, aud, 'move')
+                        }
+                        onPointerMove={handleAudioClipPointerMove}
+                        onPointerUp={handleAudioClipPointerUp}
+                        style={{
+                          left: `${leftPx}px`,
+                          width: `${widthPx}px`,
+                        }}
+                        className={`absolute h-9 rounded-md flex items-center justify-between px-1.5 border transition-shadow overflow-hidden ${
+                          cutToolActive
+                            ? 'cursor-crosshair hover:ring-2 hover:ring-rose-400'
+                            : 'cursor-grab active:cursor-grabbing'
+                        } ${
+                          isSelectedAud
+                            ? 'bg-emerald-600/35 border-amber-400 text-white shadow-md z-10'
+                            : 'bg-emerald-900/45 border-emerald-500/55 text-emerald-100 hover:border-emerald-300'
                         }`}
-                      />
-                    ))}
-                  </div>
+                      >
+                        {/* Left Trim Handle */}
+                        <div
+                          onPointerDown={(e) =>
+                            handleAudioClipPointerDown(e, aud, 'trim-start')
+                          }
+                          title={t(
+                            'Drag to trim voice start',
+                            'آواز شروع سے ٹرم کریں'
+                          )}
+                          className="w-2.5 h-full -ml-1 cursor-ew-resize flex items-center justify-center group shrink-0 z-10"
+                        >
+                          <div className="w-1 h-4 rounded-full bg-emerald-300 group-hover:bg-amber-400" />
+                        </div>
+
+                        {/* Sliced Waveform Background + Clip Name */}
+                        <div className="relative flex-1 h-full flex items-center overflow-hidden mx-0.5 pointer-events-none">
+                          <div className="absolute inset-0 flex items-center justify-between gap-[1.5px] opacity-85">
+                            {segmentPeaks.map((peak, idx) => {
+                              const barTime =
+                                aud.startTime +
+                                (idx / Math.max(1, segmentPeaks.length)) * clipDur;
+                              return (
+                                <div
+                                  key={idx}
+                                  style={{
+                                    height: `${Math.max(14, peak * 90)}%`,
+                                  }}
+                                  className={`flex-1 rounded-full ${
+                                    barTime <= currentTime
+                                      ? 'bg-emerald-300'
+                                      : 'bg-emerald-500/45'
+                                  }`}
+                                />
+                              );
+                            })}
+                          </div>
+                          <div className="relative z-10 flex items-center gap-1.5 px-1 bg-slate-950/55 rounded text-[10px] truncate max-w-full">
+                            <span className="font-medium text-emerald-100 truncate">
+                              {aud.name}
+                            </span>
+                            <span className="font-mono text-emerald-300 tabular-nums shrink-0">
+                              {aud.startTime.toFixed(1)}s–{aud.endTime.toFixed(1)}s
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* Quick Cut & Delete Buttons inside Voice Clip */}
+                        <div className="flex items-center gap-0.5 mr-0.5 shrink-0 z-10">
+                          {canSplitAtPlayhead && (
+                            <button
+                              onPointerDown={(e) => e.stopPropagation()}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onSplitAudioClip(aud.id, currentTime);
+                              }}
+                              title={t(
+                                'Cut voiceover here at playhead',
+                                'یہاں وائس اوور کاٹیں'
+                              )}
+                              className="p-1 rounded bg-slate-950/80 hover:bg-amber-500 text-amber-300 hover:text-slate-950 cursor-pointer"
+                            >
+                              <Scissors className="w-3 h-3" />
+                            </button>
+                          )}
+                          <button
+                            onPointerDown={(e) => e.stopPropagation()}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onDeleteAudioClip(aud.id);
+                            }}
+                            title={t(
+                              'Delete this voice segment',
+                              'وائس کا یہ حصہ ڈیلیٹ کریں'
+                            )}
+                            className="p-1 rounded bg-slate-950/80 hover:bg-rose-600 text-slate-300 hover:text-white cursor-pointer"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        </div>
+
+                        {/* Right Trim Handle */}
+                        <div
+                          onPointerDown={(e) =>
+                            handleAudioClipPointerDown(e, aud, 'trim-end')
+                          }
+                          title={t(
+                            'Drag to trim voice end',
+                            'آواز اختتام سے ٹرم کریں'
+                          )}
+                          className="w-2.5 h-full -mr-1 cursor-ew-resize flex items-center justify-center group shrink-0 z-10"
+                        >
+                          <div className="w-1 h-4 rounded-full bg-emerald-300 group-hover:bg-amber-400" />
+                        </div>
+                      </div>
+                    );
+                  })
                 ) : (
                   <div className="flex items-center gap-4 px-3 text-xs text-slate-400">
                     <span>
                       {t(
-                        'Import voiceover from your PC to align 2D objects with your voice',
-                        'اپنی آواز کے ساتھ 2D آبجیکٹس کو سنک کرنے کے لیے کمپیوٹر سے وائس اوور امپورٹ کریں'
+                        'Import voiceover from your PC — split, cut out pauses & align 2D objects with your voice',
+                        'کمپیوٹر سے وائس اوور امپورٹ کریں — کسی بھی حصے کو کاٹیں، ڈیلیٹ کریں اور اینیمیشن سنک کریں'
                       )}
                     </span>
                     <button
@@ -1384,11 +2260,16 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
               </div>
             </div>
 
-            {/* Rows 4..N: Multi-Clip Track Lanes (Line 1, Line 2, Line 3...) */}
+            {/* Rows 4..N: Multi-Clip Object / Element Track Lanes (Line 1, Line 2, Line 3...) */}
             <div ref={trackAreaRef} className="divide-y divide-slate-800/60">
               {trackIndices.map((tIdx) => {
                 const trackClips = items.filter(
                   (item) => (item.trackIndex || 0) === tIdx
+                );
+                const clipUnderPlayhead = trackClips.find(
+                  (c) =>
+                    currentTime > c.startTime + 0.15 &&
+                    currentTime < c.endTime - 0.15
                 );
 
                 return (
@@ -1397,19 +2278,37 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                     style={{ height: `${TRACK_ROW_HEIGHT}px` }}
                     className="flex items-stretch"
                   >
-                    {/* Sticky Left Track Line Header */}
-                    <div className="sticky left-0 z-20 w-52 px-3 border-r border-slate-800 bg-[#0A0E1A] flex items-center justify-between text-xs text-slate-300 shrink-0">
-                      <div className="flex items-center gap-2">
+                    {/* Sticky Left Track Line Header with Quick Cut Button */}
+                    <div className="sticky left-0 z-20 w-52 px-2.5 border-r border-slate-800 bg-[#0A0E1A] flex items-center justify-between text-xs text-slate-300 shrink-0">
+                      <div className="flex items-center gap-1.5 min-w-0">
                         <span className="font-mono text-[11px] text-amber-400 font-semibold tabular-nums">
                           {t(`Line ${tIdx + 1}`, `لائن ${tIdx + 1}`)}
                         </span>
-                        <span className="text-[11px] text-slate-400">
-                          ({t(`${trackClips.length} clips`, `${trackClips.length} کلپس`)})
+                        <span className="text-[10px] text-slate-400 truncate">
+                          ({t(`${trackClips.length}`, `${trackClips.length}`)})
                         </span>
                       </div>
-                      <span className="text-[10px] text-slate-500">
-                        {t('Drag clips', 'کلپ کھینچیں')}
-                      </span>
+                      <div className="flex items-center gap-1 shrink-0">
+                        {clipUnderPlayhead ? (
+                          <button
+                            onClick={() =>
+                              onSplitItem(clipUnderPlayhead.instanceId, currentTime)
+                            }
+                            title={t(
+                              `Cut clip on Line ${tIdx + 1} at playhead`,
+                              `لائن ${tIdx + 1} کے کلپ کو پلے ہیڈ پر کاٹیں`
+                            )}
+                            className="px-1.5 py-0.5 rounded bg-rose-600/30 hover:bg-rose-500 text-rose-200 hover:text-white border border-rose-500/40 text-[10px] font-medium flex items-center gap-0.5 cursor-pointer"
+                          >
+                            <Scissors className="w-3 h-3" />
+                            <span>{t('Cut', 'کٹ')}</span>
+                          </button>
+                        ) : (
+                          <span className="text-[10px] text-slate-500">
+                            {t('Drag clips', 'کلپ کھینچیں')}
+                          </span>
+                        )}
+                      </div>
                     </div>
 
                     {/* Scrollable Track Lane */}
@@ -1421,6 +2320,9 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                       {trackClips.map((item) => {
                         const isSelected =
                           item.instanceId === selectedInstanceId;
+                        const canSplitAtPlayhead =
+                          currentTime > item.startTime + 0.15 &&
+                          currentTime < item.endTime - 0.15;
                         const leftPx = Math.max(
                           0,
                           (item.startTime / totalDuration) * timelinePixelWidth
@@ -1443,10 +2345,16 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                               left: `${leftPx}px`,
                               width: `${widthPx}px`,
                             }}
-                            className={`absolute h-8 rounded-md flex items-center justify-between px-2 cursor-grab active:cursor-grabbing border transition-shadow ${
+                            className={`absolute h-8 rounded-md flex items-center justify-between px-1.5 border transition-shadow overflow-hidden ${
+                              cutToolActive
+                                ? 'cursor-crosshair hover:ring-2 hover:ring-rose-400'
+                                : 'cursor-grab active:cursor-grabbing'
+                            } ${
                               isSelected
                                 ? 'bg-amber-500/30 border-amber-400 text-amber-100 shadow-md z-10'
-                                : 'bg-slate-800/95 border-slate-600/80 text-slate-200 hover:border-slate-400'
+                                : item.customImageUrl
+                                  ? 'bg-violet-950/75 border-violet-500/70 text-violet-100 hover:border-violet-300'
+                                  : 'bg-slate-800/95 border-slate-600/80 text-slate-200 hover:border-slate-400'
                             }`}
                           >
                             {/* Left Trim Handle */}
@@ -1454,18 +2362,29 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                               onPointerDown={(e) =>
                                 handleClipPointerDown(e, item, 'trim-start')
                               }
-                              title="Drag to adjust start time"
-                              className="w-2.5 h-full -ml-1.5 cursor-ew-resize flex items-center justify-center group"
+                              title={t(
+                                'Drag to adjust start time',
+                                'شروع کا وقت تبدیل کریں'
+                              )}
+                              className="w-2.5 h-full -ml-1 cursor-ew-resize flex items-center justify-center group shrink-0"
                             >
                               <div className="w-1 h-4 rounded-full bg-amber-400/80 group-hover:bg-white" />
                             </div>
 
-                            {/* Clip Label & Timestamp Span (Only inside timeline editor, never on video!) */}
-                            <div className="flex items-center gap-1.5 min-w-0 px-1 pointer-events-none">
-                              <span
-                                className="w-2 h-2 rounded-full shrink-0"
-                                style={{ backgroundColor: item.accentColor }}
-                              />
+                            {/* Clip Label & Timestamp Span */}
+                            <div className="flex items-center gap-1.5 min-w-0 px-1 flex-1 pointer-events-none">
+                              {item.customImageUrl ? (
+                                <img
+                                  src={item.customImageUrl}
+                                  alt=""
+                                  className="w-5 h-5 rounded object-contain bg-slate-950/90 border border-violet-400/60 shrink-0"
+                                />
+                              ) : (
+                                <span
+                                  className="w-2 h-2 rounded-full shrink-0"
+                                  style={{ backgroundColor: item.accentColor }}
+                                />
+                              )}
                               <span className="text-xs font-medium truncate">
                                 {isUrdu ? item.urduLabel : item.label}
                               </span>
@@ -1474,6 +2393,41 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                                 {item.endTime.toFixed(1)}s
                               </span>
                             </div>
+
+                            {/* Inline Cut & Delete Buttons on Selected/Active Object Clip */}
+                            {(isSelected || canSplitAtPlayhead) && (
+                              <div className="flex items-center gap-0.5 mr-0.5 shrink-0">
+                                {canSplitAtPlayhead && (
+                                  <button
+                                    onPointerDown={(e) => e.stopPropagation()}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      onSplitItem(item.instanceId, currentTime);
+                                    }}
+                                    title={t(
+                                      'Cut clip here at playhead',
+                                      'یہاں کلپ کاٹیں'
+                                    )}
+                                    className="p-0.5 rounded bg-slate-950/80 hover:bg-amber-500 text-amber-300 hover:text-slate-950 cursor-pointer"
+                                  >
+                                    <Scissors className="w-3 h-3" />
+                                  </button>
+                                )}
+                                {isSelected && (
+                                  <button
+                                    onPointerDown={(e) => e.stopPropagation()}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      onDeleteItem(item.instanceId);
+                                    }}
+                                    title={t('Delete clip', 'کلپ ڈیلیٹ کریں')}
+                                    className="p-0.5 rounded bg-slate-950/80 hover:bg-rose-600 text-slate-300 hover:text-white cursor-pointer"
+                                  >
+                                    <Trash2 className="w-3 h-3" />
+                                  </button>
+                                )}
+                              </div>
+                            )}
 
                             {/* Right Trim Handle */}
                             <div
@@ -1484,7 +2438,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                                 'Drag to adjust end time',
                                 'اختتامی وقت تبدیل کریں'
                               )}
-                              className="w-2.5 h-full -mr-1.5 cursor-ew-resize flex items-center justify-center group"
+                              className="w-2.5 h-full -mr-1 cursor-ew-resize flex items-center justify-center group shrink-0"
                             >
                               <div className="w-1 h-4 rounded-full bg-amber-400/80 group-hover:bg-white" />
                             </div>
@@ -1496,6 +2450,32 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                 );
               })}
             </div>
+
+            {/* Live Razor Cut Laser Guide Line when Cut Tool is Active */}
+            {cutToolActive && razorHoverTime !== null && (
+              <div
+                style={{
+                  left: `${
+                    208 +
+                    Math.max(
+                      0,
+                      Math.min(
+                        timelinePixelWidth,
+                        (razorHoverTime / Math.max(0.1, totalDuration)) *
+                          timelinePixelWidth
+                      )
+                    )
+                  }px`,
+                }}
+                className="absolute top-0 bottom-0 pointer-events-none z-50 -translate-x-1/2 flex flex-col items-center"
+              >
+                <div className="px-1.5 py-0.5 rounded bg-rose-500 text-white font-mono text-[9px] font-bold shadow whitespace-nowrap flex items-center gap-0.5">
+                  <Scissors className="w-2.5 h-2.5" />
+                  <span>{razorHoverTime.toFixed(1)}s</span>
+                </div>
+                <div className="w-[2px] flex-1 bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.9)]" />
+              </div>
+            )}
 
             {/* End-of-Animation Boundary Marker & Shaded Empty Tail (Candle stops strictly here) */}
             {effectiveMaxPlayhead < totalDuration - 0.05 && (
@@ -1518,7 +2498,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
               </>
             )}
 
-            {/* Interactive Draggable Playhead ("Candle" / Scrubber) Spanning Across Ruler + Camera + Background + Voiceover + Tracks */}
+            {/* Interactive Draggable Playhead ("Candle" / Scrubber) Spanning Across Ruler + Camera + Video + Background + Voiceover + Tracks */}
             <div
               onPointerDown={handlePlayheadPointerDown}
               onPointerMove={handlePlayheadPointerMove}

@@ -58,6 +58,59 @@ export function isSupportedImageFile(fileName: string, mimeType?: string): boole
   return IMAGE_EXTENSIONS.has(ext);
 }
 
+export function inferImageMimeType(fileName: string, fallbackType?: string): string {
+  if (fallbackType && fallbackType.toLowerCase().startsWith('image/')) {
+    return fallbackType;
+  }
+  const ext = fileName.split('.').pop()?.toLowerCase() || '';
+  switch (ext) {
+    case 'jpg':
+    case 'jpeg':
+      return 'image/jpeg';
+    case 'webp':
+      return 'image/webp';
+    case 'svg':
+      return 'image/svg+xml';
+    case 'gif':
+      return 'image/gif';
+    case 'bmp':
+      return 'image/bmp';
+    case 'avif':
+      return 'image/avif';
+    default:
+      return 'image/png';
+  }
+}
+
+export function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        resolve(reader.result);
+      } else {
+        reject(new Error('DATA_URL_CONVERSION_FAILED'));
+      }
+    };
+    reader.onerror = () => reject(reader.error || new Error('READER_ERROR'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+export function canUseNativeDirectoryPicker(): boolean {
+  try {
+    if (window.self !== window.top) return false;
+  } catch {
+    return false;
+  }
+  const picker = (
+    window as unknown as {
+      showDirectoryPicker?: unknown;
+    }
+  ).showDirectoryPicker;
+  return typeof picker === 'function';
+}
+
 export function cleanElementDisplayName(fileName: string): string {
   return (
     fileName
@@ -246,9 +299,19 @@ async function buildStoredRecords(
     const unchanged =
       prev && prev.size === file.size && prev.lastModified === file.lastModified;
 
+    const mimeType = inferImageMimeType(file.name, file.type);
+    // Copy raw bytes into a self-contained Blob so IndexedDB never holds a fragile OS file handle
+    let safeBlob: Blob = file;
+    try {
+      const buf = await file.arrayBuffer();
+      safeBlob = new Blob([buf], { type: mimeType });
+    } catch {
+      safeBlob = file;
+    }
+
     const dims = unchanged
       ? { width: prev.width, height: prev.height }
-      : await measureImageBlob(file);
+      : await measureImageBlob(safeBlob);
 
     records.push({
       id,
@@ -256,10 +319,10 @@ async function buildStoredRecords(
       fileName: file.name,
       relativePath,
       subfolder,
-      mimeType: file.type || 'image/png',
-      size: file.size,
+      mimeType,
+      size: safeBlob.size || file.size,
       lastModified: file.lastModified,
-      blob: file,
+      blob: safeBlob,
       cutoutBlob: unchanged ? prev.cutoutBlob : undefined,
       useCutout: unchanged ? prev.useCutout : false,
       width: dims.width,
@@ -282,6 +345,10 @@ export type NativeFolderLinkResult =
 export async function tryLinkNativeDirectory(
   typedPathLabel?: string
 ): Promise<NativeFolderLinkResult> {
+  if (!canUseNativeDirectoryPicker()) {
+    return { status: 'fallback-needed' };
+  }
+
   const picker = (
     window as unknown as {
       showDirectoryPicker?: (opts?: {

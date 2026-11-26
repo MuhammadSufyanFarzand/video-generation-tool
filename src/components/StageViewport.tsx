@@ -37,12 +37,14 @@ import {
   CanvasSceneItem,
   MotionPreset,
   StickmanAction,
+  VideoClipItem,
 } from '../types/studio';
 import { useLanguage } from '../context/LanguageContext';
 
 interface StageViewportProps {
   items: CanvasSceneItem[];
   backgroundClips: BackgroundClipItem[];
+  videoClips: VideoClipItem[];
   cameraClips: CameraClipItem[];
   selectedInstanceId: string | null;
   onSelectInstance: (id: string | null) => void;
@@ -54,7 +56,8 @@ interface StageViewportProps {
   ) => void;
   onDeleteItem: (id: string) => void;
   onDropNewObject: (objectId: string, normX: number, normY: number) => void;
-  onDropBackgroundFile?: (file: File) => void;
+  onDropImageElementFile?: (file: File, normX: number, normY: number) => void;
+  onDropVideoFile?: (files: File[]) => void;
   onMountDriverToVehicle?: (driverInstanceId: string, vehicleInstanceId: string) => void;
   onDismountDriver?: (driverInstanceId: string) => void;
   onQuickPairWithNew?: (sourceInstanceId: string) => void;
@@ -62,6 +65,7 @@ interface StageViewportProps {
   currentTime: number;
   currentTimeRef?: React.MutableRefObject<number>;
   isPlaying: boolean;
+  isMuted?: boolean;
   isExportingVideo: boolean;
   backgroundConfig: CanvasBackgroundConfig;
   showAllWhenPaused: boolean;
@@ -442,6 +446,7 @@ function computeCameraStageTransform(
 export const StageViewport: React.FC<StageViewportProps> = ({
   items,
   backgroundClips,
+  videoClips,
   cameraClips,
   selectedInstanceId,
   onSelectInstance,
@@ -449,7 +454,8 @@ export const StageViewport: React.FC<StageViewportProps> = ({
   onDuplicateItem,
   onDeleteItem,
   onDropNewObject,
-  onDropBackgroundFile,
+  onDropImageElementFile,
+  onDropVideoFile,
   onMountDriverToVehicle,
   onDismountDriver,
   onQuickPairWithNew,
@@ -457,6 +463,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({
   currentTime,
   currentTimeRef,
   isPlaying,
+  isMuted = false,
   isExportingVideo,
   backgroundConfig,
   showAllWhenPaused,
@@ -469,17 +476,48 @@ export const StageViewport: React.FC<StageViewportProps> = ({
     hdScale,
   } = getStageDimensions(aspectRatio);
 
-  // Cache HTMLImageElement objects for fast 60fps canvas background & custom element drawing
+  // Cache HTMLImageElement & HTMLVideoElement objects for fast 60fps canvas drawing
   const bgImageCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
   const customImageCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
+  const videoElementCacheRef = useRef<Map<string, HTMLVideoElement>>(new Map());
+
+  const createSafeImage = (url: string): HTMLImageElement => {
+    const img = new Image();
+    if (url.startsWith('http://') || url.startsWith('https://')) {
+      img.crossOrigin = 'anonymous';
+    }
+    img.src = url;
+    return img;
+  };
+
+  const getCustomElementHalfExtents = (
+    item: CanvasSceneItem,
+    hdScaleVal: number
+  ): { halfW: number; halfH: number } => {
+    if (!item.customImageUrl) {
+      const r = 72 * item.scale * hdScaleVal;
+      return { halfW: r, halfH: r };
+    }
+    const cached = customImageCacheRef.current.get(item.customImageUrl);
+    const aspect =
+      cached && cached.complete && cached.naturalWidth > 0 && cached.naturalHeight > 0
+        ? cached.naturalWidth / cached.naturalHeight
+        : item.customImageAspect && item.customImageAspect > 0
+          ? item.customImageAspect
+          : 1;
+    const maxBox = 200;
+    const dw = aspect >= 1 ? maxBox : maxBox * aspect;
+    const dh = aspect >= 1 ? maxBox / aspect : maxBox;
+    return {
+      halfW: (dw / 2) * item.scale * hdScaleVal,
+      halfH: (dh / 2) * item.scale * hdScaleVal,
+    };
+  };
 
   useEffect(() => {
     for (const bg of backgroundClips) {
       if (!bgImageCacheRef.current.has(bg.imageUrl)) {
-        const img = new Image();
-        img.crossOrigin = 'anonymous';
-        img.src = bg.imageUrl;
-        bgImageCacheRef.current.set(bg.imageUrl, img);
+        bgImageCacheRef.current.set(bg.imageUrl, createSafeImage(bg.imageUrl));
       }
     }
   }, [backgroundClips]);
@@ -487,13 +525,58 @@ export const StageViewport: React.FC<StageViewportProps> = ({
   useEffect(() => {
     for (const it of items) {
       if (it.customImageUrl && !customImageCacheRef.current.has(it.customImageUrl)) {
-        const img = new Image();
-        img.crossOrigin = 'anonymous';
-        img.src = it.customImageUrl;
-        customImageCacheRef.current.set(it.customImageUrl, img);
+        customImageCacheRef.current.set(
+          it.customImageUrl,
+          createSafeImage(it.customImageUrl)
+        );
       }
     }
   }, [items]);
+
+  // Keep offscreen HTMLVideoElement cache aligned with active timeline video clips
+  useEffect(() => {
+    const activeIds = new Set(videoClips.map((v) => v.id));
+    for (const [id, vidEl] of videoElementCacheRef.current.entries()) {
+      if (!activeIds.has(id)) {
+        vidEl.pause();
+        vidEl.src = '';
+        videoElementCacheRef.current.delete(id);
+      }
+    }
+    for (const clip of videoClips) {
+      const existing = videoElementCacheRef.current.get(clip.id);
+      if (!existing || existing.dataset.srcUrl !== clip.videoUrl) {
+        if (existing) {
+          existing.pause();
+          existing.src = '';
+        }
+        const vid = document.createElement('video');
+        vid.preload = 'auto';
+        vid.playsInline = true;
+        vid.muted = isMuted || clip.muted;
+        vid.volume = Math.max(0, Math.min(1, clip.volume));
+        vid.dataset.srcUrl = clip.videoUrl;
+        if (clip.videoUrl.startsWith('http://') || clip.videoUrl.startsWith('https://')) {
+          vid.crossOrigin = 'anonymous';
+        }
+        vid.src = clip.videoUrl;
+        vid.load();
+        videoElementCacheRef.current.set(clip.id, vid);
+      }
+    }
+  }, [videoClips, isMuted]);
+
+  // Pause & dispose cached video elements on unmount
+  useEffect(() => {
+    const cache = videoElementCacheRef.current;
+    return () => {
+      for (const vid of cache.values()) {
+        vid.pause();
+        vid.src = '';
+      }
+      cache.clear();
+    };
+  }, []);
 
   const interactionRef = useRef<
     | {
@@ -537,12 +620,14 @@ export const StageViewport: React.FC<StageViewportProps> = ({
   const renderStateRef = useRef({
     items,
     backgroundClips,
+    videoClips,
     cameraClips,
     selectedInstanceId,
     hoveredInstanceId,
     currentTime,
     currentTimeRef,
     isPlaying,
+    isMuted,
     isExportingVideo,
     backgroundConfig,
     showAllWhenPaused,
@@ -553,12 +638,14 @@ export const StageViewport: React.FC<StageViewportProps> = ({
   renderStateRef.current = {
     items,
     backgroundClips,
+    videoClips,
     cameraClips,
     selectedInstanceId,
     hoveredInstanceId,
     currentTime,
     currentTimeRef,
     isPlaying,
+    isMuted,
     isExportingVideo,
     backgroundConfig,
     showAllWhenPaused,
@@ -676,12 +763,102 @@ export const StageViewport: React.FC<StageViewportProps> = ({
             }
           }
 
+          // 1C. Render Active Imported Timeline Video Clip (synchronized to playback & scrubbing!)
+          let activeVideo: VideoClipItem | null = null;
+          for (const vClip of s.videoClips) {
+            if (liveTime >= vClip.startTime && liveTime <= vClip.endTime) {
+              activeVideo = vClip;
+            }
+          }
+
+          // Pause any non-active video elements immediately (e.g. inside deleted cut gaps)
+          for (const [vidId, vidEl] of videoElementCacheRef.current.entries()) {
+            if (!activeVideo || vidId !== activeVideo.id) {
+              if (!vidEl.paused) {
+                vidEl.pause();
+              }
+            }
+          }
+
+          if (activeVideo) {
+            const vidEl = videoElementCacheRef.current.get(activeVideo.id);
+            if (vidEl) {
+              const targetSrcTime = Math.max(
+                0,
+                Math.min(
+                  Math.max(0.05, activeVideo.sourceDuration - 0.03),
+                  activeVideo.mediaOffset + (liveTime - activeVideo.startTime)
+                )
+              );
+              vidEl.muted = s.isMuted || activeVideo.muted;
+              vidEl.volume = Math.max(0, Math.min(1, activeVideo.volume));
+
+              if (s.isPlaying) {
+                if (
+                  vidEl.readyState >= 1 &&
+                  Math.abs(vidEl.currentTime - targetSrcTime) > 0.28
+                ) {
+                  try {
+                    vidEl.currentTime = targetSrcTime;
+                  } catch {
+                    // ignore seek while buffering
+                  }
+                }
+                if (vidEl.paused && vidEl.readyState >= 2) {
+                  vidEl.play().catch(() => {});
+                }
+              } else {
+                if (!vidEl.paused) {
+                  vidEl.pause();
+                }
+                if (
+                  vidEl.readyState >= 1 &&
+                  !vidEl.seeking &&
+                  Math.abs(vidEl.currentTime - targetSrcTime) > 0.05
+                ) {
+                  try {
+                    vidEl.currentTime = targetSrcTime;
+                  } catch {
+                    // ignore
+                  }
+                }
+              }
+
+              if (vidEl.readyState >= 2 && vidEl.videoWidth > 0 && vidEl.videoHeight > 0) {
+                ctx.save();
+                ctx.globalAlpha = Math.max(0.05, Math.min(1, activeVideo.opacity));
+                const vw = vidEl.videoWidth;
+                const vh = vidEl.videoHeight;
+
+                if (activeVideo.fitMode === 'stretch') {
+                  ctx.drawImage(vidEl, 0, 0, s.stageWidth, s.stageHeight);
+                } else if (activeVideo.fitMode === 'contain') {
+                  const scale = Math.min(s.stageWidth / vw, s.stageHeight / vh);
+                  const dw = vw * scale;
+                  const dh = vh * scale;
+                  const dx = (s.stageWidth - dw) / 2;
+                  const dy = (s.stageHeight - dh) / 2;
+                  ctx.drawImage(vidEl, dx, dy, dw, dh);
+                } else {
+                  const scale = Math.max(s.stageWidth / vw, s.stageHeight / vh);
+                  const dw = vw * scale;
+                  const dh = vh * scale;
+                  const dx = (s.stageWidth - dw) / 2;
+                  const dy = (s.stageHeight - dh) / 2;
+                  ctx.drawImage(vidEl, dx, dy, dw, dh);
+                }
+                ctx.restore();
+              }
+            }
+          }
+
           // Optional Sketch Grid ONLY when editing
           if (
             s.backgroundConfig.showSketchGrid &&
             !s.isExportingVideo &&
             !s.isPlaying &&
-            !activeBg
+            !activeBg &&
+            !activeVideo
           ) {
             ctx.save();
             ctx.strokeStyle =
@@ -900,14 +1077,19 @@ export const StageViewport: React.FC<StageViewportProps> = ({
               let customImg = customImageCacheRef.current.get(item.customImageUrl);
               if (!customImg) {
                 customImg = new Image();
-                customImg.crossOrigin = 'anonymous';
+                if (
+                  item.customImageUrl.startsWith('http://') ||
+                  item.customImageUrl.startsWith('https://')
+                ) {
+                  customImg.crossOrigin = 'anonymous';
+                }
                 customImg.src = item.customImageUrl;
                 customImageCacheRef.current.set(item.customImageUrl, customImg);
               }
               if (customImg.complete && customImg.naturalWidth > 0) {
                 const iw = customImg.naturalWidth;
                 const ih = customImg.naturalHeight;
-                const maxBox = 140;
+                const maxBox = 200;
                 const fit = maxBox / Math.max(iw, ih);
                 const dw = iw * fit;
                 const dh = ih * fit;
@@ -947,19 +1129,42 @@ export const StageViewport: React.FC<StageViewportProps> = ({
               ctx.save();
               ctx.translate(drawX, drawY);
               ctx.rotate((totalRotDeg * Math.PI) / 180);
-              const boxRadius = mountedVeh
-                ? Math.max(24 * s.hdScale, 44 * scaleX)
-                : 72 * item.scale * s.hdScale;
+
+              let boxHalfW: number;
+              let boxHalfH: number;
+              if (mountedVeh) {
+                const r = Math.max(24 * s.hdScale, 44 * scaleX);
+                boxHalfW = r;
+                boxHalfH = r;
+              } else if (item.customImageUrl) {
+                const cached = customImageCacheRef.current.get(item.customImageUrl);
+                const aspect =
+                  cached && cached.complete && cached.naturalWidth > 0 && cached.naturalHeight > 0
+                    ? cached.naturalWidth / cached.naturalHeight
+                    : item.customImageAspect && item.customImageAspect > 0
+                      ? item.customImageAspect
+                      : 1;
+                const maxBox = 200;
+                const dw = aspect >= 1 ? maxBox : maxBox * aspect;
+                const dh = aspect >= 1 ? maxBox / aspect : maxBox;
+                boxHalfW = (dw / 2) * item.scale * s.hdScale;
+                boxHalfH = (dh / 2) * item.scale * s.hdScale;
+              } else {
+                const r = 72 * item.scale * s.hdScale;
+                boxHalfW = r;
+                boxHalfH = r;
+              }
+
               const rotStemLen = 34 * s.hdScale;
 
               ctx.strokeStyle = isHoverOnly ? '#38BDF8' : '#F59E0B';
               ctx.lineWidth = 2 * s.hdScale;
               ctx.setLineDash([8 * s.hdScale * 0.6, 6 * s.hdScale * 0.6]);
               ctx.strokeRect(
-                -boxRadius,
-                -boxRadius,
-                boxRadius * 2,
-                boxRadius * 2
+                -boxHalfW,
+                -boxHalfH,
+                boxHalfW * 2,
+                boxHalfH * 2
               );
               ctx.setLineDash([]);
 
@@ -968,8 +1173,8 @@ export const StageViewport: React.FC<StageViewportProps> = ({
                 ctx.strokeStyle = '#38BDF8';
                 ctx.lineWidth = 2 * s.hdScale;
                 ctx.beginPath();
-                ctx.moveTo(0, -boxRadius);
-                ctx.lineTo(0, -boxRadius - rotStemLen);
+                ctx.moveTo(0, -boxHalfH);
+                ctx.lineTo(0, -boxHalfH - rotStemLen);
                 ctx.stroke();
 
                 const rotRadius = 9 * s.hdScale;
@@ -977,7 +1182,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({
                 ctx.strokeStyle = '#38BDF8';
                 ctx.lineWidth = 2.2 * s.hdScale;
                 ctx.beginPath();
-                ctx.arc(0, -boxRadius - rotStemLen, rotRadius, 0, Math.PI * 2);
+                ctx.arc(0, -boxHalfH - rotStemLen, rotRadius, 0, Math.PI * 2);
                 ctx.fill();
                 ctx.stroke();
 
@@ -987,7 +1192,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({
                 ctx.beginPath();
                 ctx.arc(
                   0,
-                  -boxRadius - rotStemLen,
+                  -boxHalfH - rotStemLen,
                   4.5 * s.hdScale,
                   -Math.PI * 0.75,
                   Math.PI * 0.5
@@ -997,10 +1202,10 @@ export const StageViewport: React.FC<StageViewportProps> = ({
                 // 4 Interactive Corner Resize Handles
                 const cornerRadius = 7 * s.hdScale;
                 const corners = [
-                  [-boxRadius, -boxRadius],
-                  [boxRadius, -boxRadius],
-                  [-boxRadius, boxRadius],
-                  [boxRadius, boxRadius],
+                  [-boxHalfW, -boxHalfH],
+                  [boxHalfW, -boxHalfH],
+                  [-boxHalfW, boxHalfH],
+                  [boxHalfW, boxHalfH],
                 ];
                 for (const [cx, cy] of corners) {
                   ctx.fillStyle = '#0F172A';
@@ -1078,14 +1283,17 @@ export const StageViewport: React.FC<StageViewportProps> = ({
       );
       const ix = selTf.drawX;
       const iy = selTf.drawY;
-      const boxRadius = 72 * selectedItem.scale * hdScale;
+      const { halfW: boxHalfW, halfH: boxHalfH } = getCustomElementHalfExtents(
+        selectedItem,
+        hdScale
+      );
       const rotStemLen = 34 * hdScale;
       const rad = (selectedItem.rotation * Math.PI) / 180;
       const cosR = Math.cos(rad);
       const sinR = Math.sin(rad);
 
-      // Top Rotation Handle in stage coordinates (local: (0, -boxRadius - rotStemLen))
-      const rotDistFromCenter = boxRadius + rotStemLen;
+      // Top Rotation Handle in stage coordinates (local: (0, -boxHalfH - rotStemLen))
+      const rotDistFromCenter = boxHalfH + rotStemLen;
       const rotHandleX = ix + sinR * rotDistFromCenter;
       const rotHandleY = iy - cosR * rotDistFromCenter;
 
@@ -1102,10 +1310,10 @@ export const StageViewport: React.FC<StageViewportProps> = ({
 
       // 4 Rotated Corner Resize Handles
       const localCorners = [
-        [-boxRadius, -boxRadius],
-        [boxRadius, -boxRadius],
-        [-boxRadius, boxRadius],
-        [boxRadius, boxRadius],
+        [-boxHalfW, -boxHalfH],
+        [boxHalfW, -boxHalfH],
+        [-boxHalfW, boxHalfH],
+        [boxHalfW, boxHalfH],
       ];
       for (const [lx, ly] of localCorners) {
         const cx = ix + lx * cosR - ly * sinR;
@@ -1142,7 +1350,8 @@ export const StageViewport: React.FC<StageViewportProps> = ({
 
       let ix: number;
       let iy: number;
-      let hitRadius: number;
+      let hitHalfW: number;
+      let hitHalfH: number;
 
       if (mountedVeh && item.vehicleMount) {
         const vTf = computeItemStageTransform(
@@ -1171,7 +1380,9 @@ export const StageViewport: React.FC<StageViewportProps> = ({
         );
         ix = synced.drawX;
         iy = synced.drawY;
-        hitRadius = Math.max(24 * hdScale, 42 * synced.scaleX);
+        const r = Math.max(24 * hdScale, 42 * synced.scaleX);
+        hitHalfW = r;
+        hitHalfH = r;
       } else {
         const itemTf = computeItemStageTransform(
           item,
@@ -1184,12 +1395,14 @@ export const StageViewport: React.FC<StageViewportProps> = ({
         );
         ix = itemTf.drawX;
         iy = itemTf.drawY;
-        hitRadius = Math.max(28 * hdScale, 72 * item.scale * hdScale);
+        const extents = getCustomElementHalfExtents(item, hdScale);
+        hitHalfW = Math.max(28 * hdScale, extents.halfW);
+        hitHalfH = Math.max(28 * hdScale, extents.halfH);
       }
 
       if (
-        Math.abs(stageX - ix) <= hitRadius &&
-        Math.abs(stageY - iy) <= hitRadius
+        Math.abs(stageX - ix) <= hitHalfW &&
+        Math.abs(stageY - iy) <= hitHalfH
       ) {
         if (e.altKey || e.ctrlKey) {
           onDuplicateItem(item.instanceId, 1, 'parallel');
@@ -1237,10 +1450,12 @@ export const StageViewport: React.FC<StageViewportProps> = ({
           );
           const ix = itemTf.drawX;
           const iy = itemTf.drawY;
-          const hitRadius = Math.max(28 * hdScale, 72 * item.scale * hdScale);
+          const extents = getCustomElementHalfExtents(item, hdScale);
+          const hitHalfW = Math.max(28 * hdScale, extents.halfW);
+          const hitHalfH = Math.max(28 * hdScale, extents.halfH);
           if (
-            Math.abs(stageX - ix) <= hitRadius &&
-            Math.abs(stageY - iy) <= hitRadius
+            Math.abs(stageX - ix) <= hitHalfW &&
+            Math.abs(stageY - iy) <= hitHalfH
           ) {
             foundHover = item.instanceId;
             break;
@@ -1327,10 +1542,32 @@ export const StageViewport: React.FC<StageViewportProps> = ({
     setIsDragOverStage(false);
 
     if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-      const file = e.dataTransfer.files[0];
-      if (file.type.startsWith('image/') && onDropBackgroundFile) {
-        onDropBackgroundFile(file);
+      const allFiles = Array.from(e.dataTransfer.files);
+      const videoFiles = allFiles.filter(
+        (file) =>
+          file.type.startsWith('video/') ||
+          /\.(mp4|webm|mov|m4v|ogv|mkv)$/i.test(file.name)
+      );
+      if (videoFiles.length > 0 && onDropVideoFile) {
+        onDropVideoFile(videoFiles);
         return;
+      }
+
+      if (onDropImageElementFile) {
+        const imageFiles = allFiles.filter(
+          (file) =>
+            file.type.startsWith('image/') ||
+            /\.(png|jpe?g|webp|svg|gif|bmp|avif)$/i.test(file.name)
+        );
+        if (imageFiles.length > 0) {
+          const { normX, normY } = getDropStageCoords(e.clientX, e.clientY);
+          imageFiles.forEach((file, idx) => {
+            const dropX = Math.max(0.08, Math.min(0.92, normX + idx * 0.03));
+            const dropY = Math.max(0.08, Math.min(0.92, normY + idx * 0.03));
+            onDropImageElementFile(file, Number(dropX.toFixed(3)), Number(dropY.toFixed(3)));
+          });
+          return;
+        }
       }
     }
 

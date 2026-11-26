@@ -21,12 +21,14 @@ import {
   FolderOpen,
   ImagePlus,
   X,
+  Film,
 } from 'lucide-react';
 import { MOTION_OBJECTS_CATALOG } from './data/motionObjectsCatalog';
 import {
   createDemoVoiceoverTrack,
   decodeAudioFileToTrack,
 } from './engine/audioWaveformUtils';
+import { probeVideoFile } from './engine/videoMediaUtils';
 import {
   exportProjectToJsonFile,
   importProjectFromJsonFile,
@@ -58,6 +60,12 @@ import {
   ImportElementModal,
   ImportedElementPayload,
 } from './components/ImportElementModal';
+import {
+  blobToDataUrl,
+  cleanElementDisplayName,
+  inferImageMimeType,
+  measureImageBlob,
+} from './engine/elementFolderVault';
 import { TimelinePanel } from './components/TimelinePanel';
 import {
   LanguageCornerSwitcher,
@@ -65,6 +73,7 @@ import {
 } from './context/LanguageContext';
 import {
   AspectRatioPreset,
+  AudioClipItem,
   AudioTrackData,
   BackgroundClipItem,
   CameraClipItem,
@@ -73,6 +82,7 @@ import {
   CanvasSceneItem,
   MotionObjectDefinition,
   SketchStyleMode,
+  VideoClipItem,
 } from './types/studio';
 
 const CAMERA_PRESET_LABELS: Record<
@@ -165,6 +175,10 @@ export default function App() {
     []
   );
   const [selectedBgClipId, setSelectedBgClipId] = useState<string | null>(null);
+  const [videoClips, setVideoClips] = useState<VideoClipItem[]>([]);
+  const [selectedVideoClipId, setSelectedVideoClipId] = useState<string | null>(
+    null
+  );
   const [cameraClips, setCameraClips] = useState<CameraClipItem[]>([]);
   const [selectedCameraClipId, setSelectedCameraClipId] = useState<
     string | null
@@ -173,6 +187,53 @@ export default function App() {
   const [selectedInstanceId, setSelectedInstanceId] = useState<string | null>(
     'init-car-2'
   );
+
+  // Exclusive clip selection across all timeline tracks so Split (S) and Delete always target the clicked clip
+  const selectOnlyInstance = (id: string | null) => {
+    setSelectedInstanceId(id);
+    if (id !== null) {
+      setSelectedBgClipId(null);
+      setSelectedVideoClipId(null);
+      setSelectedCameraClipId(null);
+      setSelectedAudioClipId(null);
+    }
+  };
+  const selectOnlyVideo = (id: string | null) => {
+    setSelectedVideoClipId(id);
+    if (id !== null) {
+      setSelectedInstanceId(null);
+      setSelectedBgClipId(null);
+      setSelectedCameraClipId(null);
+      setSelectedAudioClipId(null);
+    }
+  };
+  const selectOnlyBg = (id: string | null) => {
+    setSelectedBgClipId(id);
+    if (id !== null) {
+      setSelectedInstanceId(null);
+      setSelectedVideoClipId(null);
+      setSelectedCameraClipId(null);
+      setSelectedAudioClipId(null);
+    }
+  };
+  const selectOnlyCamera = (id: string | null) => {
+    setSelectedCameraClipId(id);
+    if (id !== null) {
+      setSelectedInstanceId(null);
+      setSelectedVideoClipId(null);
+      setSelectedBgClipId(null);
+      setSelectedAudioClipId(null);
+    }
+  };
+  const selectOnlyAudio = (id: string | null) => {
+    setSelectedAudioClipId(id);
+    if (id !== null) {
+      setSelectedInstanceId(null);
+      setSelectedVideoClipId(null);
+      setSelectedBgClipId(null);
+      setSelectedCameraClipId(null);
+    }
+  };
   const [aspectRatio, setAspectRatio] = useState<AspectRatioPreset>('16:9');
   const [defaultSketchStyle, setDefaultSketchStyle] =
     useState<SketchStyleMode>('color-filled');
@@ -206,8 +267,11 @@ export default function App() {
     existingItem?: CanvasSceneItem | null;
   }>({ isOpen: false });
 
-  // Voiceover Audio State
-  const [audioTrack, setAudioTrack] = useState<AudioTrackData | null>(null);
+  // Multi-Segment Splittable Voiceover / Audio Clips State
+  const [audioClips, setAudioClips] = useState<AudioClipItem[]>([]);
+  const [selectedAudioClipId, setSelectedAudioClipId] = useState<string | null>(
+    null
+  );
   const [isMuted, setIsMuted] = useState<boolean>(false);
   const [isRecordingMic, setIsRecordingMic] = useState<boolean>(false);
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
@@ -231,9 +295,16 @@ export default function App() {
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const currentTimeRef = useRef<number>(0);
-  const audioElementRef = useRef<HTMLAudioElement | null>(null);
+  const itemsRef = useRef<CanvasSceneItem[]>(items);
+  itemsRef.current = items;
+  const audioClipsRef = useRef<AudioClipItem[]>(audioClips);
+  audioClipsRef.current = audioClips;
+  const isMutedRef = useRef<boolean>(isMuted);
+  isMutedRef.current = isMuted;
+  const audioElementsRef = useRef<Map<string, HTMLAudioElement>>(new Map());
   const headerVoiceInputRef = useRef<HTMLInputElement | null>(null);
   const headerBgInputRef = useRef<HTMLInputElement | null>(null);
+  const headerVideoInputRef = useRef<HTMLInputElement | null>(null);
   const projectImportInputRef = useRef<HTMLInputElement | null>(null);
   const saveNameInputRef = useRef<HTMLInputElement | null>(null);
   const micRecorderRef = useRef<MediaRecorder | null>(null);
@@ -246,13 +317,97 @@ export default function App() {
     }, 4000);
   };
 
+  // Maintain one HTMLAudioElement per AudioClipItem so split segments & deleted gaps play cleanly
   useEffect(() => {
-    const audioEl = audioElementRef.current;
-    if (!audioEl || !audioTrack) return;
-    audioEl.muted = isMuted;
-  }, [isMuted, audioTrack]);
+    const map = audioElementsRef.current;
+    const activeIds = new Set(audioClips.map((c) => c.id));
+    for (const [id, el] of map.entries()) {
+      if (!activeIds.has(id)) {
+        el.pause();
+        el.removeAttribute('src');
+        el.load();
+        map.delete(id);
+      }
+    }
+    for (const clip of audioClips) {
+      let el = map.get(clip.id);
+      if (!el) {
+        el = document.createElement('audio');
+        el.preload = 'auto';
+        el.src = clip.url;
+        map.set(clip.id, el);
+      } else if (el.getAttribute('src') !== clip.url) {
+        el.src = clip.url;
+      }
+      el.muted = Boolean(isMuted || clip.muted);
+      el.volume = Math.max(0, Math.min(1, clip.volume ?? 1));
+    }
+  }, [audioClips, isMuted]);
 
-  // Exact end timestamp of the last animation on the timeline (candle must never go past this!)
+  // Cleanup audio pool on unmount
+  useEffect(() => {
+    return () => {
+      for (const el of audioElementsRef.current.values()) {
+        el.pause();
+        el.removeAttribute('src');
+      }
+      audioElementsRef.current.clear();
+    };
+  }, []);
+
+  const pauseAllAudioClips = () => {
+    for (const el of audioElementsRef.current.values()) {
+      if (!el.paused) {
+        el.pause();
+      }
+    }
+  };
+
+  const syncAllAudioClipsAtTime = (liveTime: number, playing: boolean) => {
+    const clips = audioClipsRef.current;
+    const globalMuted = isMutedRef.current;
+    for (const clip of clips) {
+      const el = audioElementsRef.current.get(clip.id);
+      if (!el) continue;
+      const inRange =
+        liveTime >= clip.startTime - 0.01 && liveTime < clip.endTime - 0.02;
+      const targetSrcTime = Math.max(
+        0,
+        Math.min(
+          Math.max(0.05, clip.sourceDuration - 0.02),
+          clip.mediaOffset + (liveTime - clip.startTime)
+        )
+      );
+      el.muted = Boolean(globalMuted || clip.muted);
+      el.volume = Math.max(0, Math.min(1, clip.volume ?? 1));
+
+      if (playing && inRange) {
+        if (Math.abs(el.currentTime - targetSrcTime) > 0.22) {
+          try {
+            el.currentTime = targetSrcTime;
+          } catch {
+            // Ignore seek before metadata ready
+          }
+        }
+        if (el.paused) {
+          el.play().catch(() => {});
+        }
+      } else {
+        if (!el.paused) {
+          el.pause();
+        }
+        if (!playing && inRange && Math.abs(el.currentTime - targetSrcTime) > 0.1) {
+          try {
+            el.currentTime = targetSrcTime;
+          } catch {
+            // Ignore seek before metadata ready
+          }
+        }
+      }
+    }
+  };
+
+  // Exact end timestamp of the last animation/media clip on the timeline
   const lastAnimationEnd = useMemo(() => {
     const ends: number[] = [];
     for (const item of items) {
@@ -260,6 +415,12 @@ export default function App() {
     }
     for (const cam of cameraClips) {
       ends.push(cam.endTime);
+    }
+    for (const vid of videoClips) {
+      ends.push(vid.endTime);
+    }
+    for (const aud of audioClips) {
+      ends.push(aud.endTime);
     }
     if (ends.length > 0) {
       return Math.max(0.5, Number(Math.max(...ends).toFixed(2)));
@@ -271,7 +432,7 @@ export default function App() {
       );
     }
     return Math.max(0.5, totalDuration);
-  }, [items, cameraClips, backgroundClips, totalDuration]);
+  }, [items, cameraClips, videoClips, audioClips, backgroundClips, totalDuration]);
 
   // Keep candle clamped inside [0, lastAnimationEnd] whenever clips are shortened or deleted
   useEffect(() => {
@@ -294,9 +455,7 @@ export default function App() {
   // Syncs timeline scrubber UI cleanly at ~20Hz so StageViewport runs locked 60fps with zero stutter.
   useEffect(() => {
     if (!isPlaying) {
-      if (audioElementRef.current) {
-        audioElementRef.current.pause();
-      }
+      pauseAllAudioClips();
       return;
     }
 
@@ -304,15 +463,7 @@ export default function App() {
     let lastTick = performance.now();
     let lastUiSync = lastTick;
 
-    if (audioElementRef.current && audioTrack) {
-      audioElementRef.current.currentTime = Math.min(
-        audioTrack.duration,
-        currentTimeRef.current
-      );
-      if (currentTimeRef.current < audioTrack.duration) {
-        audioElementRef.current.play().catch(() => {});
-      }
-    }
+    syncAllAudioClipsAtTime(currentTimeRef.current, true);
 
     const step = (now: number) => {
       // Clamp dt to 50ms max so background tab switches never cause huge jumps
@@ -324,13 +475,12 @@ export default function App() {
         currentTimeRef.current = lastAnimationEnd;
         setCurrentTime(lastAnimationEnd);
         setIsPlaying(false);
-        if (audioElementRef.current) {
-          audioElementRef.current.pause();
-        }
+        pauseAllAudioClips();
         return;
       }
 
       currentTimeRef.current = next;
+      syncAllAudioClipsAtTime(next, true);
 
       // Throttle React state sync to ~20fps so timeline playhead glides smoothly without stalling canvas
       if (now - lastUiSync >= 50) {
@@ -343,7 +493,7 @@ export default function App() {
 
     rafId = requestAnimationFrame(step);
     return () => cancelAnimationFrame(rafId);
-  }, [isPlaying, lastAnimationEnd, audioTrack]);
+  }, [isPlaying, lastAnimationEnd]);
 
   // Add one or multiple Background Images from the user's computer onto the Timeline Background Track
   const handleAddBackgroundFiles = (files: FileList | File[]) => {
@@ -427,6 +577,649 @@ export default function App() {
     }
     showToast(
       t('Background clip removed from timeline', 'بیک گراؤنڈ کلپ ٹائم لائن سے ہٹا دیا گیا')
+    );
+  };
+
+  // Import one or multiple Video Files (MP4, WebM, MOV, etc.) onto the Timeline Video Track
+  const handleAddVideoFiles = async (files: FileList | File[]) => {
+    const fileArray = Array.from(files).filter(
+      (f) =>
+        f.type.startsWith('video/') ||
+        /\.(mp4|webm|mov|m4v|ogv|mkv)$/i.test(f.name)
+    );
+    if (fileArray.length === 0) {
+      showToast(
+        t(
+          'Please select a valid video file (MP4, WebM, MOV).',
+          'براہ کرم درست ویڈیو فائل منتخب کریں (MP4, WebM, MOV)۔'
+        )
+      );
+      return;
+    }
+
+    showToast(
+      t(
+        `Loading ${fileArray.length} video file(s) onto timeline...`,
+        `${fileArray.length} ویڈیو فائل ٹائم لائن میں لوڈ ہو رہی ہے...`
+      )
+    );
+
+    const probedList = await Promise.all(
+      fileArray.map(async (file) => {
+        try {
+          return await probeVideoFile(file);
+        } catch {
+          return null;
+        }
+      })
+    );
+
+    const validProbed = probedList.filter(
+      (p): p is NonNullable<typeof p> => p !== null
+    );
+    if (validProbed.length === 0) {
+      showToast(
+        t(
+          'Could not read video file. Try MP4 or WebM format.',
+          'ویڈیو فائل لوڈ نہیں ہو سکی، MP4 یا WebM استعمال کریں۔'
+        )
+      );
+      return;
+    }
+
+    setVideoClips((prev) => {
+      let cursor =
+        prev.length > 0 ? Math.max(...prev.map((v) => v.endTime)) : 0;
+
+      const added: VideoClipItem[] = validProbed.map((info, idx) => {
+        const st = Number(cursor.toFixed(2));
+        const et = Number((st + info.duration).toFixed(2));
+        cursor = et;
+        return {
+          id: `vid-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+          name: info.name,
+          videoUrl: info.videoUrl,
+          thumbnailUrl: info.thumbnailUrl,
+          startTime: st,
+          endTime: et,
+          mediaOffset: 0,
+          sourceDuration: info.duration,
+          fitMode: 'cover',
+          opacity: 1,
+          volume: 1,
+          muted: false,
+          width: info.width,
+          height: info.height,
+        };
+      });
+
+      if (cursor > totalDuration) {
+        setTotalDuration(Math.ceil(cursor));
+      }
+      if (added.length > 0) {
+        setSelectedVideoClipId(added[added.length - 1].id);
+        setSelectedInstanceId(null);
+        setSelectedBgClipId(null);
+        setSelectedCameraClipId(null);
+        setSelectedAudioClipId(null);
+        if (canvasWorkspaceView !== 'stage') {
+          setCanvasWorkspaceView('stage');
+        }
+        showToast(
+          t(
+            `Imported ${added.length} video(s) onto Timeline (${added[0].startTime.toFixed(1)}s–${added[added.length - 1].endTime.toFixed(1)}s)`,
+            `${added.length} ویڈیو ٹائم لائن میں امپورٹ ہو گئی (${added[0].startTime.toFixed(1)}s–${added[added.length - 1].endTime.toFixed(1)}s)`
+          )
+        );
+      }
+      return [...prev, ...added];
+    });
+  };
+
+  const handleUpdateVideoClip = (id: string, patch: Partial<VideoClipItem>) => {
+    setVideoClips((prev) =>
+      prev.map((v) => (v.id === id ? { ...v, ...patch } : v))
+    );
+  };
+
+  const handleDeleteVideoClip = (id: string) => {
+    setVideoClips((prev) => prev.filter((v) => v.id !== id));
+    if (selectedVideoClipId === id) {
+      setSelectedVideoClipId(null);
+    }
+    showToast(
+      t('Video clip deleted from timeline', 'ویڈیو کلپ ٹائم لائن سے ڈیلیٹ ہو گیا')
+    );
+  };
+
+  const handleUpdateAudioClip = (id: string, patch: Partial<AudioClipItem>) => {
+    setAudioClips((prev) =>
+      prev.map((a) => (a.id === id ? { ...a, ...patch } : a))
+    );
+  };
+
+  const handleDeleteAudioClip = (id: string) => {
+    setAudioClips((prev) => prev.filter((a) => a.id !== id));
+    if (selectedAudioClipId === id) {
+      setSelectedAudioClipId(null);
+    }
+    showToast(
+      t('Voiceover segment deleted from timeline', 'وائس اوور کا حصہ ڈیلیٹ ہو گیا')
+    );
+  };
+
+  const handleRemoveAllAudio = () => {
+    pauseAllAudioClips();
+    setAudioClips([]);
+    setSelectedAudioClipId(null);
+    showToast(t('Voiceover track removed', 'وائس اوور ٹریک ہٹا دیا گیا'));
+  };
+
+  // ==================== UNIVERSAL SPLIT / CUT & DELETE FOR EVERY TRACK ====================
+  const MIN_SPLIT_PIECE = 0.15;
+
+  const handleSplitItem = (instanceId: string, rawCutTime: number) => {
+    const cutTime = Number(rawCutTime.toFixed(2));
+    const target = items.find((i) => i.instanceId === instanceId);
+    if (!target) return;
+    if (
+      cutTime <= target.startTime + MIN_SPLIT_PIECE ||
+      cutTime >= target.endTime - MIN_SPLIT_PIECE
+    ) {
+      showToast(
+        t(
+          'Move playhead or click inside the clip to cut it.',
+          'کٹ لگانے کے لیے کلپ کے اندر کلک کریں یا پلے ہیڈ رکھیں۔'
+        )
+      );
+      return;
+    }
+
+    const leftBodyCues = target.bodyActionCues
+      ? target.bodyActionCues.filter((c) => c.time < cutTime - 0.01)
+      : undefined;
+    const rightBodyCues = target.bodyActionCues
+      ? target.bodyActionCues
+          .filter((c) => c.time >= cutTime - 0.01)
+          .map((c, idx) => ({
+            ...c,
+            id: `bcue-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
+          }))
+      : undefined;
+
+    // Preserve active action & expression at cutTime for the right segment
+    const latestCueBeforeCut =
+      leftBodyCues && leftBodyCues.length > 0
+        ? [...leftBodyCues].sort((a, b) => a.time - b.time)[
+            leftBodyCues.length - 1
+          ]
+        : null;
+
+    const leftFaceControls = target.faceControls
+      ? {
+          ...target.faceControls,
+          cues: target.faceControls.cues
+            ? target.faceControls.cues.filter((c) => c.time < cutTime - 0.01)
+            : undefined,
+        }
+      : undefined;
+    const rightFaceControls = target.faceControls
+      ? {
+          ...target.faceControls,
+          cues: target.faceControls.cues
+            ? target.faceControls.cues
+                .filter((c) => c.time >= cutTime - 0.01)
+                .map((c, idx) => ({
+                  ...c,
+                  id: `fcue-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
+                }))
+            : undefined,
+        }
+      : undefined;
+
+    const rightId = `obj-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const leftItem: CanvasSceneItem = {
+      ...target,
+      endTime: cutTime,
+      bodyActionCues: leftBodyCues,
+      faceControls: leftFaceControls,
+    };
+    const rightItem: CanvasSceneItem = {
+      ...target,
+      instanceId: rightId,
+      startTime: cutTime,
+      bodyAction: latestCueBeforeCut?.action ?? target.bodyAction,
+      secondaryBodyAction:
+        latestCueBeforeCut?.secondaryAction ?? target.secondaryBodyAction,
+      faceExpression:
+        latestCueBeforeCut?.expression ?? target.faceExpression,
+      bodyActionCues: rightBodyCues,
+      faceControls: rightFaceControls,
+      stickmanWardrobe: target.stickmanWardrobe
+        ? { ...target.stickmanWardrobe }
+        : undefined,
+    };
+
+    setItems((prev) =>
+      prev.flatMap((it) =>
+        it.instanceId === instanceId ? [leftItem, rightItem] : [it]
+      )
+    );
+    setSelectedInstanceId(rightId);
+    showToast(
+      t(
+        `Cut "${target.label}" at ${cutTime.toFixed(1)}s — select any part to delete`,
+        `"${target.urduLabel}" کو ${cutTime.toFixed(1)}s پر کاٹ دیا گیا — کسی بھی حصے کو منتخب کر کے ڈیلیٹ کریں`
+      )
+    );
+  };
+
+  const handleSplitVideoClip = (videoId: string, rawCutTime: number) => {
+    const cutTime = Number(rawCutTime.toFixed(2));
+    const target = videoClips.find((v) => v.id === videoId);
+    if (!target) return;
+    if (
+      cutTime <= target.startTime + MIN_SPLIT_PIECE ||
+      cutTime >= target.endTime - MIN_SPLIT_PIECE
+    ) {
+      showToast(
+        t(
+          'Place playhead or click inside the video clip to cut.',
+          'ویڈیو کلپ کو کاٹنے کے لیے اس کے اندر کلک کریں یا پلے ہیڈ رکھیں۔'
+        )
+      );
+      return;
+    }
+
+    const elapsedIntoClip = cutTime - target.startTime;
+    const rightId = `vid-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const leftClip: VideoClipItem = { ...target, endTime: cutTime };
+    const rightClip: VideoClipItem = {
+      ...target,
+      id: rightId,
+      startTime: cutTime,
+      mediaOffset: Number((target.mediaOffset + elapsedIntoClip).toFixed(2)),
+    };
+
+    setVideoClips((prev) =>
+      prev.flatMap((v) => (v.id === videoId ? [leftClip, rightClip] : [v]))
+    );
+    setSelectedVideoClipId(rightId);
+    showToast(
+      t(
+        `Cut video "${target.name}" at ${cutTime.toFixed(1)}s`,
+        `ویڈیو "${target.name}" پر ${cutTime.toFixed(1)}s پر کٹ لگ گیا`
+      )
+    );
+  };
+
+  const handleSplitBackgroundClip = (bgId: string, rawCutTime: number) => {
+    const cutTime = Number(rawCutTime.toFixed(2));
+    const target = backgroundClips.find((b) => b.id === bgId);
+    if (!target) return;
+    if (
+      cutTime <= target.startTime + MIN_SPLIT_PIECE ||
+      cutTime >= target.endTime - MIN_SPLIT_PIECE
+    ) {
+      showToast(
+        t(
+          'Place playhead or click inside the background clip to cut.',
+          'بیک گراؤنڈ کلپ کو کاٹنے کے لیے اس کے اندر کلک کریں یا پلے ہیڈ رکھیں۔'
+        )
+      );
+      return;
+    }
+
+    const rightId = `bg-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const leftClip: BackgroundClipItem = { ...target, endTime: cutTime };
+    const rightClip: BackgroundClipItem = {
+      ...target,
+      id: rightId,
+      startTime: cutTime,
+    };
+
+    setBackgroundClips((prev) =>
+      prev.flatMap((b) => (b.id === bgId ? [leftClip, rightClip] : [b]))
+    );
+    setSelectedBgClipId(rightId);
+    showToast(
+      t(
+        `Cut background "${target.name}" at ${cutTime.toFixed(1)}s`,
+        `بیک گراؤنڈ "${target.name}" پر ${cutTime.toFixed(1)}s پر کٹ لگ گیا`
+      )
+    );
+  };
+
+  const handleSplitCameraClip = (camId: string, rawCutTime: number) => {
+    const cutTime = Number(rawCutTime.toFixed(2));
+    const target = cameraClips.find((c) => c.id === camId);
+    if (!target) return;
+    if (
+      cutTime <= target.startTime + MIN_SPLIT_PIECE ||
+      cutTime >= target.endTime - MIN_SPLIT_PIECE
+    ) {
+      showToast(
+        t(
+          'Place playhead or click inside the camera clip to cut.',
+          'کیمرہ کلپ کو کاٹنے کے لیے اس کے اندر کلک کریں یا پلے ہیڈ رکھیں۔'
+        )
+      );
+      return;
+    }
+
+    const rightId = `cam-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const leftClip: CameraClipItem = { ...target, endTime: cutTime };
+    const rightClip: CameraClipItem = {
+      ...target,
+      id: rightId,
+      startTime: cutTime,
+    };
+
+    setCameraClips((prev) =>
+      prev.flatMap((c) => (c.id === camId ? [leftClip, rightClip] : [c]))
+    );
+    setSelectedCameraClipId(rightId);
+    showToast(
+      t(
+        `Cut camera "${target.name}" at ${cutTime.toFixed(1)}s`,
+        `کیمرہ "${target.urduName}" پر ${cutTime.toFixed(1)}s پر کٹ لگ گیا`
+      )
+    );
+  };
+
+  const handleSplitAudioClip = (audioId: string, rawCutTime: number) => {
+    const cutTime = Number(rawCutTime.toFixed(2));
+    const target = audioClips.find((a) => a.id === audioId);
+    if (!target) return;
+    if (
+      cutTime <= target.startTime + MIN_SPLIT_PIECE ||
+      cutTime >= target.endTime - MIN_SPLIT_PIECE
+    ) {
+      showToast(
+        t(
+          'Place playhead or click inside the voiceover clip to cut.',
+          'وائس کلپ کو کاٹنے کے لیے اس کے اندر کلک کریں یا پلے ہیڈ رکھیں۔'
+        )
+      );
+      return;
+    }
+
+    const elapsedIntoClip = cutTime - target.startTime;
+    const rightId = `aud-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const leftClip: AudioClipItem = { ...target, endTime: cutTime };
+    const rightClip: AudioClipItem = {
+      ...target,
+      id: rightId,
+      startTime: cutTime,
+      mediaOffset: Number((target.mediaOffset + elapsedIntoClip).toFixed(2)),
+    };
+
+    setAudioClips((prev) =>
+      prev.flatMap((a) => (a.id === audioId ? [leftClip, rightClip] : [a]))
+    );
+    setSelectedAudioClipId(rightId);
+    showToast(
+      t(
+        `Cut voiceover "${target.name}" at ${cutTime.toFixed(1)}s`,
+        `وائس اوور "${target.name}" پر ${cutTime.toFixed(1)}s پر کٹ لگ گیا`
+      )
+    );
+  };
+
+  // Cut ALL clips across every timeline track (Camera, Video, Background, Voiceover, Object Lines) at playhead
+  const handleSplitAllAtPlayhead = () => {
+    const cutTime = Number(currentTimeRef.current.toFixed(2));
+    let cutCount = 0;
+
+    setItems((prev) =>
+      prev.flatMap((it) => {
+        if (
+          cutTime > it.startTime + MIN_SPLIT_PIECE &&
+          cutTime < it.endTime - MIN_SPLIT_PIECE
+        ) {
+          cutCount += 1;
+          const leftBodyCues = it.bodyActionCues
+            ? it.bodyActionCues.filter((c) => c.time < cutTime - 0.01)
+            : undefined;
+          const rightBodyCues = it.bodyActionCues
+            ? it.bodyActionCues
+                .filter((c) => c.time >= cutTime - 0.01)
+                .map((c, idx) => ({
+                  ...c,
+                  id: `bcue-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 5)}`,
+                }))
+            : undefined;
+          const latestCue =
+            leftBodyCues && leftBodyCues.length > 0
+              ? [...leftBodyCues].sort((a, b) => a.time - b.time)[
+                  leftBodyCues.length - 1
+                ]
+              : null;
+          return [
+            { ...it, endTime: cutTime, bodyActionCues: leftBodyCues },
+            {
+              ...it,
+              instanceId: `obj-${Date.now()}-${cutCount}-${Math.random().toString(36).slice(2, 6)}`,
+              startTime: cutTime,
+              bodyAction: latestCue?.action ?? it.bodyAction,
+              secondaryBodyAction:
+                latestCue?.secondaryAction ?? it.secondaryBodyAction,
+              faceExpression: latestCue?.expression ?? it.faceExpression,
+              bodyActionCues: rightBodyCues,
+              stickmanWardrobe: it.stickmanWardrobe
+                ? { ...it.stickmanWardrobe }
+                : undefined,
+            },
+          ];
+        }
+        return [it];
+      })
+    );
+
+    setVideoClips((prev) =>
+      prev.flatMap((v) => {
+        if (
+          cutTime > v.startTime + MIN_SPLIT_PIECE &&
+          cutTime < v.endTime - MIN_SPLIT_PIECE
+        ) {
+          cutCount += 1;
+          return [
+            { ...v, endTime: cutTime },
+            {
+              ...v,
+              id: `vid-${Date.now()}-${cutCount}-${Math.random().toString(36).slice(2, 6)}`,
+              startTime: cutTime,
+              mediaOffset: Number(
+                (v.mediaOffset + (cutTime - v.startTime)).toFixed(2)
+              ),
+            },
+          ];
+        }
+        return [v];
+      })
+    );
+
+    setBackgroundClips((prev) =>
+      prev.flatMap((b) => {
+        if (
+          cutTime > b.startTime + MIN_SPLIT_PIECE &&
+          cutTime < b.endTime - MIN_SPLIT_PIECE
+        ) {
+          cutCount += 1;
+          return [
+            { ...b, endTime: cutTime },
+            {
+              ...b,
+              id: `bg-${Date.now()}-${cutCount}-${Math.random().toString(36).slice(2, 6)}`,
+              startTime: cutTime,
+            },
+          ];
+        }
+        return [b];
+      })
+    );
+
+    setCameraClips((prev) =>
+      prev.flatMap((c) => {
+        if (
+          cutTime > c.startTime + MIN_SPLIT_PIECE &&
+          cutTime < c.endTime - MIN_SPLIT_PIECE
+        ) {
+          cutCount += 1;
+          return [
+            { ...c, endTime: cutTime },
+            {
+              ...c,
+              id: `cam-${Date.now()}-${cutCount}-${Math.random().toString(36).slice(2, 6)}`,
+              startTime: cutTime,
+            },
+          ];
+        }
+        return [c];
+      })
+    );
+
+    setAudioClips((prev) =>
+      prev.flatMap((a) => {
+        if (
+          cutTime > a.startTime + MIN_SPLIT_PIECE &&
+          cutTime < a.endTime - MIN_SPLIT_PIECE
+        ) {
+          cutCount += 1;
+          return [
+            { ...a, endTime: cutTime },
+            {
+              ...a,
+              id: `aud-${Date.now()}-${cutCount}-${Math.random().toString(36).slice(2, 6)}`,
+              startTime: cutTime,
+              mediaOffset: Number(
+                (a.mediaOffset + (cutTime - a.startTime)).toFixed(2)
+              ),
+            },
+          ];
+        }
+        return [a];
+      })
+    );
+
+    // Report toast after computing spans directly so count is exact
+    const totalEligible =
+      items.filter(
+        (i) =>
+          cutTime > i.startTime + MIN_SPLIT_PIECE &&
+          cutTime < i.endTime - MIN_SPLIT_PIECE
+      ).length +
+      videoClips.filter(
+        (v) =>
+          cutTime > v.startTime + MIN_SPLIT_PIECE &&
+          cutTime < v.endTime - MIN_SPLIT_PIECE
+      ).length +
+      backgroundClips.filter(
+        (b) =>
+          cutTime > b.startTime + MIN_SPLIT_PIECE &&
+          cutTime < b.endTime - MIN_SPLIT_PIECE
+      ).length +
+      cameraClips.filter(
+        (c) =>
+          cutTime > c.startTime + MIN_SPLIT_PIECE &&
+          cutTime < c.endTime - MIN_SPLIT_PIECE
+      ).length +
+      audioClips.filter(
+        (a) =>
+          cutTime > a.startTime + MIN_SPLIT_PIECE &&
+          cutTime < a.endTime - MIN_SPLIT_PIECE
+      ).length;
+
+    if (totalEligible > 0) {
+      showToast(
+        t(
+          `Cut ${totalEligible} clip(s) across all timelines at ${cutTime.toFixed(1)}s`,
+          `تمام ٹائم لائنز پر ${totalEligible} کلپس کو ${cutTime.toFixed(1)}s پر کاٹ دیا گیا`
+        )
+      );
+    } else {
+      showToast(
+        t(
+          `No clip spans playhead (${cutTime.toFixed(1)}s) — move playhead inside a clip to cut`,
+          `پلے ہیڈ (${cutTime.toFixed(1)}s) کے نیچے کوئی کلپ نہیں — کٹ کے لیے کلپ کے اندر پلے ہیڈ رکھیں`
+        )
+      );
+    }
+  };
+
+  // Cut whichever clip is currently selected at playhead; if none is selected (or playhead is outside it), cut all clips at playhead
+  const handleSplitSelectedAtPlayhead = () => {
+    const cutTime = Number(currentTimeRef.current.toFixed(2));
+    const canCut = (st: number, et: number) =>
+      cutTime > st + MIN_SPLIT_PIECE && cutTime < et - MIN_SPLIT_PIECE;
+
+    if (selectedInstanceId) {
+      const it = items.find((i) => i.instanceId === selectedInstanceId);
+      if (it && canCut(it.startTime, it.endTime)) {
+        handleSplitItem(it.instanceId, cutTime);
+        return;
+      }
+    }
+    if (selectedVideoClipId) {
+      const vid = videoClips.find((v) => v.id === selectedVideoClipId);
+      if (vid && canCut(vid.startTime, vid.endTime)) {
+        handleSplitVideoClip(vid.id, cutTime);
+        return;
+      }
+    }
+    if (selectedBgClipId) {
+      const bg = backgroundClips.find((b) => b.id === selectedBgClipId);
+      if (bg && canCut(bg.startTime, bg.endTime)) {
+        handleSplitBackgroundClip(bg.id, cutTime);
+        return;
+      }
+    }
+    if (selectedCameraClipId) {
+      const cam = cameraClips.find((c) => c.id === selectedCameraClipId);
+      if (cam && canCut(cam.startTime, cam.endTime)) {
+        handleSplitCameraClip(cam.id, cutTime);
+        return;
+      }
+    }
+    if (selectedAudioClipId) {
+      const aud = audioClips.find((a) => a.id === selectedAudioClipId);
+      if (aud && canCut(aud.startTime, aud.endTime)) {
+        handleSplitAudioClip(aud.id, cutTime);
+        return;
+      }
+    }
+
+    handleSplitAllAtPlayhead();
+  };
+
+  // Delete whichever clip is currently selected across ANY track
+  const handleDeleteSelectedClip = () => {
+    if (selectedInstanceId) {
+      handleDeleteItem(selectedInstanceId);
+      showToast(t('Deleted selected object clip', 'منتخب آبجیکٹ کلپ ڈیلیٹ ہو گیا'));
+      return;
+    }
+    if (selectedVideoClipId) {
+      handleDeleteVideoClip(selectedVideoClipId);
+      return;
+    }
+    if (selectedBgClipId) {
+      handleDeleteBackgroundClip(selectedBgClipId);
+      return;
+    }
+    if (selectedCameraClipId) {
+      handleDeleteCameraClip(selectedCameraClipId);
+      return;
+    }
+    if (selectedAudioClipId) {
+      handleDeleteAudioClip(selectedAudioClipId);
+      return;
+    }
+    showToast(
+      t(
+        'Select any clip on the timeline first to delete it.',
+        'ڈیلیٹ کرنے کے لیے پہلے ٹائم لائن سے کوئی کلپ منتخب کریں۔'
+      )
     );
   };
 
@@ -585,54 +1378,50 @@ export default function App() {
     addObjectToScene(found, normX, normY);
   };
 
-  // Add a custom image element imported from the user's linked stock folder onto Stage & Timeline
-  const handleImportCustomElement = (payload: ImportedElementPayload) => {
-    const selected = items.find((i) => i.instanceId === selectedInstanceId);
+  // Add a custom image element imported from the user's linked stock folder or computer directly onto Stage & Timeline
+  // Always places it at the current playhead on a free overlay track as a regular movable/resizable canvas element (NEVER as a background)
+  const handleImportCustomElement = (
+    payload: ImportedElementPayload,
+    dropPos?: { x: number; y: number }
+  ) => {
     const clipDur = 4.0;
-
-    let targetTrackIndex = 0;
-    let startTime = Number(currentTime.toFixed(1));
-
-    if (appendSequentially) {
-      targetTrackIndex = selected ? selected.trackIndex || 0 : 0;
-      const clipsOnSameLine = items.filter(
-        (i) => (i.trackIndex || 0) === targetTrackIndex
-      );
-      if (clipsOnSameLine.length > 0) {
-        const latestEnd = Math.max(...clipsOnSameLine.map((i) => i.endTime));
-        startTime = Number(latestEnd.toFixed(1));
-      } else {
-        startTime = 0;
-      }
-    } else {
-      const maxUsedTrack =
-        items.length > 0
-          ? Math.max(...items.map((i) => i.trackIndex || 0))
-          : -1;
-      targetTrackIndex = maxUsedTrack + 1;
-      if (targetTrackIndex + 1 > trackCount) {
-        setTrackCount(targetTrackIndex + 1);
-      }
-    }
-
+    const startTime = Number(Math.max(0, currentTimeRef.current).toFixed(1));
     const endTime = Number((startTime + clipDur).toFixed(1));
-    if (endTime > totalDuration) {
-      setTotalDuration(Math.ceil(endTime + 2));
+    const newInstanceId = `el-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+
+    const currentItems = itemsRef.current;
+    // Find the first track (starting at 0) with no clip overlapping [startTime, endTime]
+    let freeTrack = 0;
+    while (
+      currentItems.some(
+        (it) =>
+          (it.trackIndex || 0) === freeTrack &&
+          it.startTime < endTime - 0.05 &&
+          it.endTime > startTime + 0.05
+      )
+    ) {
+      freeTrack += 1;
     }
 
-    const countOffset = (items.length % 5) * 0.08 - 0.16;
-    const normX = Math.max(0.18, Math.min(0.82, 0.5 + countOffset));
-    const normY = Math.max(0.22, Math.min(0.78, 0.52 + countOffset * 0.6));
+    const customCount = currentItems.filter((i) => Boolean(i.customImageUrl)).length;
+    const staggerX = ((customCount % 5) - 2) * 0.045;
+    const staggerY = ((customCount % 3) - 1) * 0.035;
+    const normX = dropPos
+      ? Math.max(0.08, Math.min(0.92, dropPos.x))
+      : Math.max(0.2, Math.min(0.8, 0.5 + staggerX));
+    const normY = dropPos
+      ? Math.max(0.08, Math.min(0.92, dropPos.y))
+      : Math.max(0.2, Math.min(0.8, 0.5 + staggerY));
 
     const newItem: CanvasSceneItem = {
-      instanceId: `el-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      instanceId: newInstanceId,
       objectId: 'custom-image-element',
       label: payload.name,
       urduLabel: payload.name,
-      trackIndex: targetTrackIndex,
-      x: normX,
-      y: normY,
-      scale: 1.4,
+      trackIndex: freeTrack,
+      x: Number(normX.toFixed(3)),
+      y: Number(normY.toFixed(3)),
+      scale: 1.6,
       rotation: 0,
       flipX: false,
       strokeColor: '#F8FAFC',
@@ -650,17 +1439,59 @@ export default function App() {
       endTime,
     };
 
+    itemsRef.current = [...currentItems, newItem];
     setItems((prev) => [...prev, newItem]);
-    setSelectedInstanceId(newItem.instanceId);
+    setTrackCount((tc) => Math.max(tc, freeTrack + 1));
+
+    if (endTime > totalDuration) {
+      setTotalDuration(Math.ceil(endTime + 2));
+    }
+
+    setSelectedInstanceId(newInstanceId);
+    setRightPanelTab('inspector');
     if (canvasWorkspaceView !== 'stage') {
       setCanvasWorkspaceView('stage');
     }
     showToast(
       t(
-        `Imported "${payload.name}" onto Line ${targetTrackIndex + 1} (${startTime.toFixed(1)}s–${endTime.toFixed(1)}s)`,
-        `"${payload.name}" لائن ${targetTrackIndex + 1} پر امپورٹ ہو گیا (${startTime.toFixed(1)}s–${endTime.toFixed(1)}s)`
+        `Added image element "${payload.name}" onto Stage at ${startTime.toFixed(1)}s (Line ${freeTrack + 1})`,
+        `امیج ایلیمنٹ "${payload.name}" اسٹیج پر ${startTime.toFixed(1)}s پر شامل ہو گیا`
       )
     );
+  };
+
+  // Dropping an image file directly onto the Stage adds it as a regular movable image element (NOT a background)
+  const handleDropImageElementFile = async (
+    file: File,
+    normX: number,
+    normY: number
+  ) => {
+    try {
+      const mimeType = inferImageMimeType(file.name, file.type);
+      const buffer = await file.arrayBuffer();
+      const safeBlob = new Blob([buffer], { type: mimeType });
+      const dims = await measureImageBlob(safeBlob);
+      let imageUrl: string;
+      try {
+        imageUrl = await blobToDataUrl(safeBlob);
+      } catch {
+        imageUrl = URL.createObjectURL(safeBlob);
+      }
+      handleImportCustomElement(
+        {
+          name: cleanElementDisplayName(file.name),
+          fileName: file.name,
+          imageUrl,
+          aspectRatio: dims.height > 0 ? dims.width / dims.height : 1,
+          bgRemoved: false,
+        },
+        { x: normX, y: normY }
+      );
+    } catch {
+      showToast(
+        t('Could not load dropped image file.', 'ڈراپ کی گئی امیج لوڈ نہیں ہو سکی۔')
+      );
+    }
   };
 
   const handleUpdateItem = (id: string, patch: Partial<CanvasSceneItem>) => {
@@ -1338,6 +2169,37 @@ export default function App() {
     );
   };
 
+  // Helper to append a decoded AudioTrackData as a splittable AudioClipItem onto the Voiceover Track
+  const appendAudioTrackClip = (track: AudioTrackData): AudioClipItem => {
+    let createdClip!: AudioClipItem;
+    setAudioClips((prev) => {
+      const startTime =
+        prev.length > 0
+          ? Number(Math.max(...prev.map((a) => a.endTime)).toFixed(2))
+          : 0;
+      const endTime = Number((startTime + track.duration).toFixed(2));
+      const clip: AudioClipItem = {
+        id: `aud-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        name: track.name,
+        url: track.url,
+        startTime,
+        endTime,
+        mediaOffset: 0,
+        sourceDuration: track.duration,
+        waveformPeaks: track.waveformPeaks,
+        volume: 1,
+        muted: false,
+      };
+      createdClip = clip;
+      if (endTime > totalDuration) {
+        setTotalDuration(Math.ceil(endTime));
+      }
+      setSelectedAudioClipId(clip.id);
+      return [...prev, clip];
+    });
+    return createdClip;
+  };
+
   // Import Voiceover File from Laptop / PC
   const handleImportAudioFile = async (file: File) => {
     try {
@@ -1348,16 +2210,11 @@ export default function App() {
         )
       );
       const track = await decodeAudioFileToTrack(file);
-      setAudioTrack(track);
-      if (track.duration > totalDuration) {
-        setTotalDuration(Math.ceil(track.duration));
-      }
-      currentTimeRef.current = 0;
-      setCurrentTime(0);
+      appendAudioTrackClip(track);
       showToast(
         t(
-          `Voice imported: "${track.name}" (${track.duration}s) — Waveform synced below`,
-          `آواز امپورٹ ہو گئی: "${track.name}" (${track.duration}s) — نیچے ویو فارم سنک ہے`
+          `Voice imported: "${track.name}" (${track.duration}s) — Cut/Split ready below`,
+          `آواز امپورٹ ہو گئی: "${track.name}" (${track.duration}s) — نیچے کٹ اور ایڈٹ کے لیے تیار ہے`
         )
       );
     } catch {
@@ -1373,8 +2230,7 @@ export default function App() {
   // Load Sample Synthesized Story Voiceover
   const handleLoadDemoVoice = async () => {
     const demo = await createDemoVoiceoverTrack();
-    setAudioTrack(demo);
-    setTotalDuration(Math.max(totalDuration, demo.duration));
+    appendAudioTrackClip(demo);
     showToast(
       t(
         'Loaded 12s Sample Voiceover Track with waveform peaks',
@@ -1407,10 +2263,7 @@ export default function App() {
           blob,
           'Laptop_Mic_Voiceover.webm'
         );
-        setAudioTrack(track);
-        if (track.duration > totalDuration) {
-          setTotalDuration(Math.ceil(track.duration));
-        }
+        appendAudioTrackClip(track);
         showToast(
           t(
             `Recorded ${track.duration}s voiceover to timeline!`,
@@ -1707,8 +2560,10 @@ export default function App() {
             projectName: finalName,
             items,
             backgroundClips,
+            videoClips,
             cameraClips,
-            audioTrack,
+            audioClips,
+            audioTrack: null,
             flowActors,
             aspectRatio,
             defaultSketchStyle,
@@ -1721,7 +2576,9 @@ export default function App() {
             canvasWorkspaceView,
             selectedInstanceId,
             selectedBgClipId,
+            selectedVideoClipId,
             selectedCameraClipId,
+            selectedAudioClipId,
             selectedFlowActorId,
             selectedFlowStepId,
           },
@@ -1747,13 +2604,11 @@ export default function App() {
     }
   };
 
-  // Import a saved SketchMotion JSON project file and restore every visual, timeline, background, audio & Flow Studio actor
+  // Import a saved SketchMotion JSON project file and restore every visual, timeline, video, background, audio & Flow Studio actor
   const handleImportProjectJson = async (file: File) => {
     try {
       setIsPlaying(false);
-      if (audioElementRef.current) {
-        audioElementRef.current.pause();
-      }
+      pauseAllAudioClips();
       const restored = await importProjectFromJsonFile(file);
 
       if (restored.projectName) {
@@ -1761,8 +2616,9 @@ export default function App() {
       }
       setItems(restored.items);
       setBackgroundClips(restored.backgroundClips);
+      setVideoClips(restored.videoClips || []);
       setCameraClips(restored.cameraClips);
-      setAudioTrack(restored.audioTrack);
+      setAudioClips(restored.audioClips || []);
       setFlowActors(
         restored.flowActors.length > 0
           ? restored.flowActors
@@ -1780,14 +2636,18 @@ export default function App() {
       setCanvasWorkspaceView(restored.canvasWorkspaceView);
       setSelectedInstanceId(restored.selectedInstanceId);
       setSelectedBgClipId(restored.selectedBgClipId);
+      setSelectedVideoClipId(restored.selectedVideoClipId || null);
       setSelectedCameraClipId(restored.selectedCameraClipId);
+      setSelectedAudioClipId(restored.selectedAudioClipId || null);
       setSelectedFlowActorId(restored.selectedFlowActorId);
       setSelectedFlowStepId(restored.selectedFlowStepId);
 
+      const loadedVideosCount = restored.videoClips?.length || 0;
+      const loadedAudioCount = restored.audioClips?.length || 0;
       showToast(
         t(
-          `Loaded "${restored.projectName}": ${restored.items.length} visuals, ${restored.backgroundClips.length} backgrounds${restored.audioTrack ? ', voiceover' : ''} restored!`,
-          `"${restored.projectName}" لوڈ ہو گیا: ${restored.items.length} ویژولز، ${restored.backgroundClips.length} بیک گراؤنڈز${restored.audioTrack ? ' اور وائس اوور' : ''} بحال!`
+          `Loaded "${restored.projectName}": ${restored.items.length} visuals, ${loadedVideosCount} videos, ${restored.backgroundClips.length} backgrounds${loadedAudioCount > 0 ? `, ${loadedAudioCount} audio` : ''} restored!`,
+          `"${restored.projectName}" لوڈ ہو گیا: ${restored.items.length} ویژولز، ${loadedVideosCount} ویڈیوز، ${restored.backgroundClips.length} بیک گراؤنڈز${loadedAudioCount > 0 ? ` اور ${loadedAudioCount} آڈیو` : ''} بحال!`
         )
       );
     } catch {
@@ -1800,16 +2660,44 @@ export default function App() {
     }
   };
 
-  // Ctrl+S / Cmd+S shortcut opens Save Project Name dialog (Enter confirms save)
+  // Keyboard shortcuts: Ctrl+S Save, S = Split/Cut at playhead, Delete/Backspace = Delete selected clip, Escape = Close modal
   const openSaveModalRef = useRef(handleOpenSaveProjectModal);
   openSaveModalRef.current = handleOpenSaveProjectModal;
+  const splitSelectedRef = useRef(handleSplitSelectedAtPlayhead);
+  splitSelectedRef.current = handleSplitSelectedAtPlayhead;
+  const deleteSelectedRef = useRef(handleDeleteSelectedClip);
+  deleteSelectedRef.current = handleDeleteSelectedClip;
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isTypingField =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault();
         openSaveModalRef.current();
       } else if (e.key === 'Escape') {
         setIsSaveProjectModalOpen(false);
+      } else if (
+        !isTypingField &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        e.key.toLowerCase() === 's'
+      ) {
+        e.preventDefault();
+        splitSelectedRef.current();
+      } else if (
+        !isTypingField &&
+        (e.key === 'Delete' || e.key === 'Backspace')
+      ) {
+        e.preventDefault();
+        deleteSelectedRef.current();
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -1973,16 +2861,6 @@ export default function App() {
 
   return (
     <div className="h-screen w-screen flex flex-col bg-[#080C14] text-slate-100 overflow-hidden">
-      {/* Hidden Audio Element for Voiceover Sync */}
-      {audioTrack && (
-        <audio
-          ref={audioElementRef}
-          src={audioTrack.url}
-          preload="auto"
-          className="hidden"
-        />
-      )}
-
       {/* Hidden File Input for Top Nav Voice Import */}
       <input
         ref={headerVoiceInputRef}
@@ -1991,6 +2869,21 @@ export default function App() {
         onChange={(e) => {
           const f = e.target.files?.[0];
           if (f) handleImportAudioFile(f);
+          e.target.value = '';
+        }}
+        className="hidden"
+      />
+
+      {/* Hidden File Input for Top Nav Video Import */}
+      <input
+        ref={headerVideoInputRef}
+        type="file"
+        accept="video/*,.mp4,.webm,.mov,.m4v,.ogv,.mkv"
+        multiple
+        onChange={(e) => {
+          if (e.target.files && e.target.files.length > 0) {
+            handleAddVideoFiles(e.target.files);
+          }
           e.target.value = '';
         }}
         className="hidden"
@@ -2056,6 +2949,12 @@ export default function App() {
             }`}
           >
             {t('YouTube Shorts (9:16)', 'یوٹیوب شارٹس (9:16)')}
+          </button>
+          <button
+            onClick={() => headerVideoInputRef.current?.click()}
+            className="hover:text-white text-teal-300 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            {t('+ Import Video', '+ ویڈیو امپورٹ')}
           </button>
           <button
             onClick={() => headerBgInputRef.current?.click()}
@@ -2236,6 +3135,13 @@ export default function App() {
               {canvasWorkspaceView === 'stage' && (
                 <>
                   <button
+                    onClick={() => headerVideoInputRef.current?.click()}
+                    className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-teal-600/25 hover:bg-teal-600/40 border border-teal-500/40 text-teal-200 font-medium cursor-pointer transition-colors whitespace-nowrap"
+                  >
+                    <Film className="w-3.5 h-3.5 text-teal-400" />
+                    <span>{t('+ Video', '+ ویڈیو')}</span>
+                  </button>
+                  <button
                     onClick={() => headerBgInputRef.current?.click()}
                     className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-indigo-600/25 hover:bg-indigo-600/40 border border-indigo-500/40 text-indigo-200 font-medium cursor-pointer transition-colors whitespace-nowrap"
                   >
@@ -2342,14 +3248,16 @@ export default function App() {
             <StageViewport
               items={items}
               backgroundClips={backgroundClips}
+              videoClips={videoClips}
               cameraClips={cameraClips}
               selectedInstanceId={selectedInstanceId}
-              onSelectInstance={setSelectedInstanceId}
+              onSelectInstance={selectOnlyInstance}
               onUpdateItem={handleUpdateItem}
               onDuplicateItem={handleDuplicateItem}
               onDeleteItem={handleDeleteItem}
               onDropNewObject={handleDropNewObject}
-              onDropBackgroundFile={(file) => handleAddBackgroundFiles([file])}
+              onDropImageElementFile={handleDropImageElementFile}
+              onDropVideoFile={(files) => handleAddVideoFiles(files)}
               onMountDriverToVehicle={handleMountDriverToVehicle}
               onDismountDriver={handleDismountDriver}
               onQuickPairWithNew={handleQuickPairWithNew}
@@ -2357,6 +3265,7 @@ export default function App() {
               currentTime={currentTime}
               currentTimeRef={currentTimeRef}
               isPlaying={isPlaying}
+              isMuted={isMuted}
               isExportingVideo={isExportingVideo}
               backgroundConfig={backgroundConfig}
               showAllWhenPaused={showAllWhenPaused}
@@ -2365,11 +3274,11 @@ export default function App() {
           )}
         </main>
 
-        {/* Right: Screen Size, Camera Movement Manager, Timeline Background Manager, Object Size, Color/No-Color & Multi-Copy Inspector */}
+        {/* Right: Screen Size, Camera Movement Manager, Timeline Video & Background Manager, Object Size, Color/No-Color & Multi-Copy Inspector */}
         <InspectorPanel
           selectedItem={selectedItem}
           allItems={items}
-          onSelectInstance={setSelectedInstanceId}
+          onSelectInstance={selectOnlyInstance}
           onUpdateItem={handleUpdateItem}
           onQuickAddStickman={handleQuickAddStickman}
           onOpenSubCanvasForItem={handleOpenSubCanvasForItem}
@@ -2383,14 +3292,21 @@ export default function App() {
           onApplyStyleToAll={handleApplyStyleToAll}
           backgroundClips={backgroundClips}
           selectedBgClipId={selectedBgClipId}
-          onSelectBgClip={setSelectedBgClipId}
+          onSelectBgClip={selectOnlyBg}
           onAddBackgroundFiles={(files) => handleAddBackgroundFiles(files)}
           onReplaceBackgroundFile={handleReplaceBackgroundFile}
           onUpdateBackgroundClip={handleUpdateBackgroundClip}
           onDeleteBackgroundClip={handleDeleteBackgroundClip}
+          videoClips={videoClips}
+          selectedVideoClipId={selectedVideoClipId}
+          onSelectVideoClip={selectOnlyVideo}
+          onAddVideoFiles={(files) => handleAddVideoFiles(files)}
+          onUpdateVideoClip={handleUpdateVideoClip}
+          onDeleteVideoClip={handleDeleteVideoClip}
+          onSplitVideoClip={handleSplitVideoClip}
           cameraClips={cameraClips}
           selectedCameraClipId={selectedCameraClipId}
-          onSelectCameraClip={setSelectedCameraClipId}
+          onSelectCameraClip={selectOnlyCamera}
           onAddCameraClip={handleAddCameraClip}
           onUpdateCameraClip={handleUpdateCameraClip}
           onDeleteCameraClip={handleDeleteCameraClip}
@@ -2418,22 +3334,31 @@ export default function App() {
         />
       </div>
 
-      {/* Bottom: Multi-Lane Sequential & Layered Timeline + Camera Track + Background Track + Voiceover Waveform Panel */}
+      {/* Bottom: Multi-Lane Sequential & Layered Timeline + Camera + Video + Background + Voiceover with Universal Cut & Delete */}
       <TimelinePanel
         items={items}
         backgroundClips={backgroundClips}
         selectedBgClipId={selectedBgClipId}
-        onSelectBgClip={setSelectedBgClipId}
+        onSelectBgClip={selectOnlyBg}
         onAddBackgroundFiles={(files) => handleAddBackgroundFiles(files)}
         onReplaceBackgroundFile={handleReplaceBackgroundFile}
         onUpdateBackgroundClip={handleUpdateBackgroundClip}
         onDeleteBackgroundClip={handleDeleteBackgroundClip}
+        onSplitBackgroundClip={handleSplitBackgroundClip}
+        videoClips={videoClips}
+        selectedVideoClipId={selectedVideoClipId}
+        onSelectVideoClip={selectOnlyVideo}
+        onAddVideoFiles={(files) => handleAddVideoFiles(files)}
+        onUpdateVideoClip={handleUpdateVideoClip}
+        onDeleteVideoClip={handleDeleteVideoClip}
+        onSplitVideoClip={handleSplitVideoClip}
         cameraClips={cameraClips}
         selectedCameraClipId={selectedCameraClipId}
-        onSelectCameraClip={setSelectedCameraClipId}
+        onSelectCameraClip={selectOnlyCamera}
         onAddCameraClip={handleAddCameraClip}
         onUpdateCameraClip={handleUpdateCameraClip}
         onDeleteCameraClip={handleDeleteCameraClip}
+        onSplitCameraClip={handleSplitCameraClip}
         trackCount={trackCount}
         onAddTrackLine={() => {
           setTrackCount((prev) => prev + 1);
@@ -2445,9 +3370,10 @@ export default function App() {
           );
         }}
         selectedInstanceId={selectedInstanceId}
-        onSelectInstance={setSelectedInstanceId}
+        onSelectInstance={selectOnlyInstance}
         onUpdateItem={handleUpdateItem}
         onDeleteItem={handleDeleteItem}
+        onSplitItem={handleSplitItem}
         onSequenceChainAllSameTrack={handleSequenceChainAllSameTrack}
         onStackSeparateTracks={handleStackSeparateTracks}
         currentTime={currentTime}
@@ -2457,12 +3383,7 @@ export default function App() {
           const clamped = Math.max(0, Math.min(lastAnimationEnd, time));
           currentTimeRef.current = clamped;
           setCurrentTime(clamped);
-          if (audioElementRef.current && audioTrack) {
-            audioElementRef.current.currentTime = Math.min(
-              audioTrack.duration,
-              clamped
-            );
-          }
+          syncAllAudioClipsAtTime(clamped, isPlaying);
         }}
         onChangeTotalDuration={setTotalDuration}
         isPlaying={isPlaying}
@@ -2471,9 +3392,7 @@ export default function App() {
             if (!prev && currentTimeRef.current >= lastAnimationEnd - 0.02) {
               currentTimeRef.current = 0;
               setCurrentTime(0);
-              if (audioElementRef.current) {
-                audioElementRef.current.currentTime = 0;
-              }
+              syncAllAudioClipsAtTime(0, false);
             }
             return !prev;
           });
@@ -2482,20 +3401,21 @@ export default function App() {
           setIsPlaying(false);
           currentTimeRef.current = 0;
           setCurrentTime(0);
-          if (audioElementRef.current) {
-            audioElementRef.current.pause();
-            audioElementRef.current.currentTime = 0;
-          }
+          pauseAllAudioClips();
+          syncAllAudioClipsAtTime(0, false);
         }}
-        audioTrack={audioTrack}
+        audioClips={audioClips}
+        selectedAudioClipId={selectedAudioClipId}
+        onSelectAudioClip={selectOnlyAudio}
         onImportAudioFile={handleImportAudioFile}
         onLoadDemoVoice={handleLoadDemoVoice}
-        onRemoveAudio={() => {
-          setAudioTrack(null);
-          showToast(
-            t('Voiceover track removed', 'وائس اوور ٹریک ہٹا دیا گیا')
-          );
-        }}
+        onUpdateAudioClip={handleUpdateAudioClip}
+        onDeleteAudioClip={handleDeleteAudioClip}
+        onSplitAudioClip={handleSplitAudioClip}
+        onRemoveAllAudio={handleRemoveAllAudio}
+        onSplitSelectedAtPlayhead={handleSplitSelectedAtPlayhead}
+        onSplitAllAtPlayhead={handleSplitAllAtPlayhead}
+        onDeleteSelectedClip={handleDeleteSelectedClip}
         isMuted={isMuted}
         onToggleMute={() => setIsMuted((prev) => !prev)}
         isRecordingMic={isRecordingMic}

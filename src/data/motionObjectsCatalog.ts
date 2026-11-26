@@ -1,13 +1,15 @@
 import { MotionObjectDefinition, MotionPreset, ObjectCategory } from '../types/studio';
 import { CHARACTER_POSES_CATALOG } from './characterPosesCatalog';
 import { TECH_HISTORY_CATALOG } from './techHistoryCatalog';
+import { COLA_WARS_CATALOG } from './colaWarsCatalog';
 
 export const MOTION_OBJECT_CATEGORIES: {
   id: ObjectCategory;
   label: string;
   urduLabel: string;
 }[] = [
-  { id: 'all', label: 'All (1160)', urduLabel: 'تمام آبجیکٹس اور پوزیز' },
+  { id: 'all', label: 'All (1191)', urduLabel: 'تمام آبجیکٹس اور پوزیز (1191)' },
+  { id: 'cola_wars_pack', label: '★ Cola Wars Story Pack (31)', urduLabel: '★ کولا وارز اسٹوری پیک (31)' },
   { id: 'tech_history_pack', label: '★ Apple & Tech History (242)', urduLabel: 'ایپل، اسٹیو جابز اور ٹیکنالوجی اسٹوری (242)' },
   { id: 'stickman_studio', label: '★ Stickmen Section (60)', urduLabel: 'اسپیکشل اسٹک مین سیکشن (سفید)' },
   { id: 'finance_business', label: '★ Finance & Money (20)', urduLabel: 'پیسے، بینک اور مالیاتی گرافکس' },
@@ -724,6 +726,7 @@ const FINANCE_BUSINESS_LIST: CompactItem[] = [
 ];
 
 export const MOTION_OBJECTS_CATALOG: MotionObjectDefinition[] = [
+  ...COLA_WARS_CATALOG,
   ...TECH_HISTORY_CATALOG,
   ...buildCategory('stickman_studio', STICKMEN_STUDIO_LIST),
   ...buildCategory('finance_business', FINANCE_BUSINESS_LIST),

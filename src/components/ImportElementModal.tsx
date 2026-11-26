@@ -21,11 +21,17 @@ import {
 import { useLanguage } from '../context/LanguageContext';
 import {
   addExtraFilesToVault,
+  blobToDataUrl,
+  canUseNativeDirectoryPicker,
+  cleanElementDisplayName,
   clearLinkedFolderVault,
   deleteVaultElement,
   ElementVaultState,
+  inferImageMimeType,
+  isSupportedImageFile,
   linkFolderFromFileList,
   loadElementVault,
+  measureImageBlob,
   putVaultElements,
   removeBackgroundFromImageBlob,
   saveLinkedFolderConfig,
@@ -77,6 +83,7 @@ export const ImportElementModal: React.FC<ImportElementModalProps> = ({
 
   const folderPickerInputRef = useRef<HTMLInputElement | null>(null);
   const extraFilesInputRef = useRef<HTMLInputElement | null>(null);
+  const directStageInputRef = useRef<HTMLInputElement | null>(null);
   const pathInputRef = useRef<HTMLInputElement | null>(null);
 
   // Manage object URLs for card previews cleanly without leaking memory
@@ -223,8 +230,13 @@ export const ImportElementModal: React.FC<ImportElementModalProps> = ({
     });
   }, [vault.elements, activeSubfolder, onlyTransparent, searchQuery]);
 
-  // Link a computer folder (tries native live File System Access API first, transparently falls back to OS webkitdirectory picker)
+  // Link a computer folder (tries native live File System Access API when top-level; synchronously opens OS folder picker inside iframes so browser never blocks user gesture!)
   const handleLinkComputerFolder = async () => {
+    if (!canUseNativeDirectoryPicker()) {
+      folderPickerInputRef.current?.click();
+      return;
+    }
+
     setIsSyncing(true);
     try {
       const res = await tryLinkNativeDirectory(folderPathInput);
@@ -240,8 +252,8 @@ export const ImportElementModal: React.FC<ImportElementModalProps> = ({
         );
         showNotice(
           t(
-            `Folder saved & linked: "${res.state.config?.folderName}" (${res.state.elements.length} items ready)`,
-            `فولڈر سیو اور لنک ہو گیا: "${res.state.config?.folderName}" (${res.state.elements.length} آئٹمز تیار)`
+            `Folder linked: "${res.state.config?.folderName}" (${res.state.elements.length} items) — click any image below to add it to your project!`,
+            `فولڈر لنک ہو گیا: "${res.state.config?.folderName}" (${res.state.elements.length} آئٹمز) — پروجیکٹ میں شامل کرنے کے لیے کسی بھی تصویر پر کلک کریں!`
           )
         );
         return;
@@ -274,8 +286,8 @@ export const ImportElementModal: React.FC<ImportElementModalProps> = ({
       );
       showNotice(
         t(
-          `Folder saved & linked: "${nextState.config?.folderName}" (${nextState.elements.length} items ready)`,
-          `فولڈر سیو اور لنک ہو گیا: "${nextState.config?.folderName}" (${nextState.elements.length} آئٹمز تیار)`
+          `Folder linked: "${nextState.config?.folderName}" (${nextState.elements.length} items) — click any image below to add it to your project!`,
+          `فولڈر لنک ہو گیا: "${nextState.config?.folderName}" (${nextState.elements.length} آئٹمز) — پروجیکٹ میں شامل کرنے کے لیے کسی بھی تصویر پر کلک کریں!`
         )
       );
     } finally {
@@ -460,13 +472,85 @@ export const ImportElementModal: React.FC<ImportElementModalProps> = ({
     showNotice(t('Folder path cleared.', 'فولڈر پاتھ ختم کر دیا گیا۔'));
   };
 
-  // Import selected element directly onto the 2D Stage & Timeline
-  const handlePickElementForStage = (el: StoredElementRecord) => {
+  // Directly upload 1 or more images from computer: saves to linked vault AND immediately places them on the Stage as regular elements (NOT backgrounds!)
+  const handleDirectImportFilesToStage = async (files: FileList | File[]) => {
+    const imageFiles = Array.from(files).filter((f) =>
+      isSupportedImageFile(f.name, f.type)
+    );
+    if (imageFiles.length === 0) return;
+
+    setIsSyncing(true);
+    try {
+      // 1. Place each chosen image straight onto the project stage as a self-contained DataURL element
+      for (const file of imageFiles) {
+        const mime = inferImageMimeType(file.name, file.type);
+        const buf = await file.arrayBuffer();
+        const safeBlob = new Blob([buf], { type: mime });
+        const dims = await measureImageBlob(safeBlob);
+        let stageImageUrl: string;
+        try {
+          stageImageUrl = await blobToDataUrl(safeBlob);
+        } catch {
+          stageImageUrl = URL.createObjectURL(safeBlob);
+        }
+
+        onImportElementToStage({
+          name: cleanElementDisplayName(file.name),
+          fileName: file.name,
+          imageUrl: stageImageUrl,
+          aspectRatio: dims.width > 0 && dims.height > 0 ? dims.width / dims.height : 1,
+          bgRemoved: mime.includes('png') || mime.includes('webp') || mime.includes('svg'),
+        });
+      }
+
+      // 2. Also persist into the linked folder vault in the background so it's reusable anytime
+      const targetSub = activeSubfolder === '__ALL__' ? '' : activeSubfolder;
+      const nextState = await addExtraFilesToVault(
+        imageFiles,
+        targetSub,
+        folderPathInput
+      );
+      setVault(nextState);
+      if (nextState.config?.folderPath) {
+        setFolderPathInput(nextState.config.folderPath);
+      }
+      onFolderStatusChange?.(
+        Boolean(nextState.config),
+        nextState.elements.length,
+        nextState.config?.folderName
+      );
+
+      if (!keepOpenAfterImport) {
+        onClose();
+      } else {
+        showNotice(
+          t(
+            `Added ${imageFiles.length} image(s) directly to your project canvas!`,
+            `${imageFiles.length} تصویر ڈائریکٹ آپ کے پروجیکٹ کینوس پر شامل ہو گئی!`
+          )
+        );
+      }
+    } finally {
+      setIsSyncing(false);
+    }
+  };
+
+  // Import selected element directly onto the 2D Stage & Timeline (as a regular movable/resizable image element, NEVER a background!)
+  const handlePickElementForStage = async (el: StoredElementRecord) => {
     const activeBlob = el.useCutout && el.cutoutBlob ? el.cutoutBlob : el.blob;
-    // Create a dedicated runtime URL owned by the canvas scene item (independent of modal preview lifecycle!)
-    const stageImageUrl = URL.createObjectURL(activeBlob);
-    const aspectRatio =
-      el.width > 0 && el.height > 0 ? el.width / el.height : 1;
+    let stageImageUrl: string;
+    try {
+      // DataURL never gets revoked, never triggers iframe CORS issues, and renders instantaneously in Canvas2D + Timeline + Inspector!
+      stageImageUrl = await blobToDataUrl(activeBlob);
+    } catch {
+      stageImageUrl = URL.createObjectURL(activeBlob);
+    }
+
+    let aspectRatio = el.width > 0 && el.height > 0 ? el.width / el.height : 1;
+    if (!el.width || !el.height) {
+      const dims = await measureImageBlob(activeBlob);
+      aspectRatio = dims.width > 0 && dims.height > 0 ? dims.width / dims.height : 1;
+    }
 
     onImportElementToStage({
       name: el.name,
@@ -506,7 +590,7 @@ export const ImportElementModal: React.FC<ImportElementModalProps> = ({
         className="hidden"
       />
 
-      {/* Hidden Extra Individual Images Selector */}
+      {/* Hidden Extra Individual Images Selector (adds to linked stock folder) */}
       <input
         ref={extraFilesInputRef}
         type="file"
@@ -515,6 +599,21 @@ export const ImportElementModal: React.FC<ImportElementModalProps> = ({
         onChange={(e) => {
           if (e.target.files && e.target.files.length > 0) {
             handleAddExtraImages(e.target.files);
+          }
+          e.target.value = '';
+        }}
+        className="hidden"
+      />
+
+      {/* Hidden Direct-to-Project Image Selector (adds directly onto Canvas Stage as a regular image element!) */}
+      <input
+        ref={directStageInputRef}
+        type="file"
+        multiple
+        accept="image/*,.png,.jpg,.jpeg,.webp,.svg,.gif,.bmp,.avif"
+        onChange={(e) => {
+          if (e.target.files && e.target.files.length > 0) {
+            handleDirectImportFilesToStage(e.target.files);
           }
           e.target.value = '';
         }}
@@ -607,16 +706,16 @@ export const ImportElementModal: React.FC<ImportElementModalProps> = ({
 
                 <button
                   type="button"
-                  onClick={() => extraFilesInputRef.current?.click()}
+                  onClick={() => directStageInputRef.current?.click()}
                   title={t(
-                    'Add extra images into this linked folder',
-                    'اس لنکڈ فولڈر میں مزید تصاویر شامل کریں'
+                    'Pick image(s) from your computer and add them straight onto the project canvas as elements (not background)',
+                    'کمپیوٹر سے تصویر منتخب کر کے ڈائریکٹ پروجیکٹ کینوس پر ایلیمنٹ کے طور پر شامل کریں (بیک گراؤنڈ نہیں)'
                   )}
-                  className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 text-xs font-medium whitespace-nowrap cursor-pointer"
+                  className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-semibold whitespace-nowrap cursor-pointer"
                 >
-                  <Upload className="w-3.5 h-3.5 text-sky-400" />
+                  <Upload className="w-3.5 h-3.5" />
                   <span className="hidden sm:inline">
-                    {t('+ Add Images', '+ تصاویر')}
+                    {t('+ Add Image to Project', '+ تصویر پروجیکٹ میں')}
                   </span>
                 </button>
 
@@ -871,12 +970,12 @@ export const ImportElementModal: React.FC<ImportElementModalProps> = ({
 
                 <button
                   type="button"
-                  onClick={() => extraFilesInputRef.current?.click()}
-                  className="flex items-center gap-2 px-4 py-2.5 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 font-medium text-xs cursor-pointer transition-colors"
+                  onClick={() => directStageInputRef.current?.click()}
+                  className="flex items-center gap-2 px-4 py-2.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold text-xs cursor-pointer transition-colors"
                 >
-                  <Upload className="w-4 h-4 text-sky-400" />
+                  <Upload className="w-4 h-4" />
                   <span>
-                    {t('Or Upload Individual Images', 'یا الگ تصاویر اپ لوڈ کریں')}
+                    {t('Import Image Directly to Project', 'تصویر ڈائریکٹ پروجیکٹ میں شامل کریں')}
                   </span>
                 </button>
               </div>
@@ -947,11 +1046,11 @@ export const ImportElementModal: React.FC<ImportElementModalProps> = ({
                 </button>
                 <button
                   type="button"
-                  onClick={() => extraFilesInputRef.current?.click()}
-                  className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 border border-slate-700 text-slate-200 font-medium text-xs cursor-pointer"
+                  onClick={() => directStageInputRef.current?.click()}
+                  className="flex items-center gap-1.5 px-4 py-2 rounded-lg bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-xs cursor-pointer"
                 >
-                  <Upload className="w-3.5 h-3.5 text-sky-400" />
-                  <span>{t('+ Add Images', '+ تصاویر شامل کریں')}</span>
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>{t('+ Add Image to Project', '+ تصویر پروجیکٹ میں شامل کریں')}</span>
                 </button>
               </div>
             </div>
@@ -1063,7 +1162,7 @@ export const ImportElementModal: React.FC<ImportElementModalProps> = ({
                           className="flex-1 flex items-center justify-center gap-1 px-2 py-1.5 rounded-md bg-amber-500 hover:bg-amber-400 text-slate-950 font-semibold text-[11px] cursor-pointer transition-colors"
                         >
                           <Plus className="w-3 h-3" />
-                          <span>{t('Import', 'امپورٹ')}</span>
+                          <span>{t('Add to Project', 'پروجیکٹ میں شامل')}</span>
                         </button>
 
                         <button

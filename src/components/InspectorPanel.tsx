@@ -30,6 +30,12 @@ import {
   Car,
   Unlink2,
   User,
+  Eraser,
+  Upload,
+  Film,
+  Scissors,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import {
   AspectRatioPreset,
@@ -50,6 +56,7 @@ import {
   StickmanLipStyle,
   StickmanShoeStyle,
   StickmanThickness,
+  VideoClipItem,
 } from '../types/studio';
 import { STICKMAN_BODY_ACTIONS } from '../engine/renderers/renderStickmen';
 import {
@@ -68,6 +75,13 @@ import {
   isDriverCharacterObjectId,
   isVehicleObjectId,
 } from '../engine/vehicleDriverSync';
+import {
+  blobToDataUrl,
+  cleanElementDisplayName,
+  inferImageMimeType,
+  measureImageBlob,
+  removeBackgroundFromImageBlob,
+} from '../engine/elementFolderVault';
 
 const STICKMAN_EXPRESSION_OPTIONS: {
   id: StickmanExpression;
@@ -116,6 +130,13 @@ interface InspectorPanelProps {
     patch: Partial<BackgroundClipItem>
   ) => void;
   onDeleteBackgroundClip: (id: string) => void;
+  videoClips: VideoClipItem[];
+  selectedVideoClipId: string | null;
+  onSelectVideoClip: (id: string | null) => void;
+  onAddVideoFiles: (files: FileList | File[]) => void;
+  onUpdateVideoClip: (id: string, patch: Partial<VideoClipItem>) => void;
+  onDeleteVideoClip: (id: string) => void;
+  onSplitVideoClip: (id: string, cutTime: number) => void;
   cameraClips: CameraClipItem[];
   selectedCameraClipId: string | null;
   onSelectCameraClip: (id: string | null) => void;
@@ -213,6 +234,13 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   onReplaceBackgroundFile,
   onUpdateBackgroundClip,
   onDeleteBackgroundClip,
+  videoClips,
+  selectedVideoClipId,
+  onSelectVideoClip,
+  onAddVideoFiles,
+  onUpdateVideoClip,
+  onDeleteVideoClip,
+  onSplitVideoClip,
   cameraClips,
   selectedCameraClipId,
   onSelectCameraClip,
@@ -241,9 +269,53 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
   const [isMinimized, setIsMinimized] = useState<boolean>(false);
   const bgUploadInputRef = useRef<HTMLInputElement | null>(null);
   const bgReplaceInputRef = useRef<HTMLInputElement | null>(null);
+  const videoUploadInputRef = useRef<HTMLInputElement | null>(null);
+  const customImgReplaceInputRef = useRef<HTMLInputElement | null>(null);
   const [replacingBgId, setReplacingBgId] = useState<string | null>(null);
+  const [isRemovingCustomImgBg, setIsRemovingCustomImgBg] = useState<boolean>(false);
   const [openWardrobeSignal, setOpenWardrobeSignal] = useState<number>(0);
   const [openBodySectionSignal, setOpenBodySectionSignal] = useState<number>(0);
+
+  const handleRemoveCustomElementBg = async () => {
+    if (!selectedItem?.customImageUrl || isRemovingCustomImgBg) return;
+    setIsRemovingCustomImgBg(true);
+    try {
+      const resp = await fetch(selectedItem.customImageUrl);
+      const srcBlob = await resp.blob();
+      const cutoutBlob = await removeBackgroundFromImageBlob(srcBlob, 44);
+      const nextUrl = await blobToDataUrl(cutoutBlob);
+      onUpdateItem(selectedItem.instanceId, {
+        customImageUrl: nextUrl,
+        customImageBgRemoved: true,
+      });
+    } catch {
+      // Keep original image intact if decoding fails
+    } finally {
+      setIsRemovingCustomImgBg(false);
+    }
+  };
+
+  const handleReplaceCustomElementImage = async (file: File) => {
+    if (!selectedItem) return;
+    try {
+      const mimeType = inferImageMimeType(file.name, file.type);
+      const buffer = await file.arrayBuffer();
+      const safeBlob = new Blob([buffer], { type: mimeType });
+      const dims = await measureImageBlob(safeBlob);
+      const nextUrl = await blobToDataUrl(safeBlob);
+      const displayName = cleanElementDisplayName(file.name);
+      onUpdateItem(selectedItem.instanceId, {
+        label: displayName,
+        urduLabel: displayName,
+        customImageUrl: nextUrl,
+        customImageAspect: dims.height > 0 ? dims.width / dims.height : 1,
+        customImageFileName: file.name,
+        customImageBgRemoved: false,
+      });
+    } catch {
+      // Ignore unreadable file
+    }
+  };
 
   React.useEffect(() => {
     if (openFaceSignal > 0) {
@@ -313,7 +385,20 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
 
   return (
     <aside className="w-76 border-l border-slate-800 bg-[#0B0F19] flex flex-col shrink-0 relative z-20">
-      {/* Hidden File Inputs for Background Upload & Replacement */}
+      {/* Hidden File Inputs for Background & Video Upload */}
+      <input
+        ref={videoUploadInputRef}
+        type="file"
+        accept="video/*,.mp4,.webm,.mov,.m4v,.ogv,.mkv"
+        multiple
+        onChange={(e) => {
+          if (e.target.files && e.target.files.length > 0) {
+            onAddVideoFiles(e.target.files);
+          }
+          e.target.value = '';
+        }}
+        className="hidden"
+      />
       <input
         ref={bgUploadInputRef}
         type="file"
@@ -338,6 +423,20 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
             onReplaceBackgroundFile(replacingBgId, f);
           }
           setReplacingBgId(null);
+          e.target.value = '';
+        }}
+        className="hidden"
+      />
+
+      <input
+        ref={customImgReplaceInputRef}
+        type="file"
+        accept="image/*,.png,.jpg,.jpeg,.webp,.svg,.gif"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          if (f) {
+            void handleReplaceCustomElementImage(f);
+          }
           e.target.value = '';
         }}
         className="hidden"
@@ -691,6 +790,247 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
           )}
         </div>
 
+        {/* Dedicated Timeline Imported Video Manager */}
+        <div className="p-4 border-b border-slate-800 bg-teal-950/15 space-y-3">
+          <div className="flex items-center justify-between">
+            <span className="flex items-center gap-1.5 text-xs font-semibold text-teal-300">
+              <Film className="w-3.5 h-3.5 text-teal-400" />
+              <span>{t('Timeline Videos', 'ٹائم لائن ویڈیوز')}</span>
+            </span>
+            <span className="font-mono text-[11px] text-slate-400">
+              {t(`${videoClips.length} clip(s)`, `${videoClips.length} کلپ`)}
+            </span>
+          </div>
+
+          <button
+            onClick={() => videoUploadInputRef.current?.click()}
+            className="w-full py-2 px-3 rounded-lg bg-teal-600 hover:bg-teal-500 text-white text-xs font-semibold flex items-center justify-center gap-1.5 shadow-sm transition-colors cursor-pointer"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>
+              {t('Import Video to Timeline', 'ٹائم لائن میں ویڈیو امپورٹ کریں')}
+            </span>
+          </button>
+
+          {videoClips.length > 0 && (
+            <div className="space-y-2 pt-1">
+              {videoClips.map((vid, idx) => {
+                const isSelected = vid.id === selectedVideoClipId;
+                const canSplitHere =
+                  currentTime > vid.startTime + 0.15 &&
+                  currentTime < vid.endTime - 0.15;
+                return (
+                  <div
+                    key={vid.id}
+                    onClick={() => onSelectVideoClip(vid.id)}
+                    className={`p-2.5 rounded-lg border transition-colors cursor-pointer space-y-2 ${
+                      isSelected
+                        ? 'bg-teal-950/60 border-amber-400'
+                        : 'bg-slate-900/90 border-slate-800 hover:border-teal-500/50'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        {vid.thumbnailUrl ? (
+                          <img
+                            src={vid.thumbnailUrl}
+                            alt={vid.name}
+                            className="w-10 h-7 rounded object-cover border border-white/20 shrink-0"
+                          />
+                        ) : (
+                          <div className="w-10 h-7 rounded bg-teal-950 border border-teal-500/30 flex items-center justify-center shrink-0">
+                            <Film className="w-3.5 h-3.5 text-teal-300" />
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <div className="text-xs font-medium text-white truncate">
+                            {t(`Vid #${idx + 1}:`, `ویڈیو #${idx + 1}:`)} {vid.name}
+                          </div>
+                          <div className="font-mono text-[10px] text-teal-300 tabular-nums">
+                            {vid.startTime.toFixed(1)}s – {vid.endTime.toFixed(1)}s
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onUpdateVideoClip(vid.id, { muted: !vid.muted });
+                          }}
+                          title={
+                            vid.muted
+                              ? t('Unmute Video', 'آواز کھولیں')
+                              : t('Mute Video', 'آواز بند کریں')
+                          }
+                          className={`p-1 rounded cursor-pointer ${
+                            vid.muted
+                              ? 'bg-rose-950/70 text-rose-300'
+                              : 'bg-slate-800 hover:bg-slate-700 text-teal-300'
+                          }`}
+                        >
+                          {vid.muted ? (
+                            <VolumeX className="w-3 h-3" />
+                          ) : (
+                            <Volume2 className="w-3 h-3" />
+                          )}
+                        </button>
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onSplitVideoClip(
+                              vid.id,
+                              canSplitHere
+                                ? currentTime
+                                : (vid.startTime + vid.endTime) / 2
+                            );
+                          }}
+                          title={
+                            canSplitHere
+                              ? t('Cut at Playhead', 'پلے ہیڈ پر کٹ لگائیں')
+                              : t('Cut Video in Half', 'ویڈیو کو درمیان سے کاٹیں')
+                          }
+                          className="p-1 rounded bg-rose-500/20 hover:bg-rose-500 text-rose-200 hover:text-white cursor-pointer"
+                        >
+                          <Scissors className="w-3 h-3" />
+                        </button>
+                        <button
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onDeleteVideoClip(vid.id);
+                          }}
+                          title={t('Delete Video Clip', 'ویڈیو کلپ ڈیلیٹ کریں')}
+                          className="p-1 rounded bg-rose-950/60 hover:bg-rose-600 text-rose-300 hover:text-white cursor-pointer"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      </div>
+                    </div>
+
+                    {isSelected && (
+                      <div className="pt-2 border-t border-slate-800/80 space-y-2">
+                        <div className="grid grid-cols-2 gap-2">
+                          <label className="block">
+                            <span className="text-[10px] text-slate-400 block mb-0.5">
+                              {t('Start Time', 'شروع کا وقت')}
+                            </span>
+                            <input
+                              type="number"
+                              step={0.5}
+                              min={0}
+                              max={Math.max(0, vid.endTime - 0.3)}
+                              value={vid.startTime}
+                              onChange={(e) =>
+                                onUpdateVideoClip(vid.id, {
+                                  startTime: Math.max(
+                                    0,
+                                    Math.min(
+                                      vid.endTime - 0.3,
+                                      Number(e.target.value) || 0
+                                    )
+                                  ),
+                                })
+                              }
+                              className="w-full px-2 py-1 rounded bg-slate-950 border border-slate-700 text-xs font-mono tabular-nums text-white"
+                            />
+                          </label>
+                          <label className="block">
+                            <span className="text-[10px] text-slate-400 block mb-0.5">
+                              {t('End Time', 'ختم کا وقت')}
+                            </span>
+                            <input
+                              type="number"
+                              step={0.5}
+                              min={vid.startTime + 0.3}
+                              value={vid.endTime}
+                              onChange={(e) =>
+                                onUpdateVideoClip(vid.id, {
+                                  endTime: Math.max(
+                                    vid.startTime + 0.3,
+                                    Number(e.target.value) || 1
+                                  ),
+                                })
+                              }
+                              className="w-full px-2 py-1 rounded bg-slate-950 border border-slate-700 text-xs font-mono tabular-nums text-white"
+                            />
+                          </label>
+                        </div>
+
+                        <div className="grid grid-cols-3 gap-1">
+                          {(
+                            [
+                              { id: 'cover', label: t('Cover', 'فل') },
+                              { id: 'contain', label: t('Fit', 'فٹ') },
+                              { id: 'stretch', label: t('Stretch', 'اسٹریچ') },
+                            ] as { id: BackgroundFitMode; label: string }[]
+                          ).map((mode) => (
+                            <button
+                              key={mode.id}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onUpdateVideoClip(vid.id, { fitMode: mode.id });
+                              }}
+                              className={`py-1 rounded text-[10px] font-medium border cursor-pointer ${
+                                vid.fitMode === mode.id
+                                  ? 'bg-teal-600 border-teal-400 text-white'
+                                  : 'bg-slate-950 border-slate-800 text-slate-400 hover:text-white'
+                              }`}
+                            >
+                              {mode.label}
+                            </button>
+                          ))}
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 text-[11px] text-slate-300">
+                          <span>
+                            {t('Opacity:', 'شفافیت:')}{' '}
+                            {Math.round(vid.opacity * 100)}%
+                          </span>
+                          <input
+                            type="range"
+                            min={0.1}
+                            max={1}
+                            step={0.05}
+                            value={vid.opacity}
+                            onChange={(e) =>
+                              onUpdateVideoClip(vid.id, {
+                                opacity: Number(e.target.value),
+                              })
+                            }
+                            className="w-28 accent-teal-400 cursor-pointer"
+                          />
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 text-[11px] text-slate-300">
+                          <span>
+                            {t('Volume:', 'آواز:')}{' '}
+                            {vid.muted ? '0%' : `${Math.round(vid.volume * 100)}%`}
+                          </span>
+                          <input
+                            type="range"
+                            min={0}
+                            max={1}
+                            step={0.05}
+                            value={vid.muted ? 0 : vid.volume}
+                            onChange={(e) => {
+                              const vol = Number(e.target.value);
+                              onUpdateVideoClip(vid.id, {
+                                volume: vol,
+                                muted: vol <= 0.01,
+                              });
+                            }}
+                            className="w-28 accent-teal-400 cursor-pointer"
+                          />
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
         {/* Dedicated Timeline Background Image Manager */}
         <div className="p-4 border-b border-slate-800 bg-indigo-950/10 space-y-3">
           <div className="flex items-center justify-between">
@@ -904,6 +1244,68 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                 </button>
               </div>
             </div>
+
+            {/* Imported Image Element Preview & Quick Controls */}
+            {selectedItem.customImageUrl && (
+              <div className="p-3 rounded-lg bg-violet-500/10 border border-violet-500/35 space-y-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-violet-200 flex items-center gap-1.5">
+                    <ImageIcon className="w-3.5 h-3.5 text-violet-400" />
+                    <span>
+                      {t('Imported Image Element', 'امپورٹڈ امیج ایلیمنٹ')}
+                    </span>
+                  </span>
+                  {selectedItem.customImageBgRemoved && (
+                    <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
+                      {t('BG Removed', 'بیک گراؤنڈ ہٹا دیا')}
+                    </span>
+                  )}
+                </div>
+
+                <div
+                  className="w-full h-24 rounded-md border border-slate-700/80 flex items-center justify-center overflow-hidden p-1.5"
+                  style={{
+                    backgroundImage:
+                      'linear-gradient(45deg, #1e293b 25%, transparent 25%), linear-gradient(-45deg, #1e293b 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #1e293b 75%), linear-gradient(-45deg, transparent 75%, #1e293b 75%)',
+                    backgroundSize: '12px 12px',
+                    backgroundPosition: '0 0, 0 6px, 6px -6px, -6px 0px',
+                    backgroundColor: '#0f172a',
+                  }}
+                >
+                  <img
+                    src={selectedItem.customImageUrl}
+                    alt={selectedItem.label}
+                    className="max-w-full max-h-full object-contain"
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    disabled={isRemovingCustomImgBg}
+                    onClick={() => void handleRemoveCustomElementBg()}
+                    className="flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-md bg-violet-600/30 hover:bg-violet-500/40 border border-violet-400/50 text-violet-100 text-[11px] font-medium transition-colors cursor-pointer disabled:opacity-50"
+                  >
+                    <Eraser className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">
+                      {isRemovingCustomImgBg
+                        ? t('Removing...', 'ہٹایا جا رہا ہے...')
+                        : t('Remove BG', 'بیک گراؤنڈ ہٹائیں')}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => customImgReplaceInputRef.current?.click()}
+                    className="flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 text-[11px] font-medium transition-colors cursor-pointer"
+                  >
+                    <Upload className="w-3.5 h-3.5 shrink-0" />
+                    <span className="truncate">
+                      {t('Replace Image', 'امیج تبدیل کریں')}
+                    </span>
+                  </button>
+                </div>
+              </div>
+            )}
 
             {/* Vehicle + Driver Pairing ("Drive Together") Section */}
             {onMountDriverToVehicle &&

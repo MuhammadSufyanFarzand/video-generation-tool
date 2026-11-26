@@ -27,6 +27,8 @@ import { renderTechHistoryPeopleLocs } from './renderers/renderTechHistoryPeople
 import { renderTechHistoryHardwareProducts } from './renderers/renderTechHistoryHardwareProducts';
 import { renderTechHistorySoftwareFinanceLogos } from './renderers/renderTechHistorySoftwareFinanceLogos';
 import { renderTechHistoryMediaTimelinesConceptsBg } from './renderers/renderTechHistoryMediaTimelinesConceptsBg';
+import { renderColaWarsPack1 } from './renderers/renderColaWarsPack1';
+import { renderColaWarsPack2 } from './renderers/renderColaWarsPack2';
 
 export interface DrawObjectOptions {
   ctx: CanvasRenderingContext2D;
@@ -150,8 +152,10 @@ export function draw2DMotionObject(opts: DrawObjectOptions): void {
     fillAndStroke,
   };
 
-  // Delegate to the bespoke category renderers (1,160 unique ultra-high-res objects)
+  // Delegate to the bespoke category renderers (1,191 unique ultra-high-res objects)
   const handled =
+    renderColaWarsPack1(objectId, params) ||
+    renderColaWarsPack2(objectId, params) ||
     renderTechHistoryPeopleLocs(objectId, params) ||
     renderTechHistoryHardwareProducts(objectId, params) ||
     renderTechHistorySoftwareFinanceLogos(objectId, params) ||

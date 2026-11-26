@@ -2,6 +2,7 @@ export type AspectRatioPreset = '16:9' | '9:16' | '1:1';
 
 export type ObjectCategory =
   | 'all'
+  | 'cola_wars_pack'
   | 'stickman_studio'
   | 'tech_history_pack'
   | 'finance_business'
@@ -458,6 +459,45 @@ export interface AudioTrackData {
   waveformPeaks: number[];
   volume: number;
   isSynthesized?: boolean;
+}
+
+export interface AudioClipItem {
+  id: string;
+  name: string;
+  url: string;
+  /** Timeline start timestamp in seconds */
+  startTime: number;
+  /** Timeline end timestamp in seconds */
+  endTime: number;
+  /** Offset inside the source audio file where this segment begins (seconds) */
+  mediaOffset: number;
+  /** Full natural duration of the source audio file (seconds) */
+  sourceDuration: number;
+  /** Waveform peak samples across the entire source audio file */
+  waveformPeaks: number[];
+  volume: number;
+  muted?: boolean;
+  isSynthesized?: boolean;
+}
+
+export interface VideoClipItem {
+  id: string;
+  name: string;
+  videoUrl: string;
+  /** Timeline start timestamp in seconds */
+  startTime: number;
+  /** Timeline end timestamp in seconds */
+  endTime: number;
+  /** Offset inside the source video file where this segment begins (seconds) */
+  mediaOffset: number;
+  /** Full natural duration of the source video file (seconds) */
+  sourceDuration: number;
+  fitMode: BackgroundFitMode;
+  opacity: number;
+  volume: number;
+  muted: boolean;
+  /** Optional thumbnail preview data URL extracted from the video */
+  thumbnailUrl?: string;
 }
 
 export interface CanvasBackgroundConfig {
