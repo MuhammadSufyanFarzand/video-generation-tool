@@ -20,6 +20,19 @@ export const COLA_WARS_CATALOG: MotionObjectDefinition[] = [
     defaultDuration: 4.5,
   },
   {
+    id: 'cw-pepsi-can-motion',
+    name: 'Pepsi Blue Can (Float, Pop & Roll)',
+    urduName: 'پیپسی بلیو کین (تیرنا، ڈھکن کھلنا اور لڑھکنا)',
+    category: 'cola_wars_pack',
+    motionDescription:
+      'Standalone blue Pepsi can floating gently in air, popping open with a fizzy jolt, and rolling on the ground',
+    defaultStrokeColor: '#F8FAFC',
+    defaultAccentColor: '#2563EB',
+    defaultMotionPreset: 'stationary',
+    defaultScale: 1.25,
+    defaultDuration: 4.5,
+  },
+  {
     id: 'cw-pepsi-blue-can',
     name: 'Pepsi Blue Can (Slide & Clash Vibrate)',
     urduName: 'پیپسی بلیو کین (سلائیڈ اور ٹکراؤ وائبریشن)',

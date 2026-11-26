@@ -8,8 +8,8 @@ export const MOTION_OBJECT_CATEGORIES: {
   label: string;
   urduLabel: string;
 }[] = [
-  { id: 'all', label: 'All (1191)', urduLabel: 'تمام آبجیکٹس اور پوزیز (1191)' },
-  { id: 'cola_wars_pack', label: '★ Cola Wars Story Pack (31)', urduLabel: '★ کولا وارز اسٹوری پیک (31)' },
+  { id: 'all', label: 'All (1192)', urduLabel: 'تمام آبجیکٹس اور پوزیز (1192)' },
+  { id: 'cola_wars_pack', label: '★ Cola Wars Story Pack (32)', urduLabel: '★ کولا وارز اسٹوری پیک (32)' },
   { id: 'tech_history_pack', label: '★ Apple & Tech History (242)', urduLabel: 'ایپل، اسٹیو جابز اور ٹیکنالوجی اسٹوری (242)' },
   { id: 'stickman_studio', label: '★ Stickmen Section (60)', urduLabel: 'اسپیکشل اسٹک مین سیکشن (سفید)' },
   { id: 'finance_business', label: '★ Finance & Money (20)', urduLabel: 'پیسے، بینک اور مالیاتی گرافکس' },

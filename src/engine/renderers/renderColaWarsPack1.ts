@@ -275,8 +275,10 @@ export function renderColaWarsPack1(
   const { ctx, t, fillAndStroke, isColorFilled, mainStroke, warmHighlight } = p;
 
   switch (objectId) {
-    // 1. کوکا کولا ریڈ کین: floats up/down, lid pops with a jolt, then drops & rolls on ground
-    case 'cw-coke-red-can': {
+    // 1 & 1b. کوکا کولا ریڈ کین / پیپسی بلیو کین (علیحدہ): floats up/down, lid pops with a jolt, then drops & rolls on ground
+    case 'cw-coke-red-can':
+    case 'cw-pepsi-can-motion': {
+      const isPepsi = objectId === 'cw-pepsi-can-motion';
       const cycle = posMod(t * 0.42, 3); // 0..1 float, 1..2 pop jolt, 2..3 drop & roll
       let tx = 0;
       let ty = 0;
@@ -318,7 +320,12 @@ export function renderColaWarsPack1(
       ctx.save();
       ctx.translate(tx, ty);
       ctx.rotate(rot);
-      drawSodaCan(p, '#DC2626', 'coke-wave', { tabPop });
+      drawSodaCan(
+        p,
+        isPepsi ? '#2563EB' : '#DC2626',
+        isPepsi ? 'pepsi-globe' : 'coke-wave',
+        { tabPop }
+      );
 
       // Fizzy soda spray particles when lid pops
       if (fizzAlpha > 0.02) {
@@ -331,7 +338,11 @@ export function renderColaWarsPack1(
           const py = -34 + Math.sin(ang) * dist;
           ctx.beginPath();
           ctx.arc(px, py, 2.5 - (i % 2) * 0.7, 0, Math.PI * 2);
-          ctx.fillStyle = isColorFilled ? '#FEF08A' : mainStroke;
+          ctx.fillStyle = isColorFilled
+            ? isPepsi
+              ? '#BAE6FD'
+              : '#FEF08A'
+            : mainStroke;
           ctx.fill();
         }
         ctx.restore();
