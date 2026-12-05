@@ -466,6 +466,14 @@ export interface AudioTrackData {
   isSynthesized?: boolean;
 }
 
+export interface VolumeKeyframe {
+  id: string;
+  /** Offset in seconds from the clip's startTime (0 = start of clip) */
+  time: number;
+  /** Volume level from 0.0 (0%) to 1.0 (100%) */
+  volume: number;
+}
+
 export interface AudioClipItem {
   id: string;
   name: string;
@@ -483,6 +491,10 @@ export interface AudioClipItem {
   volume: number;
   muted?: boolean;
   isSynthesized?: boolean;
+  /** Optional volume envelope automation keyframes (relative to startTime) */
+  volumeKeyframes?: VolumeKeyframe[];
+  /** Optional built-in SFX preset id for background voice / sound effects */
+  sfxPresetId?: string;
 }
 
 export interface VideoClipItem {
@@ -503,6 +515,13 @@ export interface VideoClipItem {
   muted: boolean;
   /** Optional thumbnail preview data URL extracted from the video */
   thumbnailUrl?: string;
+  /** Optional natural video dimensions */
+  width?: number;
+  height?: number;
+  /** Optional decoded audio waveform peaks for the Video Audio timeline */
+  audioWaveformPeaks?: number[];
+  /** Time-based volume automation keyframes (relative to startTime) to duck/boost video voice */
+  volumeKeyframes?: VolumeKeyframe[];
 }
 
 export interface CanvasBackgroundConfig {

@@ -58,6 +58,11 @@ import {
   StickmanThickness,
   VideoClipItem,
 } from '../types/studio';
+import {
+  evaluateClipVolumeAtTime,
+  removeVolumeKeyframe,
+  upsertVolumeKeyframe,
+} from '../engine/audioAutomation';
 import { STICKMAN_BODY_ACTIONS } from '../engine/renderers/renderStickmen';
 import {
   STICKMAN_BODY_TYPE_OPTIONS,
@@ -1013,15 +1018,170 @@ export const InspectorPanel: React.FC<InspectorPanelProps> = ({
                             step={0.05}
                             value={vid.muted ? 0 : vid.volume}
                             onChange={(e) => {
-                              const vol = Number(e.target.value);
+                              const raw = Number(e.target.value);
+                              const vol = Number.isFinite(raw)
+                                ? Math.max(0, Math.min(1, raw))
+                                : 1;
                               onUpdateVideoClip(vid.id, {
                                 volume: vol,
-                                muted: vol <= 0.01,
+                                muted: false,
                               });
                             }}
                             className="w-28 accent-teal-400 cursor-pointer"
                           />
                         </div>
+
+                        {/* Specific-Time Video Audio Up / Down Automation Controls */}
+                        {(() => {
+                          const clipDur = Math.max(0.2, vid.endTime - vid.startTime);
+                          const clampedLocalTime = Math.max(
+                            0,
+                            Math.min(clipDur, currentTime - vid.startTime)
+                          );
+                          const liveVolPct = Math.round(
+                            evaluateClipVolumeAtTime(
+                              vid.startTime,
+                              vid.volume,
+                              vid.muted,
+                              vid.volumeKeyframes,
+                              currentTime
+                            ) * 100
+                          );
+                          const kfs = [...(vid.volumeKeyframes || [])].sort(
+                            (a, b) => a.time - b.time
+                          );
+
+                          const setPointAtPlayhead = (targetVol: number) => {
+                            onUpdateVideoClip(vid.id, {
+                              muted: false,
+                              volume: Math.max(vid.volume || 1, 0.05),
+                              volumeKeyframes: upsertVolumeKeyframe(
+                                vid.volumeKeyframes,
+                                clampedLocalTime,
+                                targetVol,
+                                clipDur,
+                                true
+                              ),
+                            });
+                          };
+
+                          return (
+                            <div className="pt-2 mt-1 border-t border-slate-800 space-y-2">
+                              <div className="flex items-center justify-between text-[11px]">
+                                <span className="font-semibold text-teal-300">
+                                  {t(
+                                    'Video Voice Up/Down @ Time',
+                                    'مخصوص وقت پر ویڈیو آواز کم/تیز'
+                                  )}
+                                </span>
+                                <span className="font-mono text-amber-300 tabular-nums">
+                                  {(vid.startTime + clampedLocalTime).toFixed(1)}s ·{' '}
+                                  {liveVolPct}%
+                                </span>
+                              </div>
+
+                              <div className="grid grid-cols-3 gap-1">
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setPointAtPlayhead(0.15);
+                                  }}
+                                  className="py-1 px-1.5 rounded bg-amber-600/25 hover:bg-amber-500 border border-amber-500/40 text-amber-200 hover:text-slate-950 text-[10px] font-semibold cursor-pointer transition-colors"
+                                >
+                                  ↓ {t('Down 15%', 'کم 15%')}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setPointAtPlayhead(1.0);
+                                  }}
+                                  className="py-1 px-1.5 rounded bg-emerald-600/25 hover:bg-emerald-500 border border-emerald-500/40 text-emerald-200 hover:text-slate-950 text-[10px] font-semibold cursor-pointer transition-colors"
+                                >
+                                  ↑ {t('Up 100%', 'تیز 100%')}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setPointAtPlayhead(0);
+                                  }}
+                                  className="py-1 px-1.5 rounded bg-rose-600/25 hover:bg-rose-500 border border-rose-500/40 text-rose-200 hover:text-white text-[10px] font-semibold cursor-pointer transition-colors"
+                                >
+                                  {t('Mute 0%', 'بند 0%')}
+                                </button>
+                              </div>
+
+                              {kfs.length > 0 && (
+                                <div className="space-y-1 max-h-28 overflow-y-auto pr-0.5">
+                                  {kfs.map((kf) => (
+                                    <div
+                                      key={kf.id}
+                                      className="flex items-center justify-between gap-1.5 px-1.5 py-1 rounded bg-slate-950/80 border border-slate-800 text-[10px]"
+                                    >
+                                      <span className="font-mono text-teal-300 tabular-nums shrink-0">
+                                        {(vid.startTime + kf.time).toFixed(1)}s
+                                      </span>
+                                      <input
+                                        type="range"
+                                        min={0}
+                                        max={1}
+                                        step={0.05}
+                                        value={kf.volume}
+                                        onChange={(e) => {
+                                          const raw = Number(e.target.value);
+                                          const nextVol = Number.isFinite(raw)
+                                            ? Math.max(0, Math.min(1, raw))
+                                            : 1;
+                                          onUpdateVideoClip(vid.id, {
+                                            muted: false,
+                                            volumeKeyframes: kfs.map((item) =>
+                                              item.id === kf.id
+                                                ? { ...item, volume: nextVol }
+                                                : item
+                                            ),
+                                          });
+                                        }}
+                                        className="flex-1 accent-amber-400 cursor-pointer"
+                                      />
+                                      <span className="font-mono text-amber-300 w-7 text-right tabular-nums shrink-0">
+                                        {Math.round(kf.volume * 100)}%
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          onUpdateVideoClip(vid.id, {
+                                            volumeKeyframes: removeVolumeKeyframe(
+                                              vid.volumeKeyframes,
+                                              kf.id
+                                            ),
+                                          });
+                                        }}
+                                        className="p-0.5 rounded hover:bg-rose-600 text-slate-400 hover:text-white cursor-pointer"
+                                      >
+                                        <Trash2 className="w-3 h-3" />
+                                      </button>
+                                    </div>
+                                  ))}
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      onUpdateVideoClip(vid.id, {
+                                        volumeKeyframes: [],
+                                      });
+                                    }}
+                                    className="w-full py-1 rounded bg-slate-900 hover:bg-slate-800 border border-slate-700 text-[10px] text-slate-300 hover:text-white cursor-pointer"
+                                  >
+                                    {t('Reset Volume Curve', 'والیوم کرو ری سیٹ کریں')}
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </div>
                     )}
                   </div>

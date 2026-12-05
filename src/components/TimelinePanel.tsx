@@ -22,6 +22,10 @@ import {
   Video,
   Film,
   Scissors,
+  Sparkles,
+  TrendingDown,
+  TrendingUp,
+  AudioWaveform,
 } from 'lucide-react';
 import {
   AudioClipItem,
@@ -30,7 +34,15 @@ import {
   CameraMovePreset,
   CanvasSceneItem,
   VideoClipItem,
+  VolumeKeyframe,
 } from '../types/studio';
+import {
+  evaluateClipVolumeAtTime,
+  evaluateEnvelopeAtLocalTime,
+  removeVolumeKeyframe,
+  upsertVolumeKeyframe,
+} from '../engine/audioAutomation';
+import { BG_SFX_PRESETS, BgSfxPresetId } from '../engine/bgSfxGenerator';
 import { useLanguage } from '../context/LanguageContext';
 
 interface TimelinePanelProps {
@@ -81,11 +93,22 @@ interface TimelinePanelProps {
   selectedAudioClipId: string | null;
   onSelectAudioClip: (id: string | null) => void;
   onImportAudioFile: (file: File) => void;
+  onImportAudioFiles?: (files: FileList | File[]) => void;
+  onOpenImportElementModal?: () => void;
   onLoadDemoVoice: () => void;
   onUpdateAudioClip: (id: string, patch: Partial<AudioClipItem>) => void;
   onDeleteAudioClip: (id: string) => void;
   onSplitAudioClip: (id: string, cutTime: number) => void;
   onRemoveAllAudio: () => void;
+  bgAudioClips: AudioClipItem[];
+  selectedBgAudioClipId: string | null;
+  onSelectBgAudioClip: (id: string | null) => void;
+  onImportBgAudioFiles: (files: FileList | File[]) => void;
+  onAddBuiltInBgSfx: (presetId: BgSfxPresetId) => void;
+  onUpdateBgAudioClip: (id: string, patch: Partial<AudioClipItem>) => void;
+  onDeleteBgAudioClip: (id: string) => void;
+  onSplitBgAudioClip: (id: string, cutTime: number) => void;
+  onRemoveAllBgAudio: () => void;
   onSplitSelectedAtPlayhead: () => void;
   onSplitAllAtPlayhead: () => void;
   onDeleteSelectedClip: () => void;
@@ -143,11 +166,22 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
   selectedAudioClipId,
   onSelectAudioClip,
   onImportAudioFile,
+  onImportAudioFiles,
+  onOpenImportElementModal,
   onLoadDemoVoice,
   onUpdateAudioClip,
   onDeleteAudioClip,
   onSplitAudioClip,
   onRemoveAllAudio,
+  bgAudioClips,
+  selectedBgAudioClipId,
+  onSelectBgAudioClip,
+  onImportBgAudioFiles,
+  onAddBuiltInBgSfx,
+  onUpdateBgAudioClip,
+  onDeleteBgAudioClip,
+  onSplitBgAudioClip,
+  onRemoveAllBgAudio,
   onSplitSelectedAtPlayhead,
   onSplitAllAtPlayhead,
   onDeleteSelectedClip,
@@ -158,10 +192,12 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
 }) => {
   const { isUrdu, t } = useLanguage();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const bgAudioFileInputRef = useRef<HTMLInputElement | null>(null);
   const videoFileInputRef = useRef<HTMLInputElement | null>(null);
   const bgFileInputRef = useRef<HTMLInputElement | null>(null);
   const bgReplaceInputRef = useRef<HTMLInputElement | null>(null);
   const [replacingBgId, setReplacingBgId] = useState<string | null>(null);
+  const [showBgSfxPicker, setShowBgSfxPicker] = useState<boolean>(false);
   const trackAreaRef = useRef<HTMLDivElement | null>(null);
   const rulerLaneRef = useRef<HTMLDivElement | null>(null);
 
@@ -228,6 +264,30 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
     sourceDuration: number;
   } | null>(null);
 
+  // Background Voice / SFX Clip Dragging State
+  const [bgAudioDragState, setBgAudioDragState] = useState<{
+    audioId: string;
+    mode: 'move' | 'trim-start' | 'trim-end';
+    initialX: number;
+    initialStart: number;
+    initialEnd: number;
+    initialMediaOffset: number;
+    sourceDuration: number;
+  } | null>(null);
+
+  // Interactive Video Audio Volume Keyframe Dragging State
+  const [volKfDragState, setVolKfDragState] = useState<{
+    videoId: string;
+    keyframeId: string;
+    clipStart: number;
+    clipDur: number;
+    laneRect: { left: number; width: number; top: number; height: number };
+    liveVolume: number;
+    liveTime: number;
+  } | null>(null);
+  const justDraggedVolKfUntilRef = useRef<number>(0);
+  const lastVolKfCommitNowRef = useRef<number>(0);
+
   // Camera Clip Dragging State
   const [camDragState, setCamDragState] = useState<{
     camId: string;
@@ -242,17 +302,19 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
       selectedBgClipId ||
       selectedVideoClipId ||
       selectedCameraClipId ||
-      selectedAudioClipId
+      selectedAudioClipId ||
+      selectedBgAudioClipId
   );
 
   const clearOtherSelections = (
-    keep: 'item' | 'bg' | 'video' | 'cam' | 'audio'
+    keep: 'item' | 'bg' | 'video' | 'cam' | 'audio' | 'bgAudio'
   ) => {
     if (keep !== 'item') onSelectInstance(null);
     if (keep !== 'bg') onSelectBgClip(null);
     if (keep !== 'video') onSelectVideoClip(null);
     if (keep !== 'cam') onSelectCameraClip(null);
     if (keep !== 'audio') onSelectAudioClip(null);
+    if (keep !== 'bgAudio') onSelectBgAudioClip(null);
   };
 
   // Ensure enough track lanes to display all items' trackIndex
@@ -369,6 +431,8 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
       bgDragState ||
       videoDragState ||
       audioDragState ||
+      bgAudioDragState ||
+      volKfDragState ||
       camDragState ||
       isScrubbingPlayhead
     ) {
@@ -744,6 +808,238 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
     }
   };
 
+  // Background Voice / SFX Clip Pointer Handlers (move, trim with mediaOffset, Razor Cut!)
+  const handleBgAudioClipPointerDown = (
+    e: React.PointerEvent<HTMLDivElement>,
+    aud: AudioClipItem,
+    mode: 'move' | 'trim-start' | 'trim-end'
+  ) => {
+    e.stopPropagation();
+    clearOtherSelections('bgAudio');
+    onSelectBgAudioClip(aud.id);
+    if (cutToolActive && mode === 'move') {
+      const clickSec = clientXToTimelineSeconds(e.clientX);
+      onSplitBgAudioClip(aud.id, clickSec);
+      return;
+    }
+    setBgAudioDragState({
+      audioId: aud.id,
+      mode,
+      initialX: e.clientX,
+      initialStart: aud.startTime,
+      initialEnd: aud.endTime,
+      initialMediaOffset: aud.mediaOffset,
+      sourceDuration: aud.sourceDuration,
+    });
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const handleBgAudioClipPointerMove = (
+    e: React.PointerEvent<HTMLDivElement>
+  ) => {
+    if (!bgAudioDragState) return;
+    const deltaSeconds =
+      ((e.clientX - bgAudioDragState.initialX) / timelinePixelWidth) *
+      totalDuration;
+
+    if (bgAudioDragState.mode === 'move') {
+      const clipLen =
+        bgAudioDragState.initialEnd - bgAudioDragState.initialStart;
+      const nextStart = Math.max(0, bgAudioDragState.initialStart + deltaSeconds);
+      if (nextStart + clipLen > totalDuration) {
+        onChangeTotalDuration(Math.ceil(nextStart + clipLen + 4));
+      }
+      onUpdateBgAudioClip(bgAudioDragState.audioId, {
+        startTime: Number(nextStart.toFixed(1)),
+        endTime: Number((nextStart + clipLen).toFixed(1)),
+      });
+    } else if (bgAudioDragState.mode === 'trim-start') {
+      const minStart = Math.max(
+        0,
+        bgAudioDragState.initialStart - bgAudioDragState.initialMediaOffset
+      );
+      const nextStart = Math.max(
+        minStart,
+        Math.min(
+          bgAudioDragState.initialEnd - 0.3,
+          bgAudioDragState.initialStart + deltaSeconds
+        )
+      );
+      const shift = nextStart - bgAudioDragState.initialStart;
+      const nextOffset = Math.max(
+        0,
+        Math.min(
+          bgAudioDragState.sourceDuration - 0.2,
+          bgAudioDragState.initialMediaOffset + shift
+        )
+      );
+      onUpdateBgAudioClip(bgAudioDragState.audioId, {
+        startTime: Number(nextStart.toFixed(1)),
+        mediaOffset: Number(nextOffset.toFixed(2)),
+      });
+    } else if (bgAudioDragState.mode === 'trim-end') {
+      const maxClipLen = Math.max(
+        0.3,
+        bgAudioDragState.sourceDuration - bgAudioDragState.initialMediaOffset
+      );
+      const nextEnd = Math.max(
+        bgAudioDragState.initialStart + 0.3,
+        Math.min(
+          bgAudioDragState.initialStart + maxClipLen,
+          bgAudioDragState.initialEnd + deltaSeconds
+        )
+      );
+      if (nextEnd > totalDuration) {
+        onChangeTotalDuration(Math.ceil(nextEnd + 4));
+      }
+      onUpdateBgAudioClip(bgAudioDragState.audioId, {
+        endTime: Number(nextEnd.toFixed(1)),
+      });
+    }
+  };
+
+  const handleBgAudioClipPointerUp = (
+    e: React.PointerEvent<HTMLDivElement>
+  ) => {
+    if (bgAudioDragState) {
+      setBgAudioDragState(null);
+      e.currentTarget.releasePointerCapture(e.pointerId);
+    }
+  };
+
+  // Helper: quick-set Video Voice volume at playhead (Down 15% / Up 100% / Mute 0%)
+  const applyQuickVideoVolumeAtPlayhead = (
+    targetVid: VideoClipItem,
+    targetVol: number
+  ) => {
+    const clipDur = Math.max(0.2, targetVid.endTime - targetVid.startTime);
+    const localTime = Math.max(
+      0,
+      Math.min(clipDur, currentTime - targetVid.startTime)
+    );
+    const nextKeyframes = upsertVolumeKeyframe(
+      targetVid.volumeKeyframes,
+      localTime,
+      targetVol,
+      clipDur,
+      true
+    );
+    onUpdateVideoClip(targetVid.id, {
+      muted: false,
+      volume: Math.max(targetVid.volume || 1, 0.05),
+      volumeKeyframes: nextKeyframes,
+    });
+  };
+
+  // Drag handler for moving a Video Audio Volume Keyframe dot up/down (volume) & left/right (time)
+  const handleVolKfPointerDown = (
+    e: React.PointerEvent<HTMLButtonElement>,
+    vid: VideoClipItem,
+    kf: VolumeKeyframe
+  ) => {
+    e.stopPropagation();
+    e.preventDefault();
+    const laneEl = e.currentTarget.closest(
+      '[data-video-vol-lane]'
+    ) as HTMLElement | null;
+    if (!laneEl) return;
+    const rect = laneEl.getBoundingClientRect();
+    const clipDur = Math.max(0.2, vid.endTime - vid.startTime);
+    clearOtherSelections('video');
+    onSelectVideoClip(vid.id);
+    setVolKfDragState({
+      videoId: vid.id,
+      keyframeId: kf.id,
+      clipStart: vid.startTime,
+      clipDur,
+      laneRect: {
+        left: rect.left,
+        width: Math.max(20, rect.width),
+        top: rect.top,
+        height: Math.max(20, rect.height),
+      },
+      liveVolume: kf.volume,
+      liveTime: kf.time,
+    });
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const handleVolKfPointerMove = (
+    e: React.PointerEvent<HTMLButtonElement>,
+    vid: VideoClipItem
+  ) => {
+    if (!volKfDragState || volKfDragState.videoId !== vid.id) return;
+    e.stopPropagation();
+    const { laneRect, clipDur, keyframeId } = volKfDragState;
+    const relX = Math.max(
+      0,
+      Math.min(1, (e.clientX - laneRect.left) / laneRect.width)
+    );
+    const padY = 6;
+    const usableH = Math.max(10, laneRect.height - padY * 2);
+    const relY = Math.max(
+      0,
+      Math.min(1, (e.clientY - (laneRect.top + padY)) / usableH)
+    );
+    const nextVol = Number(Math.max(0, Math.min(1, 1 - relY)).toFixed(2));
+    const nextTime = Number(
+      Math.max(0, Math.min(clipDur, relX * clipDur)).toFixed(2)
+    );
+
+    setVolKfDragState((prev) =>
+      prev ? { ...prev, liveVolume: nextVol, liveTime: nextTime } : null
+    );
+
+    // Throttle parent state updates during drag (~22Hz) so React re-renders never stall video playback!
+    const now = performance.now();
+    if (now - lastVolKfCommitNowRef.current >= 45) {
+      lastVolKfCommitNowRef.current = now;
+      const updated = (vid.volumeKeyframes || [])
+        .map((item) =>
+          item.id === keyframeId
+            ? { ...item, time: nextTime, volume: nextVol }
+            : item
+        )
+        .sort((a, b) => a.time - b.time);
+
+      onUpdateVideoClip(vid.id, {
+        muted: false,
+        volumeKeyframes: updated,
+      });
+    }
+  };
+
+  const handleVolKfPointerUp = (
+    e: React.PointerEvent<HTMLButtonElement>,
+    vid: VideoClipItem
+  ) => {
+    if (volKfDragState) {
+      const { keyframeId, liveTime, liveVolume } = volKfDragState;
+      const finalVol = Number(Math.max(0, Math.min(1, liveVolume)).toFixed(2));
+      const finalTime = Number(Math.max(0, liveTime).toFixed(2));
+      const updated = (vid.volumeKeyframes || [])
+        .map((item) =>
+          item.id === keyframeId
+            ? { ...item, time: finalTime, volume: finalVol }
+            : item
+        )
+        .sort((a, b) => a.time - b.time);
+
+      onUpdateVideoClip(vid.id, {
+        muted: false,
+        volumeKeyframes: updated,
+      });
+
+      justDraggedVolKfUntilRef.current = performance.now() + 260;
+      setVolKfDragState(null);
+      try {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      } catch {
+        // ignore
+      }
+    }
+  };
+
   // Camera Clip Pointer Handlers
   const handleCamClipPointerDown = (
     e: React.PointerEvent<HTMLDivElement>,
@@ -831,14 +1127,37 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
         isResizingPanel ? '' : 'transition-[height] duration-150 ease-out'
       }`}
     >
-      {/* Hidden Laptop Audio File Input */}
+      {/* Hidden Laptop Audio File Input (supports multiple voiceovers!) */}
       <input
         ref={fileInputRef}
         type="file"
-        accept="audio/*,.mp3,.wav,.m4a,.ogg,.webm"
+        accept="audio/*,.mp3,.wav,.m4a,.ogg,.webm,.aac"
+        multiple
         onChange={(e) => {
-          const f = e.target.files?.[0];
-          if (f) onImportAudioFile(f);
+          if (e.target.files && e.target.files.length > 0) {
+            if (onImportAudioFiles) {
+              onImportAudioFiles(e.target.files);
+            } else {
+              Array.from(e.target.files).forEach((f) => onImportAudioFile(f));
+            }
+            if (isMinimized) setIsMinimized(false);
+          }
+          e.target.value = '';
+        }}
+        className="hidden"
+      />
+
+      {/* Hidden Background Voice / Sound Effects (BG SFX) File Input */}
+      <input
+        ref={bgAudioFileInputRef}
+        type="file"
+        accept="audio/*,.mp3,.wav,.m4a,.ogg,.webm,.aac"
+        multiple
+        onChange={(e) => {
+          if (e.target.files && e.target.files.length > 0) {
+            onImportBgAudioFiles(e.target.files);
+            if (isMinimized) setIsMinimized(false);
+          }
           e.target.value = '';
         }}
         className="hidden"
@@ -1275,7 +1594,7 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
           )}
 
           <div
-            style={{ width: `${208 + timelinePixelWidth}px` }}
+            style={{ width: `${208 + timelinePixelWidth + 92}px` }}
             className="min-w-full flex flex-col relative"
           >
             {/* Row 1: Sticky Time Ruler Header */}
@@ -1285,8 +1604,8 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                 <span>{t('TIMELINE TRACKS', 'ٹائم لائن ٹریکس')}</span>
                 <span className="font-mono tabular-nums">
                   {t(
-                    `${items.length + videoClips.length + backgroundClips.length + audioClips.length} clips`,
-                    `${items.length + videoClips.length + backgroundClips.length + audioClips.length} کلپس`
+                    `${items.length + videoClips.length + backgroundClips.length + audioClips.length + bgAudioClips.length} clips`,
+                    `${items.length + videoClips.length + backgroundClips.length + audioClips.length + bgAudioClips.length} کلپس`
                   )}
                 </span>
               </div>
@@ -1565,6 +1884,31 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                     </button>
                   </div>
                 )}
+                {cameraClips.length > 0 && (() => {
+                  const maxEnd = Math.max(...cameraClips.map((c) => c.endTime));
+                  const nextLeftPx = Math.max(
+                    8,
+                    (maxEnd / totalDuration) * timelinePixelWidth + 8
+                  );
+                  return (
+                    <button
+                      type="button"
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onAddCameraClip('zoom-in');
+                      }}
+                      style={{ left: `${nextLeftPx}px` }}
+                      title={t(
+                        'Add another Camera Move right after',
+                        'آگے مزید کیمرہ موومنٹ شامل کریں'
+                      )}
+                      className="absolute z-10 h-8 w-8 rounded-md bg-rose-600/25 hover:bg-rose-600 text-rose-200 hover:text-white border border-dashed border-rose-400/70 flex items-center justify-center cursor-pointer transition-colors"
+                    >
+                      <Plus className="w-4 h-4" />
+                    </button>
+                  );
+                })()}
               </div>
             </div>
 
@@ -1783,8 +2127,450 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                     </button>
                   </div>
                 )}
+                {videoClips.length > 0 && (() => {
+                  const maxEnd = Math.max(...videoClips.map((v) => v.endTime));
+                  const nextLeftPx = Math.max(
+                    8,
+                    (maxEnd / totalDuration) * timelinePixelWidth + 8
+                  );
+                  return (
+                    <button
+                      type="button"
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        videoFileInputRef.current?.click();
+                      }}
+                      style={{ left: `${nextLeftPx}px` }}
+                      title={t(
+                        'Add another Video right after',
+                        'آگے مزید ویڈیو شامل کریں'
+                      )}
+                      className="absolute z-10 h-9 w-9 rounded-md bg-cyan-600/25 hover:bg-cyan-600 text-cyan-200 hover:text-white border border-dashed border-cyan-400/70 flex items-center justify-center cursor-pointer transition-colors"
+                    >
+                      <Plus className="w-4 h-4" />
+                    </button>
+                  );
+                })()}
               </div>
             </div>
+
+            {/* Row 1D: Dedicated Video Voice / Audio Timeline (Volume Up / Down Automation at Specific Times!) */}
+            {videoClips.length > 0 && (() => {
+              const targetVideoForControls =
+                videoClips.find(
+                  (v) =>
+                    currentTime >= v.startTime && currentTime <= v.endTime
+                ) ||
+                videoClips.find((v) => v.id === selectedVideoClipId) ||
+                videoClips[0];
+              const liveTargetVolPct = targetVideoForControls
+                ? Math.round(
+                    evaluateClipVolumeAtTime(
+                      targetVideoForControls.startTime,
+                      targetVideoForControls.volume,
+                      targetVideoForControls.muted,
+                      targetVideoForControls.volumeKeyframes,
+                      currentTime
+                    ) * 100
+                  )
+                : 100;
+              const hasAnyKeyframes = Boolean(
+                targetVideoForControls?.volumeKeyframes &&
+                  targetVideoForControls.volumeKeyframes.length > 0
+              );
+
+              return (
+                <div className="flex h-16 border-b border-slate-800/90 bg-teal-950/20">
+                  {/* Sticky Left Video Voice Header with Quick Vol Down / Vol Up / Mute @ Playhead */}
+                  <div className="sticky left-0 z-20 w-52 px-2.5 py-1 border-r border-slate-800 bg-[#081A1F] flex flex-col justify-center gap-1 shrink-0">
+                    <div className="flex items-center justify-between gap-1">
+                      <div className="text-[11px] font-semibold text-teal-300 flex items-center gap-1 truncate">
+                        <AudioWaveform className="w-3.5 h-3.5 text-teal-400 shrink-0" />
+                        <span className="truncate">
+                          {t('Video Voice', 'ویڈیو کی آواز')}
+                        </span>
+                      </div>
+                      <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-teal-950 border border-teal-500/40 text-amber-300 tabular-nums shrink-0">
+                        {liveTargetVolPct}%
+                      </span>
+                    </div>
+                    {targetVideoForControls && (
+                      <div className="flex items-center gap-1">
+                        <button
+                          onClick={() =>
+                            applyQuickVideoVolumeAtPlayhead(
+                              targetVideoForControls,
+                              0.15
+                            )
+                          }
+                          title={t(
+                            'Turn Video Voice DOWN to 15% at current time',
+                            'موجودہ وقت پر ویڈیو کی آواز کم (15%) کریں'
+                          )}
+                          className="flex-1 px-1.5 py-0.5 rounded bg-amber-600/25 hover:bg-amber-500 text-amber-200 hover:text-slate-950 border border-amber-500/40 text-[10px] font-semibold flex items-center justify-center gap-0.5 cursor-pointer transition-colors"
+                        >
+                          <TrendingDown className="w-3 h-3 shrink-0" />
+                          <span>{t('Down', 'کم')}</span>
+                        </button>
+                        <button
+                          onClick={() =>
+                            applyQuickVideoVolumeAtPlayhead(
+                              targetVideoForControls,
+                              1.0
+                            )
+                          }
+                          title={t(
+                            'Turn Video Voice UP to 100% at current time',
+                            'موجودہ وقت پر ویڈیو کی آواز تیز (100%) کریں'
+                          )}
+                          className="flex-1 px-1.5 py-0.5 rounded bg-emerald-600/25 hover:bg-emerald-500 text-emerald-200 hover:text-slate-950 border border-emerald-500/40 text-[10px] font-semibold flex items-center justify-center gap-0.5 cursor-pointer transition-colors"
+                        >
+                          <TrendingUp className="w-3 h-3 shrink-0" />
+                          <span>{t('Up', 'تیز')}</span>
+                        </button>
+                        <button
+                          onClick={() =>
+                            applyQuickVideoVolumeAtPlayhead(
+                              targetVideoForControls,
+                              0
+                            )
+                          }
+                          title={t(
+                            'Mute Video Voice (0%) at current time',
+                            'موجودہ وقت پر ویڈیو کی آواز بالکل بند (0%) کریں'
+                          )}
+                          className="px-1.5 py-0.5 rounded bg-rose-600/25 hover:bg-rose-500 text-rose-200 hover:text-white border border-rose-500/40 text-[10px] font-mono cursor-pointer transition-colors"
+                        >
+                          0%
+                        </button>
+                        {hasAnyKeyframes && (
+                          <button
+                            onClick={() =>
+                              onUpdateVideoClip(targetVideoForControls.id, {
+                                volumeKeyframes: [],
+                              })
+                            }
+                            title={t(
+                              'Reset Video Voice curve to flat 100%',
+                              'ویڈیو آواز کے تمام پوائنٹس ری سیٹ کریں'
+                            )}
+                            className="p-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 hover:text-white cursor-pointer"
+                          >
+                            <RotateCcw className="w-3 h-3" />
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Scrollable Interactive Video Voice Waveform + Volume Automation Curve Lane */}
+                  <div
+                    onClick={handleRulerOrTrackClick}
+                    style={{ width: `${timelinePixelWidth}px` }}
+                    className="relative h-16 bg-teal-950/15 flex items-center px-1 shrink-0 cursor-pointer"
+                  >
+                    {videoClips.map((vid) => {
+                      const isSelectedVid = vid.id === selectedVideoClipId;
+                      const leftPx = Math.max(
+                        0,
+                        (vid.startTime / totalDuration) * timelinePixelWidth
+                      );
+                      const clipDur = Math.max(0.2, vid.endTime - vid.startTime);
+                      const widthPx = Math.max(
+                        56,
+                        (clipDur / totalDuration) * timelinePixelWidth
+                      );
+
+                      // Slice decoded video audio waveform peaks for this segment
+                      const allPeaks = vid.audioWaveformPeaks || [];
+                      const totalPeaks = allPeaks.length;
+                      const safeSrcDur = Math.max(0.2, vid.sourceDuration);
+                      const startPeakIdx =
+                        totalPeaks > 0
+                          ? Math.max(
+                              0,
+                              Math.min(
+                                totalPeaks - 1,
+                                Math.floor(
+                                  (vid.mediaOffset / safeSrcDur) * totalPeaks
+                                )
+                              )
+                            )
+                          : 0;
+                      const endPeakIdx =
+                        totalPeaks > 0
+                          ? Math.max(
+                              startPeakIdx + 1,
+                              Math.min(
+                                totalPeaks,
+                                Math.ceil(
+                                  ((vid.mediaOffset + clipDur) / safeSrcDur) *
+                                    totalPeaks
+                                )
+                              )
+                            )
+                          : 0;
+                      const rawSegmentPeaks =
+                        totalPeaks > 0
+                          ? allPeaks.slice(startPeakIdx, endPeakIdx)
+                          : [];
+                      const maxBars = 56;
+                      const segmentPeaks =
+                        rawSegmentPeaks.length <= maxBars
+                          ? rawSegmentPeaks
+                          : Array.from({ length: maxBars }, (_, i) => {
+                              const idx = Math.min(
+                                rawSegmentPeaks.length - 1,
+                                Math.floor((i / maxBars) * rawSegmentPeaks.length)
+                              );
+                              return rawSegmentPeaks[idx];
+                            });
+
+                      // Build SVG polyline points in 0..1000 x 0..100 viewBox space (reflecting live 60fps dot drag!)
+                      const kfs = [...(vid.volumeKeyframes || [])]
+                        .map((k) =>
+                          volKfDragState &&
+                          volKfDragState.videoId === vid.id &&
+                          volKfDragState.keyframeId === k.id
+                            ? {
+                                ...k,
+                                time: volKfDragState.liveTime,
+                                volume: volKfDragState.liveVolume,
+                              }
+                            : k
+                        )
+                        .sort((a, b) => a.time - b.time);
+                      const lanePad = 10;
+                      const usableV = 100 - lanePad * 2;
+                      const volToY = (v: number) =>
+                        lanePad + (1 - Math.max(0, Math.min(1, v))) * usableV;
+                      const startEnv = evaluateEnvelopeAtLocalTime(kfs, 0, 1);
+                      const endEnv = evaluateEnvelopeAtLocalTime(kfs, clipDur, 1);
+                      const curvePts: Array<{ x: number; y: number }> = [
+                        { x: 0, y: volToY(startEnv) },
+                        ...kfs.map((k) => ({
+                          x: Math.max(0, Math.min(1000, (k.time / clipDur) * 1000)),
+                          y: volToY(k.volume),
+                        })),
+                        { x: 1000, y: volToY(endEnv) },
+                      ];
+                      const polylineStr = curvePts
+                        .map((p) => `${p.x.toFixed(1)},${p.y.toFixed(1)}`)
+                        .join(' ');
+                      const areaStr = `0,100 ${polylineStr} 1000,100`;
+
+                      return (
+                        <div
+                          key={`vaud-${vid.id}`}
+                          data-video-vol-lane="true"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (performance.now() < justDraggedVolKfUntilRef.current) {
+                              return;
+                            }
+                            clearOtherSelections('video');
+                            onSelectVideoClip(vid.id);
+                            if (cutToolActive) {
+                              const clickSec = clientXToTimelineSeconds(
+                                e.clientX
+                              );
+                              onSplitVideoClip(vid.id, clickSec);
+                              return;
+                            }
+                            // Click anywhere on the Video Voice lane to place a volume point at that exact time & height!
+                            const rect = e.currentTarget.getBoundingClientRect();
+                            const relX = Math.max(
+                              0,
+                              Math.min(1, (e.clientX - rect.left) / rect.width)
+                            );
+                            const padY = 6;
+                            const usableH = Math.max(10, rect.height - padY * 2);
+                            const relY = Math.max(
+                              0,
+                              Math.min(
+                                1,
+                                (e.clientY - (rect.top + padY)) / usableH
+                              )
+                            );
+                            const clickedLocalTime = Number(
+                              (relX * clipDur).toFixed(2)
+                            );
+                            const clickedVol = Number(
+                              Math.max(0, Math.min(1, 1 - relY)).toFixed(2)
+                            );
+                            const nextKfs = upsertVolumeKeyframe(
+                              vid.volumeKeyframes,
+                              clickedLocalTime,
+                              clickedVol,
+                              clipDur,
+                              false
+                            );
+                            onUpdateVideoClip(vid.id, {
+                              muted: false,
+                              volumeKeyframes: nextKfs,
+                            });
+                            // Do NOT yank the playhead mid-playback (prevents abrupt video seek stutter!)
+                            if (!isPlaying) {
+                              onSeek(
+                                Number((vid.startTime + clickedLocalTime).toFixed(2))
+                              );
+                            }
+                          }}
+                          style={{
+                            left: `${leftPx}px`,
+                            width: `${widthPx}px`,
+                          }}
+                          title={t(
+                            'Click anywhere to add a Volume Up/Down point · Drag dots to adjust · Double-click dot to remove',
+                            'کسی بھی وقت پر آواز کم یا زیادہ کرنے کے لیے کلک کریں · نقطوں کو اوپر نیچے کھینچیں · ہٹانے کے لیے ڈبل کلک کریں'
+                          )}
+                          className={`absolute h-13 rounded-md border overflow-visible transition-shadow ${
+                            cutToolActive
+                              ? 'cursor-crosshair hover:ring-2 hover:ring-rose-400'
+                              : 'cursor-crosshair'
+                          } ${
+                            vid.muted
+                              ? 'bg-slate-900/70 border-slate-700 opacity-60'
+                              : isSelectedVid
+                                ? 'bg-teal-900/55 border-amber-400/90 shadow-md z-10'
+                                : 'bg-teal-950/70 border-teal-500/55 hover:border-teal-300'
+                          }`}
+                        >
+                          {/* Decoded Video Audio Waveform Bars */}
+                          <div className="absolute inset-0 px-1 flex items-center justify-between gap-[1.5px] opacity-65 pointer-events-none overflow-hidden rounded-md">
+                            {segmentPeaks.map((peak, idx) => {
+                              const frac =
+                                idx / Math.max(1, segmentPeaks.length - 1);
+                              const barLocalTime = frac * clipDur;
+                              const barGain = evaluateEnvelopeAtLocalTime(
+                                kfs,
+                                barLocalTime,
+                                1
+                              );
+                              const scaledPeak = Math.max(
+                                0.06,
+                                peak * (0.2 + 0.8 * barGain)
+                              );
+                              return (
+                                <div
+                                  key={idx}
+                                  style={{
+                                    height: `${Math.max(10, scaledPeak * 85)}%`,
+                                  }}
+                                  className={`flex-1 rounded-full ${
+                                    vid.startTime + barLocalTime <= currentTime
+                                      ? 'bg-teal-300/80'
+                                      : 'bg-teal-500/45'
+                                  }`}
+                                />
+                              );
+                            })}
+                          </div>
+
+                          {/* SVG Interactive Volume Automation Envelope Curve */}
+                          <svg
+                            viewBox="0 0 1000 100"
+                            preserveAspectRatio="none"
+                            className="absolute inset-0 w-full h-full pointer-events-none overflow-hidden rounded-md"
+                          >
+                            <polygon
+                              points={areaStr}
+                              fill="rgba(251, 191, 36, 0.16)"
+                            />
+                            <polyline
+                              points={polylineStr}
+                              fill="none"
+                              stroke="#FBBF24"
+                              strokeWidth="3"
+                              vectorEffect="non-scaling-stroke"
+                            />
+                          </svg>
+
+                          {/* Subtle Clip Label Badge */}
+                          <div className="absolute top-0.5 left-1.5 z-10 pointer-events-none flex items-center gap-1 px-1 rounded bg-slate-950/70 text-[9px] text-teal-200 max-w-[75%] truncate">
+                            <span className="truncate">{vid.name}</span>
+                            {kfs.length > 0 && (
+                              <span className="text-amber-300 font-mono shrink-0">
+                                ({kfs.length} pt)
+                              </span>
+                            )}
+                          </div>
+
+                          {/* Draggable Volume Keyframe Dots */}
+                          {kfs.map((kf) => {
+                            const leftPct = Math.max(
+                              0,
+                              Math.min(100, (kf.time / clipDur) * 100)
+                            );
+                            const topPct =
+                              10 + (1 - Math.max(0, Math.min(1, kf.volume))) * 80;
+                            const isDraggingThis =
+                              volKfDragState?.keyframeId === kf.id;
+                            return (
+                              <button
+                                key={kf.id}
+                                type="button"
+                                onClick={(e) => e.stopPropagation()}
+                                onDoubleClick={(e) => {
+                                  e.stopPropagation();
+                                  onUpdateVideoClip(vid.id, {
+                                    volumeKeyframes: removeVolumeKeyframe(
+                                      vid.volumeKeyframes,
+                                      kf.id
+                                    ),
+                                  });
+                                }}
+                                onContextMenu={(e) => {
+                                  e.preventDefault();
+                                  e.stopPropagation();
+                                  onUpdateVideoClip(vid.id, {
+                                    volumeKeyframes: removeVolumeKeyframe(
+                                      vid.volumeKeyframes,
+                                      kf.id
+                                    ),
+                                  });
+                                }}
+                                onPointerDown={(e) =>
+                                  handleVolKfPointerDown(e, vid, kf)
+                                }
+                                onPointerMove={(e) =>
+                                  handleVolKfPointerMove(e, vid)
+                                }
+                                onPointerUp={(e) => handleVolKfPointerUp(e, vid)}
+                                onPointerCancel={(e) =>
+                                  handleVolKfPointerUp(e, vid)
+                                }
+                                style={{
+                                  left: `${leftPct}%`,
+                                  top: `${topPct}%`,
+                                }}
+                                title={t(
+                                  `${Math.round(kf.volume * 100)}% at ${(vid.startTime + kf.time).toFixed(1)}s — Drag up/down or double-click to remove`,
+                                  `${Math.round(kf.volume * 100)}% وقت ${(vid.startTime + kf.time).toFixed(1)}s پر — اوپر نیچے کھینچیں یا ہٹانے کے لیے ڈبل کلک کریں`
+                                )}
+                                className={`absolute -translate-x-1/2 -translate-y-1/2 z-20 w-3 h-3 rounded-full border-2 cursor-ns-resize transition-transform ${
+                                  isDraggingThis
+                                    ? 'bg-white border-amber-400 scale-125 shadow-lg'
+                                    : 'bg-amber-400 border-slate-950 hover:scale-125'
+                                }`}
+                              >
+                                {isDraggingThis && (
+                                  <span className="absolute -top-6 left-1/2 -translate-x-1/2 px-1.5 py-0.5 rounded bg-slate-950 border border-amber-400 text-[10px] font-mono text-amber-300 whitespace-nowrap shadow-md pointer-events-none">
+                                    {Math.round(kf.volume * 100)}% @{' '}
+                                    {(vid.startTime + kf.time).toFixed(1)}s
+                                  </span>
+                                )}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* Row 2: Dedicated Timeline Background Image Track */}
             <div className="flex h-12 border-b border-slate-800/90 bg-indigo-950/15">
@@ -1993,6 +2779,33 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                     </button>
                   </div>
                 )}
+                {backgroundClips.length > 0 && (() => {
+                  const maxEnd = Math.max(
+                    ...backgroundClips.map((b) => b.endTime)
+                  );
+                  const nextLeftPx = Math.max(
+                    8,
+                    (maxEnd / totalDuration) * timelinePixelWidth + 8
+                  );
+                  return (
+                    <button
+                      type="button"
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        bgFileInputRef.current?.click();
+                      }}
+                      style={{ left: `${nextLeftPx}px` }}
+                      title={t(
+                        'Add another Background Image right after',
+                        'آگے مزید بیک گراؤنڈ امیج شامل کریں'
+                      )}
+                      className="absolute z-10 h-9 w-9 rounded-md bg-indigo-600/25 hover:bg-indigo-600 text-indigo-200 hover:text-white border border-dashed border-indigo-400/70 flex items-center justify-center cursor-pointer transition-colors"
+                    >
+                      <Plus className="w-4 h-4" />
+                    </button>
+                  );
+                })()}
               </div>
             </div>
 
@@ -2037,7 +2850,20 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                       <Scissors className="w-3 h-3" />
                     </button>
                   )}
-                  {audioClips.length > 0 ? (
+                  <button
+                    onClick={() => fileInputRef.current?.click()}
+                    title={t(
+                      'Add Voiceover / Multiple Voice Files',
+                      'مزید وائس اوور شامل کریں'
+                    )}
+                    className="px-1.5 py-1 rounded bg-emerald-600/25 hover:bg-emerald-600 text-emerald-200 hover:text-white border border-emerald-500/40 text-[11px] font-medium flex items-center gap-0.5 cursor-pointer transition-colors"
+                  >
+                    <Plus className="w-3 h-3" />
+                    {audioClips.length === 0 && (
+                      <span>{t('Add', 'شامل')}</span>
+                    )}
+                  </button>
+                  {audioClips.length > 0 && (
                     <>
                       <button
                         onClick={onToggleMute}
@@ -2062,14 +2888,6 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     </>
-                  ) : (
-                    <button
-                      onClick={() => fileInputRef.current?.click()}
-                      className="px-1.5 py-1 rounded bg-emerald-600/25 hover:bg-emerald-600 text-emerald-200 hover:text-white border border-emerald-500/40 text-[11px] font-medium flex items-center gap-0.5 cursor-pointer"
-                    >
-                      <Plus className="w-3 h-3" />
-                      <span>{t('Add', 'شامل')}</span>
-                    </button>
                   )}
                 </div>
               </div>
@@ -2257,6 +3075,467 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                     </button>
                   </div>
                 )}
+                {audioClips.length > 0 && (() => {
+                  const maxEnd = Math.max(...audioClips.map((a) => a.endTime));
+                  const nextLeftPx = Math.max(
+                    8,
+                    (maxEnd / totalDuration) * timelinePixelWidth + 8
+                  );
+                  return (
+                    <button
+                      type="button"
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        fileInputRef.current?.click();
+                      }}
+                      style={{ left: `${nextLeftPx}px` }}
+                      title={t(
+                        'Add another Voiceover clip right after',
+                        'آگے مزید وائس اوور شامل کریں'
+                      )}
+                      className="absolute z-10 h-9 w-9 rounded-md bg-emerald-600/25 hover:bg-emerald-600 text-emerald-200 hover:text-white border border-dashed border-emerald-400/70 flex items-center justify-center cursor-pointer transition-colors"
+                    >
+                      <Plus className="w-4 h-4" />
+                    </button>
+                  );
+                })()}
+              </div>
+            </div>
+
+            {/* Row 3B: Dedicated Background Voice / Sound Effects (BG SFX) Track */}
+            <div className="flex h-12 border-b border-slate-800/90 bg-fuchsia-950/15 relative">
+              {/* Sticky Left BG Voice / SFX Header */}
+              <div className="sticky left-0 z-20 w-52 px-2.5 border-r border-slate-800 bg-[#180E22] flex items-center justify-between gap-1 shrink-0 relative">
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-fuchsia-300 flex items-center gap-1 truncate">
+                    <Sparkles className="w-3.5 h-3.5 text-fuchsia-400 shrink-0" />
+                    <span className="truncate">
+                      {t('BG Voice / SFX', 'بیک گراؤنڈ وائس')}
+                    </span>
+                  </div>
+                  <div className="text-[10px] text-slate-400 truncate">
+                    {bgAudioClips.length > 0
+                      ? t(
+                          `${bgAudioClips.length} effect(s) · Cuttable`,
+                          `${bgAudioClips.length} ایفیکٹ · کٹ ایبل`
+                        )
+                      : t('Voice FX & ambience', 'بیک گراؤنڈ وائس ایفیکٹ')}
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1 shrink-0">
+                  {bgAudioClips.some(
+                    (a) =>
+                      currentTime > a.startTime + 0.15 &&
+                      currentTime < a.endTime - 0.15
+                  ) && (
+                    <button
+                      onClick={() => {
+                        const target = bgAudioClips.find(
+                          (a) =>
+                            currentTime > a.startTime + 0.15 &&
+                            currentTime < a.endTime - 0.15
+                        );
+                        if (target) onSplitBgAudioClip(target.id, currentTime);
+                      }}
+                      title={t(
+                        'Cut BG Voice / SFX clip at playhead',
+                        'پلے ہیڈ پر بیک گراؤنڈ وائس کلپ کاٹیں'
+                      )}
+                      className="p-1 rounded bg-rose-600/30 hover:bg-rose-500 text-rose-200 hover:text-white border border-rose-500/40 cursor-pointer"
+                    >
+                      <Scissors className="w-3 h-3" />
+                    </button>
+                  )}
+
+                  <button
+                    onClick={() => bgAudioFileInputRef.current?.click()}
+                    title={t(
+                      'Import Background Voice / Sound Effect file from computer',
+                      'کمپیوٹر سے بیک گراؤنڈ وائس یا ساؤنڈ ایفیکٹ امپورٹ کریں'
+                    )}
+                    className="p-1 rounded bg-fuchsia-600/25 hover:bg-fuchsia-600 text-fuchsia-200 hover:text-white border border-fuchsia-500/40 cursor-pointer"
+                  >
+                    <Upload className="w-3 h-3" />
+                  </button>
+
+                  <button
+                    onClick={() => setShowBgSfxPicker((prev) => !prev)}
+                    title={t(
+                      'Add Built-in Background Voice & Sound Effects (Rain, Wind, Crowd, Whoosh, Boom...)',
+                      'بنے بنائے بیک گراؤنڈ وائس ایفیکٹ شامل کریں (بارش، ہوا، تالیاں، دھماکہ...)'
+                    )}
+                    className={`px-1.5 py-1 rounded border text-[10px] font-semibold flex items-center gap-0.5 cursor-pointer transition-colors ${
+                      showBgSfxPicker
+                        ? 'bg-fuchsia-500 border-fuchsia-300 text-white'
+                        : 'bg-fuchsia-600/30 hover:bg-fuchsia-600 text-fuchsia-200 hover:text-white border-fuchsia-500/40'
+                    }`}
+                  >
+                    <Sparkles className="w-3 h-3" />
+                    <span>SFX</span>
+                  </button>
+
+                  {bgAudioClips.length > 0 && (
+                    <button
+                      onClick={onRemoveAllBgAudio}
+                      title={t(
+                        'Clear all BG Voice / SFX clips',
+                        'تمام بیک گراؤنڈ وائس ایفیکٹ ہٹائیں'
+                      )}
+                      className="p-1 rounded hover:bg-slate-800 text-slate-400 hover:text-rose-400 cursor-pointer"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
+
+                {/* Built-in Background Voice & Sound Effects Picker Popover */}
+                {showBgSfxPicker && (
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    className="absolute left-2 bottom-12 z-50 w-72 max-h-64 overflow-y-auto rounded-xl border border-fuchsia-500/50 bg-[#0D1020] shadow-2xl p-2 space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between px-1 pb-1 border-b border-slate-800">
+                      <span className="text-[11px] font-semibold text-fuchsia-300 flex items-center gap-1">
+                        <Sparkles className="w-3.5 h-3.5" />
+                        {t(
+                          'Background Voice & Sound FX',
+                          'بیک گراؤنڈ وائس اور ساؤنڈ ایفیکٹ'
+                        )}
+                      </span>
+                      <button
+                        onClick={() => setShowBgSfxPicker(false)}
+                        className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 cursor-pointer"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-1 gap-1">
+                      {BG_SFX_PRESETS.map((preset) => (
+                        <button
+                          key={preset.id}
+                          onClick={() => {
+                            onAddBuiltInBgSfx(preset.id);
+                            setShowBgSfxPicker(false);
+                          }}
+                          className="w-full text-left px-2 py-1.5 rounded-lg bg-slate-900/90 hover:bg-fuchsia-600/35 border border-slate-800 hover:border-fuchsia-400/60 flex items-center justify-between gap-2 transition-colors cursor-pointer"
+                        >
+                          <div className="min-w-0">
+                            <div className="text-[11px] font-medium text-white truncate">
+                              {isUrdu ? preset.urduName : preset.name}
+                            </div>
+                            <div className="text-[9px] text-slate-400 uppercase tracking-wide">
+                              {preset.category}
+                            </div>
+                          </div>
+                          <span className="font-mono text-[10px] text-fuchsia-300 shrink-0">
+                            {preset.duration.toFixed(1)}s
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                    <button
+                      onClick={() => {
+                        setShowBgSfxPicker(false);
+                        bgAudioFileInputRef.current?.click();
+                      }}
+                      className="w-full py-1.5 rounded-lg bg-fuchsia-600 hover:bg-fuchsia-500 text-white text-[11px] font-semibold flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>
+                        {t(
+                          'Upload Custom BG Audio / SFX',
+                          'اپنی بیک گراؤنڈ آڈیو فائل اپ لوڈ کریں'
+                        )}
+                      </span>
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Scrollable Multi-Clip Background Voice / SFX Lane */}
+              <div
+                onClick={handleRulerOrTrackClick}
+                style={{ width: `${timelinePixelWidth}px` }}
+                className="relative h-12 bg-fuchsia-950/10 flex items-center px-1 shrink-0 cursor-pointer"
+              >
+                {bgAudioClips.length > 0 ? (
+                  bgAudioClips.map((aud) => {
+                    const isSelectedBgAud = aud.id === selectedBgAudioClipId;
+                    const canSplitAtPlayhead =
+                      currentTime > aud.startTime + 0.15 &&
+                      currentTime < aud.endTime - 0.15;
+                    const leftPx = Math.max(
+                      0,
+                      (aud.startTime / totalDuration) * timelinePixelWidth
+                    );
+                    const clipDur = Math.max(0.2, aud.endTime - aud.startTime);
+                    const widthPx = Math.max(
+                      64,
+                      (clipDur / totalDuration) * timelinePixelWidth
+                    );
+
+                    const totalPeaks = aud.waveformPeaks.length;
+                    const safeSrcDur = Math.max(0.2, aud.sourceDuration);
+                    const startPeakIdx = Math.max(
+                      0,
+                      Math.min(
+                        totalPeaks - 1,
+                        Math.floor((aud.mediaOffset / safeSrcDur) * totalPeaks)
+                      )
+                    );
+                    const endPeakIdx = Math.max(
+                      startPeakIdx + 1,
+                      Math.min(
+                        totalPeaks,
+                        Math.ceil(
+                          ((aud.mediaOffset + clipDur) / safeSrcDur) *
+                            totalPeaks
+                        )
+                      )
+                    );
+                    const segmentPeaks =
+                      totalPeaks > 0
+                        ? aud.waveformPeaks.slice(startPeakIdx, endPeakIdx)
+                        : [];
+
+                    return (
+                      <div
+                        key={aud.id}
+                        onPointerDown={(e) =>
+                          handleBgAudioClipPointerDown(e, aud, 'move')
+                        }
+                        onPointerMove={handleBgAudioClipPointerMove}
+                        onPointerUp={handleBgAudioClipPointerUp}
+                        style={{
+                          left: `${leftPx}px`,
+                          width: `${widthPx}px`,
+                        }}
+                        className={`absolute h-9 rounded-md flex items-center justify-between px-1.5 border transition-shadow overflow-hidden ${
+                          cutToolActive
+                            ? 'cursor-crosshair hover:ring-2 hover:ring-rose-400'
+                            : 'cursor-grab active:cursor-grabbing'
+                        } ${
+                          isSelectedBgAud
+                            ? 'bg-fuchsia-600/40 border-amber-400 text-white shadow-md z-10'
+                            : 'bg-fuchsia-900/45 border-fuchsia-500/55 text-fuchsia-100 hover:border-fuchsia-300'
+                        }`}
+                      >
+                        {/* Left Trim Handle */}
+                        <div
+                          onPointerDown={(e) =>
+                            handleBgAudioClipPointerDown(e, aud, 'trim-start')
+                          }
+                          title={t(
+                            'Drag to trim BG SFX start',
+                            'بیک گراؤنڈ آواز شروع سے ٹرم کریں'
+                          )}
+                          className="w-2.5 h-full -ml-1 cursor-ew-resize flex items-center justify-center group shrink-0 z-10"
+                        >
+                          <div className="w-1 h-4 rounded-full bg-fuchsia-300 group-hover:bg-amber-400" />
+                        </div>
+
+                        {/* Waveform + Clip Name + Timestamp */}
+                        <div className="relative flex-1 h-full flex items-center overflow-hidden mx-0.5 pointer-events-none">
+                          <div className="absolute inset-0 flex items-center justify-between gap-[1.5px] opacity-80">
+                            {segmentPeaks.map((peak, idx) => {
+                              const barTime =
+                                aud.startTime +
+                                (idx / Math.max(1, segmentPeaks.length)) *
+                                  clipDur;
+                              return (
+                                <div
+                                  key={idx}
+                                  style={{
+                                    height: `${Math.max(14, peak * 88)}%`,
+                                  }}
+                                  className={`flex-1 rounded-full ${
+                                    barTime <= currentTime
+                                      ? 'bg-fuchsia-300'
+                                      : 'bg-fuchsia-500/45'
+                                  }`}
+                                />
+                              );
+                            })}
+                          </div>
+                          <div className="relative z-10 flex items-center gap-1.5 px-1 bg-slate-950/60 rounded text-[10px] truncate max-w-full">
+                            <span className="font-medium text-fuchsia-100 truncate">
+                              {aud.name}
+                            </span>
+                            <span className="font-mono text-fuchsia-300 tabular-nums shrink-0">
+                              {Math.round((aud.muted ? 0 : aud.volume) * 100)}%
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* Inline Volume Cycle + Mute + Cut + Delete */}
+                        <div className="flex items-center gap-0.5 mr-0.5 shrink-0 z-10">
+                          <input
+                            type="range"
+                            min={0}
+                            max={1}
+                            step={0.05}
+                            value={aud.muted ? 0 : aud.volume}
+                            onPointerDown={(e) => e.stopPropagation()}
+                            onClick={(e) => e.stopPropagation()}
+                            onChange={(e) => {
+                              const v = Number(e.target.value);
+                              onUpdateBgAudioClip(aud.id, {
+                                volume: v,
+                                muted: v <= 0.01,
+                              });
+                            }}
+                            title={t(
+                              `BG SFX Volume: ${Math.round((aud.muted ? 0 : aud.volume) * 100)}%`,
+                              `بیک گراؤنڈ آواز: ${Math.round((aud.muted ? 0 : aud.volume) * 100)}%`
+                            )}
+                            className="w-12 accent-fuchsia-400 cursor-pointer hidden sm:block"
+                          />
+                          <button
+                            onPointerDown={(e) => e.stopPropagation()}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onUpdateBgAudioClip(aud.id, {
+                                muted: !aud.muted,
+                              });
+                            }}
+                            title={
+                              aud.muted
+                                ? t('Unmute BG SFX', 'آواز آن کریں')
+                                : t('Mute BG SFX', 'آواز میوٹ کریں')
+                            }
+                            className="p-1 rounded bg-slate-950/80 hover:bg-fuchsia-600 text-fuchsia-200 hover:text-white cursor-pointer"
+                          >
+                            {aud.muted ? (
+                              <VolumeX className="w-3 h-3 text-rose-400" />
+                            ) : (
+                              <Volume2 className="w-3 h-3" />
+                            )}
+                          </button>
+                          {canSplitAtPlayhead && (
+                            <button
+                              onPointerDown={(e) => e.stopPropagation()}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onSplitBgAudioClip(aud.id, currentTime);
+                              }}
+                              title={t(
+                                'Cut BG SFX here at playhead',
+                                'یہاں بیک گراؤنڈ وائس کاٹیں'
+                              )}
+                              className="p-1 rounded bg-slate-950/80 hover:bg-amber-500 text-amber-300 hover:text-slate-950 cursor-pointer"
+                            >
+                              <Scissors className="w-3 h-3" />
+                            </button>
+                          )}
+                          <button
+                            onPointerDown={(e) => e.stopPropagation()}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onDeleteBgAudioClip(aud.id);
+                            }}
+                            title={t(
+                              'Delete BG Voice / SFX clip',
+                              'بیک گراؤنڈ وائس کلپ ڈیلیٹ کریں'
+                            )}
+                            className="p-1 rounded bg-slate-950/80 hover:bg-rose-600 text-slate-300 hover:text-white cursor-pointer"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        </div>
+
+                        {/* Right Trim Handle */}
+                        <div
+                          onPointerDown={(e) =>
+                            handleBgAudioClipPointerDown(e, aud, 'trim-end')
+                          }
+                          title={t(
+                            'Drag to trim BG SFX end',
+                            'بیک گراؤنڈ آواز اختتام سے ٹرم کریں'
+                          )}
+                          className="w-2.5 h-full -mr-1 cursor-ew-resize flex items-center justify-center group shrink-0 z-10"
+                        >
+                          <div className="w-1 h-4 rounded-full bg-fuchsia-300 group-hover:bg-amber-400" />
+                        </div>
+                      </div>
+                    );
+                  })
+                ) : (
+                  <div className="flex items-center gap-3 px-3 text-xs text-slate-400">
+                    <span>
+                      {t(
+                        'Add background voice effects, ambience, whoosh, rain, applause or custom SFX files',
+                        'بیک گراؤنڈ وائس ایفیکٹ، بارش، ہوا، تالیاں یا اپنی آڈیو ایفیکٹ فائل شامل کریں'
+                      )}
+                    </span>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        bgAudioFileInputRef.current?.click();
+                      }}
+                      className="px-2.5 py-1 rounded bg-fuchsia-600/20 border border-fuchsia-500/40 text-fuchsia-300 text-xs hover:bg-fuchsia-600/35 cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      {t('Upload BG SFX', 'آڈیو فائل لگائیں')}
+                    </button>
+                    <button
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setShowBgSfxPicker(true);
+                      }}
+                      className="px-2.5 py-1 rounded bg-fuchsia-600/30 border border-fuchsia-400/50 text-fuchsia-200 text-xs hover:bg-fuchsia-600/50 cursor-pointer whitespace-nowrap shrink-0 flex items-center gap-1"
+                    >
+                      <Sparkles className="w-3 h-3" />
+                      <span>{t('Built-in SFX', 'بنے بنائے ایفیکٹ')}</span>
+                    </button>
+                  </div>
+                )}
+                {bgAudioClips.length > 0 && (() => {
+                  const maxEnd = Math.max(
+                    ...bgAudioClips.map((a) => a.endTime)
+                  );
+                  const nextLeftPx = Math.max(
+                    8,
+                    (maxEnd / totalDuration) * timelinePixelWidth + 8
+                  );
+                  return (
+                    <div
+                      style={{ left: `${nextLeftPx}px` }}
+                      className="absolute z-10 flex items-center gap-1"
+                    >
+                      <button
+                        type="button"
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          bgAudioFileInputRef.current?.click();
+                        }}
+                        title={t(
+                          'Add another Background Voice / SFX file right after',
+                          'آگے مزید بیک گراؤنڈ وائس فائل شامل کریں'
+                        )}
+                        className="h-9 w-9 rounded-md bg-fuchsia-600/25 hover:bg-fuchsia-600 text-fuchsia-200 hover:text-white border border-dashed border-fuchsia-400/70 flex items-center justify-center cursor-pointer transition-colors"
+                      >
+                        <Plus className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onPointerDown={(e) => e.stopPropagation()}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setShowBgSfxPicker((prev) => !prev);
+                        }}
+                        title={t(
+                          'Pick Built-in Background Voice Effect',
+                          'بنا بنایا بیک گراؤنڈ وائس ایفیکٹ منتخب کریں'
+                        )}
+                        className="h-9 w-7 rounded-md bg-fuchsia-900/50 hover:bg-fuchsia-600 text-fuchsia-200 hover:text-white border border-fuchsia-500/50 flex items-center justify-center cursor-pointer transition-colors"
+                      >
+                        <Sparkles className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  );
+                })()}
               </div>
             </div>
 
@@ -2445,6 +3724,37 @@ export const TimelinePanel: React.FC<TimelinePanelProps> = ({
                           </div>
                         );
                       })}
+                      {onOpenImportElementModal && (() => {
+                        const maxEnd =
+                          trackClips.length > 0
+                            ? Math.max(...trackClips.map((c) => c.endTime))
+                            : 0;
+                        const nextLeftPx =
+                          trackClips.length > 0
+                            ? Math.max(
+                                8,
+                                (maxEnd / totalDuration) * timelinePixelWidth + 8
+                              )
+                            : 10;
+                        return (
+                          <button
+                            type="button"
+                            onPointerDown={(e) => e.stopPropagation()}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onOpenImportElementModal();
+                            }}
+                            style={{ left: `${nextLeftPx}px` }}
+                            title={t(
+                              `Add Element / Image to Line ${tIdx + 1}`,
+                              `لائن ${tIdx + 1} میں مزید ایلیمنٹ / امیج شامل کریں`
+                            )}
+                            className="absolute z-10 h-8 w-8 rounded-md bg-amber-500/15 hover:bg-amber-500 text-amber-300 hover:text-slate-950 border border-dashed border-amber-400/60 flex items-center justify-center cursor-pointer transition-colors"
+                          >
+                            <Plus className="w-4 h-4" />
+                          </button>
+                        );
+                      })()}
                     </div>
                   </div>
                 );

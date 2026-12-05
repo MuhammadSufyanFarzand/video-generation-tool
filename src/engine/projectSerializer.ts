@@ -33,6 +33,7 @@ export interface SketchMotionProjectFile {
     selectedCameraClipId: string | null;
     selectedVideoClipId?: string | null;
     selectedAudioClipId?: string | null;
+    selectedBgAudioClipId?: string | null;
     selectedFlowActorId: string;
     selectedFlowStepId: string;
   };
@@ -42,6 +43,7 @@ export interface SketchMotionProjectFile {
     cameraClips: CameraClipItem[];
     videoClips?: VideoClipItem[];
     audioClips?: AudioClipItem[];
+    bgAudioClips?: AudioClipItem[];
     audioTrack: AudioTrackData | null;
   };
   flowStudio: {
@@ -56,6 +58,7 @@ export interface ProjectStateSnapshot {
   cameraClips: CameraClipItem[];
   videoClips: VideoClipItem[];
   audioClips: AudioClipItem[];
+  bgAudioClips?: AudioClipItem[];
   audioTrack?: AudioTrackData | null;
   flowActors: StudioFlowActor[];
   aspectRatio: AspectRatioPreset;
@@ -72,6 +75,7 @@ export interface ProjectStateSnapshot {
   selectedCameraClipId: string | null;
   selectedVideoClipId?: string | null;
   selectedAudioClipId?: string | null;
+  selectedBgAudioClipId?: string | null;
   selectedFlowActorId: string;
   selectedFlowStepId: string;
 }
@@ -175,6 +179,13 @@ export async function exportProjectToJsonFile(
     }))
   );
 
+  const embeddedBgAudioClips: AudioClipItem[] = await Promise.all(
+    (snapshot.bgAudioClips || []).map(async (ac) => ({
+      ...ac,
+      url: await urlToEmbeddedDataUrl(ac.url),
+    }))
+  );
+
   const embeddedVideoClips: VideoClipItem[] = await Promise.all(
     (snapshot.videoClips || []).map(async (vc) => ({
       ...vc,
@@ -261,6 +272,7 @@ export async function exportProjectToJsonFile(
       selectedCameraClipId: snapshot.selectedCameraClipId,
       selectedVideoClipId: snapshot.selectedVideoClipId ?? null,
       selectedAudioClipId: snapshot.selectedAudioClipId ?? null,
+      selectedBgAudioClipId: snapshot.selectedBgAudioClipId ?? null,
       selectedFlowActorId: snapshot.selectedFlowActorId,
       selectedFlowStepId: snapshot.selectedFlowStepId,
     },
@@ -270,6 +282,7 @@ export async function exportProjectToJsonFile(
       cameraClips: snapshot.cameraClips,
       videoClips: embeddedVideoClips,
       audioClips: embeddedAudioClips,
+      bgAudioClips: embeddedBgAudioClips,
       audioTrack: embeddedAudio,
     },
     flowStudio: {
@@ -406,6 +419,12 @@ export async function importProjectFromJsonFile(
           opacity: typeof vc.opacity === 'number' ? vc.opacity : 1,
           volume: typeof vc.volume === 'number' ? vc.volume : 1,
           muted: Boolean(vc.muted),
+          audioWaveformPeaks: Array.isArray(vc.audioWaveformPeaks)
+            ? vc.audioWaveformPeaks
+            : undefined,
+          volumeKeyframes: Array.isArray(vc.volumeKeyframes)
+            ? vc.volumeKeyframes
+            : undefined,
         }))
     : [];
 
@@ -440,6 +459,9 @@ export async function importProjectFromJsonFile(
           waveformPeaks: Array.isArray(ac.waveformPeaks) ? ac.waveformPeaks : [],
           volume: typeof ac.volume === 'number' ? ac.volume : 1,
           muted: Boolean(ac.muted),
+          volumeKeyframes: Array.isArray(ac.volumeKeyframes)
+            ? ac.volumeKeyframes
+            : undefined,
         }))
     : restoredAudio
       ? [
@@ -458,6 +480,30 @@ export async function importProjectFromJsonFile(
           },
         ]
       : [];
+
+  // Restore embedded Background Voice / SFX clips
+  const restoredBgAudioClips: AudioClipItem[] = Array.isArray(
+    data.timeline.bgAudioClips
+  )
+    ? data.timeline.bgAudioClips
+        .filter((ac) => ac && typeof ac.url === 'string' && ac.url)
+        .map((ac, idx) => ({
+          ...ac,
+          id: ac.id || `imp-bgsfx-${Date.now()}-${idx}`,
+          url: dataUrlToRuntimeUrl(ac.url),
+          mediaOffset: typeof ac.mediaOffset === 'number' ? ac.mediaOffset : 0,
+          sourceDuration:
+            typeof ac.sourceDuration === 'number' && ac.sourceDuration > 0
+              ? ac.sourceDuration
+              : Math.max(1, (ac.endTime || 4) - (ac.startTime || 0)),
+          waveformPeaks: Array.isArray(ac.waveformPeaks) ? ac.waveformPeaks : [],
+          volume: typeof ac.volume === 'number' ? ac.volume : 0.6,
+          muted: Boolean(ac.muted),
+          volumeKeyframes: Array.isArray(ac.volumeKeyframes)
+            ? ac.volumeKeyframes
+            : undefined,
+        }))
+    : [];
 
   // Restore Multi-Action Flow Studio actors
   const restoredFlowActors: StudioFlowActor[] = Array.isArray(
@@ -488,7 +534,8 @@ export async function importProjectFromJsonFile(
     ...restoredBackgrounds.map((b) => Number(b.endTime) || 0),
     ...restoredCameraClips.map((c) => Number(c.endTime) || 0),
     ...restoredVideoClips.map((v) => Number(v.endTime) || 0),
-    ...restoredAudioClips.map((a) => Number(a.endTime) || 0)
+    ...restoredAudioClips.map((a) => Number(a.endTime) || 0),
+    ...restoredBgAudioClips.map((b) => Number(b.endTime) || 0)
   );
   const totalDuration = Math.max(
     4,
@@ -546,6 +593,12 @@ export async function importProjectFromJsonFile(
       ? selection.selectedAudioClipId
       : null;
 
+  const selectedBgAudioClipId =
+    selection?.selectedBgAudioClipId &&
+    restoredBgAudioClips.some((a) => a.id === selection.selectedBgAudioClipId)
+      ? selection.selectedBgAudioClipId
+      : null;
+
   const selectedFlowActorId =
     selection?.selectedFlowActorId &&
     restoredFlowActors.some((a) => a.id === selection.selectedFlowActorId)
@@ -573,6 +626,7 @@ export async function importProjectFromJsonFile(
     cameraClips: restoredCameraClips,
     videoClips: restoredVideoClips,
     audioClips: restoredAudioClips,
+    bgAudioClips: restoredBgAudioClips,
     audioTrack: restoredAudio,
     flowActors: restoredFlowActors,
     aspectRatio,
@@ -590,6 +644,7 @@ export async function importProjectFromJsonFile(
     selectedCameraClipId,
     selectedVideoClipId,
     selectedAudioClipId,
+    selectedBgAudioClipId,
     selectedFlowActorId,
     selectedFlowStepId,
   };

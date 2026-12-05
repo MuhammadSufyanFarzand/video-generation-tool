@@ -28,6 +28,14 @@ import {
   createDemoVoiceoverTrack,
   decodeAudioFileToTrack,
 } from './engine/audioWaveformUtils';
+import {
+  evaluateClipVolumeAtTime,
+  splitVolumeKeyframes,
+} from './engine/audioAutomation';
+import {
+  BgSfxPresetId,
+  generateBuiltInBgSfxTrack,
+} from './engine/bgSfxGenerator';
 import { probeVideoFile } from './engine/videoMediaUtils';
 import {
   exportProjectToJsonFile,
@@ -196,6 +204,7 @@ export default function App() {
       setSelectedVideoClipId(null);
       setSelectedCameraClipId(null);
       setSelectedAudioClipId(null);
+      setSelectedBgAudioClipId(null);
     }
   };
   const selectOnlyVideo = (id: string | null) => {
@@ -205,6 +214,7 @@ export default function App() {
       setSelectedBgClipId(null);
       setSelectedCameraClipId(null);
       setSelectedAudioClipId(null);
+      setSelectedBgAudioClipId(null);
     }
   };
   const selectOnlyBg = (id: string | null) => {
@@ -214,6 +224,7 @@ export default function App() {
       setSelectedVideoClipId(null);
       setSelectedCameraClipId(null);
       setSelectedAudioClipId(null);
+      setSelectedBgAudioClipId(null);
     }
   };
   const selectOnlyCamera = (id: string | null) => {
@@ -223,6 +234,7 @@ export default function App() {
       setSelectedVideoClipId(null);
       setSelectedBgClipId(null);
       setSelectedAudioClipId(null);
+      setSelectedBgAudioClipId(null);
     }
   };
   const selectOnlyAudio = (id: string | null) => {
@@ -232,6 +244,17 @@ export default function App() {
       setSelectedVideoClipId(null);
       setSelectedBgClipId(null);
       setSelectedCameraClipId(null);
+      setSelectedBgAudioClipId(null);
+    }
+  };
+  const selectOnlyBgAudio = (id: string | null) => {
+    setSelectedBgAudioClipId(id);
+    if (id !== null) {
+      setSelectedInstanceId(null);
+      setSelectedVideoClipId(null);
+      setSelectedBgClipId(null);
+      setSelectedCameraClipId(null);
+      setSelectedAudioClipId(null);
     }
   };
   const [aspectRatio, setAspectRatio] = useState<AspectRatioPreset>('16:9');
@@ -272,6 +295,11 @@ export default function App() {
   const [selectedAudioClipId, setSelectedAudioClipId] = useState<string | null>(
     null
   );
+  // Dedicated Background Voice / Sound Effects (BG SFX) Track Clips State
+  const [bgAudioClips, setBgAudioClips] = useState<AudioClipItem[]>([]);
+  const [selectedBgAudioClipId, setSelectedBgAudioClipId] = useState<
+    string | null
+  >(null);
   const [isMuted, setIsMuted] = useState<boolean>(false);
   const [isRecordingMic, setIsRecordingMic] = useState<boolean>(false);
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
@@ -299,8 +327,12 @@ export default function App() {
   itemsRef.current = items;
   const audioClipsRef = useRef<AudioClipItem[]>(audioClips);
   audioClipsRef.current = audioClips;
+  const bgAudioClipsRef = useRef<AudioClipItem[]>(bgAudioClips);
+  bgAudioClipsRef.current = bgAudioClips;
   const isMutedRef = useRef<boolean>(isMuted);
   isMutedRef.current = isMuted;
+  const isExportingVideoRef = useRef<boolean>(isExportingVideo);
+  isExportingVideoRef.current = isExportingVideo;
   const audioElementsRef = useRef<Map<string, HTMLAudioElement>>(new Map());
   const headerVoiceInputRef = useRef<HTMLInputElement | null>(null);
   const headerBgInputRef = useRef<HTMLInputElement | null>(null);
@@ -317,10 +349,11 @@ export default function App() {
     }, 4000);
   };
 
-  // Maintain one HTMLAudioElement per AudioClipItem so split segments & deleted gaps play cleanly
+  // Maintain one HTMLAudioElement per Voiceover AND Background Voice / SFX clip so all audio tracks play cleanly in sync
   useEffect(() => {
     const map = audioElementsRef.current;
-    const activeIds = new Set(audioClips.map((c) => c.id));
+    const allClips = [...audioClips, ...bgAudioClips];
+    const activeIds = new Set(allClips.map((c) => c.id));
     for (const [id, el] of map.entries()) {
       if (!activeIds.has(id)) {
         el.pause();
@@ -329,20 +362,41 @@ export default function App() {
         map.delete(id);
       }
     }
-    for (const clip of audioClips) {
+    for (const clip of allClips) {
       let el = map.get(clip.id);
       if (!el) {
         el = document.createElement('audio');
         el.preload = 'auto';
         el.src = clip.url;
+        el.load();
         map.set(clip.id, el);
       } else if (el.getAttribute('src') !== clip.url) {
         el.src = clip.url;
+        el.load();
       }
-      el.muted = Boolean(isMuted || clip.muted);
-      el.volume = Math.max(0, Math.min(1, clip.volume ?? 1));
+      const liveVol = evaluateClipVolumeAtTime(
+        clip.startTime,
+        clip.volume ?? 1,
+        clip.muted,
+        clip.volumeKeyframes,
+        currentTimeRef.current
+      );
+      const safeVol = Number.isFinite(liveVol)
+        ? Math.max(0, Math.min(1, liveVol))
+        : 1;
+      const desiredMuted = Boolean(isMuted || clip.muted);
+      if (el.muted !== desiredMuted) {
+        el.muted = desiredMuted;
+      }
+      if (Math.abs(el.volume - safeVol) >= 0.015 || safeVol === 0 || safeVol === 1) {
+        try {
+          el.volume = safeVol;
+        } catch {
+          // ignore
+        }
+      }
     }
-  }, [audioClips, isMuted]);
+  }, [audioClips, bgAudioClips, isMuted]);
 
   // Cleanup audio pool on unmount
   useEffect(() => {
@@ -363,12 +417,47 @@ export default function App() {
     }
   };
 
-  const syncAllAudioClipsAtTime = (liveTime: number, playing: boolean) => {
-    const clips = audioClipsRef.current;
+  // Unlock all voiceover & BG voice <audio> elements synchronously inside the Play click gesture
+  // so delayed clips (2nd voice, 3rd voice, BG SFX) are NEVER blocked by browser autoplay policy!
+  const unlockAudioElementsForPlayback = (startAtTime: number) => {
+    const clips = [...audioClipsRef.current, ...bgAudioClipsRef.current];
     const globalMuted = isMutedRef.current;
     for (const clip of clips) {
       const el = audioElementsRef.current.get(clip.id);
-      if (!el) continue;
+      if (!el || el.error) continue;
+      const inRange =
+        startAtTime >= clip.startTime - 0.02 && startAtTime < clip.endTime - 0.02;
+      if (inRange || el.dataset.unlocked === '1') continue;
+      try {
+        el.muted = true;
+        const p = el.play();
+        if (p && typeof p.then === 'function') {
+          p.then(() => {
+            el.pause();
+            el.currentTime = Math.max(0, clip.mediaOffset || 0);
+            el.muted = Boolean(globalMuted || clip.muted);
+            el.dataset.unlocked = '1';
+          }).catch(() => {
+            el.muted = Boolean(globalMuted || clip.muted);
+          });
+        }
+      } catch {
+        el.muted = Boolean(globalMuted || clip.muted);
+      }
+    }
+  };
+
+  const syncAllAudioClipsAtTime = (liveTime: number, playing: boolean) => {
+    // During HD export, exportAudioCtx mixes all voice/BG/video audio directly into the recorded stream!
+    if (isExportingVideoRef.current) {
+      pauseAllAudioClips();
+      return;
+    }
+    const clips = [...audioClipsRef.current, ...bgAudioClipsRef.current];
+    const globalMuted = isMutedRef.current;
+    for (const clip of clips) {
+      const el = audioElementsRef.current.get(clip.id);
+      if (!el || el.error) continue;
       const inRange =
         liveTime >= clip.startTime - 0.01 && liveTime < clip.endTime - 0.02;
       const targetSrcTime = Math.max(
@@ -378,11 +467,37 @@ export default function App() {
           clip.mediaOffset + (liveTime - clip.startTime)
         )
       );
-      el.muted = Boolean(globalMuted || clip.muted);
-      el.volume = Math.max(0, Math.min(1, clip.volume ?? 1));
+      const liveVol = evaluateClipVolumeAtTime(
+        clip.startTime,
+        clip.volume ?? 1,
+        clip.muted,
+        clip.volumeKeyframes,
+        liveTime
+      );
+      const safeVol = Number.isFinite(liveVol)
+        ? Math.max(0, Math.min(1, liveVol))
+        : 1;
+      const desiredMuted = Boolean(globalMuted || clip.muted);
+      if (el.muted !== desiredMuted) {
+        el.muted = desiredMuted;
+      }
+      if (Math.abs(el.volume - safeVol) >= 0.015 || (safeVol === 0 && el.volume > 0)) {
+        try {
+          el.volume = safeVol;
+        } catch {
+          // ignore
+        }
+      }
 
       if (playing && inRange) {
-        if (Math.abs(el.currentTime - targetSrcTime) > 0.22) {
+        if (el.readyState === 0) {
+          try {
+            el.load();
+          } catch {
+            // ignore
+          }
+        }
+        if (Math.abs(el.currentTime - targetSrcTime) > 0.45) {
           try {
             el.currentTime = targetSrcTime;
           } catch {
@@ -422,17 +537,25 @@ export default function App() {
     for (const aud of audioClips) {
       ends.push(aud.endTime);
     }
+    for (const bgAud of bgAudioClips) {
+      ends.push(bgAud.endTime);
+    }
+    for (const bg of backgroundClips) {
+      ends.push(bg.endTime);
+    }
     if (ends.length > 0) {
       return Math.max(0.5, Number(Math.max(...ends).toFixed(2)));
     }
-    if (backgroundClips.length > 0) {
-      return Math.max(
-        0.5,
-        Number(Math.max(...backgroundClips.map((b) => b.endTime)).toFixed(2))
-      );
-    }
     return Math.max(0.5, totalDuration);
-  }, [items, cameraClips, videoClips, audioClips, backgroundClips, totalDuration]);
+  }, [
+    items,
+    cameraClips,
+    videoClips,
+    audioClips,
+    bgAudioClips,
+    backgroundClips,
+    totalDuration,
+  ]);
 
   // Keep candle clamped inside [0, lastAnimationEnd] whenever clips are shortened or deleted
   useEffect(() => {
@@ -650,6 +773,7 @@ export default function App() {
           muted: false,
           width: info.width,
           height: info.height,
+          audioWaveformPeaks: info.audioWaveformPeaks,
         };
       });
 
@@ -662,6 +786,7 @@ export default function App() {
         setSelectedBgClipId(null);
         setSelectedCameraClipId(null);
         setSelectedAudioClipId(null);
+        setSelectedBgAudioClipId(null);
         if (canvasWorkspaceView !== 'stage') {
           setCanvasWorkspaceView('stage');
         }
@@ -713,6 +838,187 @@ export default function App() {
     setAudioClips([]);
     setSelectedAudioClipId(null);
     showToast(t('Voiceover track removed', 'وائس اوور ٹریک ہٹا دیا گیا'));
+  };
+
+  // ==================== BACKGROUND VOICE / SOUND EFFECTS (BG SFX) TRACK ====================
+  const handleImportBgAudioFiles = async (fileList: FileList | File[]) => {
+    const files = Array.from(fileList).filter(
+      (f) =>
+        f.type.startsWith('audio/') ||
+        /\.(mp3|wav|m4a|ogg|webm|aac|flac)$/i.test(f.name)
+    );
+    if (files.length === 0) return;
+
+    const decodedTracks = await Promise.all(
+      files.map((f) => decodeAudioFileToTrack(f).catch(() => null))
+    );
+    const validTracks = decodedTracks.filter(
+      (tr): tr is AudioTrackData => tr !== null
+    );
+    if (validTracks.length === 0) return;
+
+    setBgAudioClips((prev) => {
+      let cursor = Number(currentTimeRef.current.toFixed(2));
+      const overlaps = prev.some(
+        (c) => cursor >= c.startTime && cursor < c.endTime - 0.1
+      );
+      if (overlaps && prev.length > 0) {
+        cursor = Number(Math.max(...prev.map((c) => c.endTime)).toFixed(2));
+      }
+
+      const added: AudioClipItem[] = validTracks.map((tr, idx) => {
+        const st = Number(cursor.toFixed(2));
+        const et = Number((st + Math.max(0.4, tr.duration)).toFixed(2));
+        cursor = et;
+        return {
+          id: `bgsfx-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+          name: tr.name,
+          url: tr.url,
+          startTime: st,
+          endTime: et,
+          mediaOffset: 0,
+          sourceDuration: Math.max(0.4, tr.duration),
+          waveformPeaks: tr.waveformPeaks,
+          volume: 0.65,
+          muted: false,
+        };
+      });
+
+      if (cursor > totalDuration) {
+        setTotalDuration(Math.ceil(cursor + 2));
+      }
+      if (added.length > 0) {
+        selectOnlyBgAudio(added[added.length - 1].id);
+        showToast(
+          t(
+            `Added ${added.length} background voice / SFX clip(s) at ${added[0].startTime.toFixed(1)}s`,
+            `${added.length} بیک گراؤنڈ وائس / SFX کلپ ${added[0].startTime.toFixed(1)}s پر شامل ہو گئے`
+          )
+        );
+      }
+      return [...prev, ...added];
+    });
+  };
+
+  const handleAddBuiltInBgSfx = (presetId: BgSfxPresetId) => {
+    const track = generateBuiltInBgSfxTrack(presetId);
+    setBgAudioClips((prev) => {
+      let startTime = Number(currentTimeRef.current.toFixed(2));
+      const overlaps = prev.some(
+        (c) => startTime >= c.startTime && startTime < c.endTime - 0.1
+      );
+      if (overlaps && prev.length > 0) {
+        startTime = Number(Math.max(...prev.map((c) => c.endTime)).toFixed(2));
+      }
+      const endTime = Number((startTime + track.duration).toFixed(2));
+      if (endTime > totalDuration) {
+        setTotalDuration(Math.ceil(endTime + 2));
+      }
+      const clip: AudioClipItem = {
+        id: `bgsfx-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        name: track.name,
+        url: track.url,
+        startTime,
+        endTime,
+        mediaOffset: 0,
+        sourceDuration: track.duration,
+        waveformPeaks: track.waveformPeaks,
+        volume: track.volume,
+        muted: false,
+        isSynthesized: true,
+        sfxPresetId: presetId,
+      };
+      selectOnlyBgAudio(clip.id);
+      showToast(
+        t(
+          `Added BG Sound Effect "${track.name}" at ${startTime.toFixed(1)}s`,
+          `بیک گراؤنڈ وائس ایفیکٹ "${track.name}" ${startTime.toFixed(1)}s پر شامل ہو گیا`
+        )
+      );
+      return [...prev, clip];
+    });
+  };
+
+  const handleUpdateBgAudioClip = (
+    id: string,
+    patch: Partial<AudioClipItem>
+  ) => {
+    setBgAudioClips((prev) =>
+      prev.map((a) => (a.id === id ? { ...a, ...patch } : a))
+    );
+  };
+
+  const handleDeleteBgAudioClip = (id: string) => {
+    setBgAudioClips((prev) => prev.filter((a) => a.id !== id));
+    if (selectedBgAudioClipId === id) {
+      setSelectedBgAudioClipId(null);
+    }
+    showToast(
+      t(
+        'Background voice / SFX clip deleted',
+        'بیک گراؤنڈ وائس / SFX کلپ ڈیلیٹ ہو گیا'
+      )
+    );
+  };
+
+  const handleSplitBgAudioClip = (bgAudioId: string, rawCutTime: number) => {
+    const cutTime = Number(rawCutTime.toFixed(2));
+    const target = bgAudioClips.find((a) => a.id === bgAudioId);
+    if (!target) return;
+    if (
+      cutTime <= target.startTime + MIN_SPLIT_PIECE ||
+      cutTime >= target.endTime - MIN_SPLIT_PIECE
+    ) {
+      showToast(
+        t(
+          'Place playhead or click inside the BG SFX clip to cut.',
+          'بیک گراؤنڈ وائس کلپ کو کاٹنے کے لیے اس کے اندر کلک کریں یا پلے ہیڈ رکھیں۔'
+        )
+      );
+      return;
+    }
+
+    const elapsedIntoClip = cutTime - target.startTime;
+    const { leftKeyframes: leftKf, rightKeyframes: rightKf } = splitVolumeKeyframes(
+      target.volumeKeyframes,
+      elapsedIntoClip
+    );
+    const rightId = `bgsfx-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const leftClip: AudioClipItem = {
+      ...target,
+      endTime: cutTime,
+      volumeKeyframes: leftKf,
+    };
+    const rightClip: AudioClipItem = {
+      ...target,
+      id: rightId,
+      startTime: cutTime,
+      mediaOffset: Number((target.mediaOffset + elapsedIntoClip).toFixed(2)),
+      volumeKeyframes: rightKf,
+    };
+
+    setBgAudioClips((prev) =>
+      prev.flatMap((a) => (a.id === bgAudioId ? [leftClip, rightClip] : [a]))
+    );
+    selectOnlyBgAudio(rightId);
+    showToast(
+      t(
+        `Cut BG SFX "${target.name}" at ${cutTime.toFixed(1)}s`,
+        `بیک گراؤنڈ SFX "${target.name}" پر ${cutTime.toFixed(1)}s پر کٹ لگ گیا`
+      )
+    );
+  };
+
+  const handleRemoveAllBgAudio = () => {
+    pauseAllAudioClips();
+    setBgAudioClips([]);
+    setSelectedBgAudioClipId(null);
+    showToast(
+      t(
+        'All background voice / SFX clips cleared',
+        'تمام بیک گراؤنڈ وائس / SFX کلپس ہٹا دیے گئے'
+      )
+    );
   };
 
   // ==================== UNIVERSAL SPLIT / CUT & DELETE FOR EVERY TRACK ====================
@@ -832,13 +1138,22 @@ export default function App() {
     }
 
     const elapsedIntoClip = cutTime - target.startTime;
+    const { leftKeyframes: leftKf, rightKeyframes: rightKf } = splitVolumeKeyframes(
+      target.volumeKeyframes,
+      elapsedIntoClip
+    );
     const rightId = `vid-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    const leftClip: VideoClipItem = { ...target, endTime: cutTime };
+    const leftClip: VideoClipItem = {
+      ...target,
+      endTime: cutTime,
+      volumeKeyframes: leftKf,
+    };
     const rightClip: VideoClipItem = {
       ...target,
       id: rightId,
       startTime: cutTime,
       mediaOffset: Number((target.mediaOffset + elapsedIntoClip).toFixed(2)),
+      volumeKeyframes: rightKf,
     };
 
     setVideoClips((prev) =>
@@ -945,13 +1260,22 @@ export default function App() {
     }
 
     const elapsedIntoClip = cutTime - target.startTime;
+    const { leftKeyframes: leftKf, rightKeyframes: rightKf } = splitVolumeKeyframes(
+      target.volumeKeyframes,
+      elapsedIntoClip
+    );
     const rightId = `aud-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
-    const leftClip: AudioClipItem = { ...target, endTime: cutTime };
+    const leftClip: AudioClipItem = {
+      ...target,
+      endTime: cutTime,
+      volumeKeyframes: leftKf,
+    };
     const rightClip: AudioClipItem = {
       ...target,
       id: rightId,
       startTime: cutTime,
       mediaOffset: Number((target.mediaOffset + elapsedIntoClip).toFixed(2)),
+      volumeKeyframes: rightKf,
     };
 
     setAudioClips((prev) =>
@@ -1023,15 +1347,19 @@ export default function App() {
           cutTime < v.endTime - MIN_SPLIT_PIECE
         ) {
           cutCount += 1;
+          const elapsed = cutTime - v.startTime;
+          const { leftKeyframes: leftKf, rightKeyframes: rightKf } = splitVolumeKeyframes(
+            v.volumeKeyframes,
+            elapsed
+          );
           return [
-            { ...v, endTime: cutTime },
+            { ...v, endTime: cutTime, volumeKeyframes: leftKf },
             {
               ...v,
               id: `vid-${Date.now()}-${cutCount}-${Math.random().toString(36).slice(2, 6)}`,
               startTime: cutTime,
-              mediaOffset: Number(
-                (v.mediaOffset + (cutTime - v.startTime)).toFixed(2)
-              ),
+              mediaOffset: Number((v.mediaOffset + elapsed).toFixed(2)),
+              volumeKeyframes: rightKf,
             },
           ];
         }
@@ -1086,15 +1414,46 @@ export default function App() {
           cutTime < a.endTime - MIN_SPLIT_PIECE
         ) {
           cutCount += 1;
+          const elapsed = cutTime - a.startTime;
+          const { leftKeyframes: leftKf, rightKeyframes: rightKf } = splitVolumeKeyframes(
+            a.volumeKeyframes,
+            elapsed
+          );
           return [
-            { ...a, endTime: cutTime },
+            { ...a, endTime: cutTime, volumeKeyframes: leftKf },
             {
               ...a,
               id: `aud-${Date.now()}-${cutCount}-${Math.random().toString(36).slice(2, 6)}`,
               startTime: cutTime,
-              mediaOffset: Number(
-                (a.mediaOffset + (cutTime - a.startTime)).toFixed(2)
-              ),
+              mediaOffset: Number((a.mediaOffset + elapsed).toFixed(2)),
+              volumeKeyframes: rightKf,
+            },
+          ];
+        }
+        return [a];
+      })
+    );
+
+    setBgAudioClips((prev) =>
+      prev.flatMap((a) => {
+        if (
+          cutTime > a.startTime + MIN_SPLIT_PIECE &&
+          cutTime < a.endTime - MIN_SPLIT_PIECE
+        ) {
+          cutCount += 1;
+          const elapsed = cutTime - a.startTime;
+          const { leftKeyframes: leftKf, rightKeyframes: rightKf } = splitVolumeKeyframes(
+            a.volumeKeyframes,
+            elapsed
+          );
+          return [
+            { ...a, endTime: cutTime, volumeKeyframes: leftKf },
+            {
+              ...a,
+              id: `bgsfx-${Date.now()}-${cutCount}-${Math.random().toString(36).slice(2, 6)}`,
+              startTime: cutTime,
+              mediaOffset: Number((a.mediaOffset + elapsed).toFixed(2)),
+              volumeKeyframes: rightKf,
             },
           ];
         }
@@ -1125,6 +1484,11 @@ export default function App() {
           cutTime < c.endTime - MIN_SPLIT_PIECE
       ).length +
       audioClips.filter(
+        (a) =>
+          cutTime > a.startTime + MIN_SPLIT_PIECE &&
+          cutTime < a.endTime - MIN_SPLIT_PIECE
+      ).length +
+      bgAudioClips.filter(
         (a) =>
           cutTime > a.startTime + MIN_SPLIT_PIECE &&
           cutTime < a.endTime - MIN_SPLIT_PIECE
@@ -1188,6 +1552,13 @@ export default function App() {
         return;
       }
     }
+    if (selectedBgAudioClipId) {
+      const bgAud = bgAudioClips.find((a) => a.id === selectedBgAudioClipId);
+      if (bgAud && canCut(bgAud.startTime, bgAud.endTime)) {
+        handleSplitBgAudioClip(bgAud.id, cutTime);
+        return;
+      }
+    }
 
     handleSplitAllAtPlayhead();
   };
@@ -1213,6 +1584,10 @@ export default function App() {
     }
     if (selectedAudioClipId) {
       handleDeleteAudioClip(selectedAudioClipId);
+      return;
+    }
+    if (selectedBgAudioClipId) {
+      handleDeleteBgAudioClip(selectedBgAudioClipId);
       return;
     }
     showToast(
@@ -2200,31 +2575,79 @@ export default function App() {
     return createdClip;
   };
 
-  // Import Voiceover File from Laptop / PC
-  const handleImportAudioFile = async (file: File) => {
-    try {
-      showToast(
-        t(
-          `Decoding voiceover "${file.name}"...`,
-          `وائس اوور "${file.name}" لوڈ ہو رہا ہے...`
-        )
-      );
-      const track = await decodeAudioFileToTrack(file);
-      appendAudioTrackClip(track);
-      showToast(
-        t(
-          `Voice imported: "${track.name}" (${track.duration}s) — Cut/Split ready below`,
-          `آواز امپورٹ ہو گئی: "${track.name}" (${track.duration}s) — نیچے کٹ اور ایڈٹ کے لیے تیار ہے`
-        )
-      );
-    } catch {
+  // Import One or Multiple Voiceover Files from Laptop / PC (appends sequentially onto Voiceover Track!)
+  const handleImportAudioFiles = async (fileList: FileList | File[]) => {
+    const files = Array.from(fileList).filter(
+      (f) =>
+        f.type.startsWith('audio/') ||
+        /\.(mp3|wav|m4a|ogg|webm|aac|flac)$/i.test(f.name)
+    );
+    if (files.length === 0) return;
+
+    showToast(
+      t(
+        `Decoding ${files.length} voiceover file(s)...`,
+        `${files.length} وائس اوور فائل لوڈ ہو رہی ہے...`
+      )
+    );
+
+    const decoded = await Promise.all(
+      files.map((f) => decodeAudioFileToTrack(f).catch(() => null))
+    );
+    const validTracks = decoded.filter(
+      (tr): tr is AudioTrackData => tr !== null
+    );
+    if (validTracks.length === 0) {
       showToast(
         t(
           'Could not decode audio file. Please select an MP3, WAV, or M4A file.',
           'آڈیو فائل نہیں کھل سکی۔ براہ کرم MP3، WAV یا M4A فائل منتخب کریں۔'
         )
       );
+      return;
     }
+
+    setAudioClips((prev) => {
+      let cursor =
+        prev.length > 0
+          ? Number(Math.max(...prev.map((a) => a.endTime)).toFixed(2))
+          : 0;
+      const added: AudioClipItem[] = validTracks.map((tr, idx) => {
+        const startTime = Number(cursor.toFixed(2));
+        const endTime = Number((startTime + Math.max(0.3, tr.duration)).toFixed(2));
+        cursor = endTime;
+        return {
+          id: `aud-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+          name: tr.name,
+          url: tr.url,
+          startTime,
+          endTime,
+          mediaOffset: 0,
+          sourceDuration: Math.max(0.3, tr.duration),
+          waveformPeaks: tr.waveformPeaks,
+          volume: 1,
+          muted: false,
+        };
+      });
+      if (cursor > totalDuration) {
+        setTotalDuration(Math.ceil(cursor + 1));
+      }
+      if (added.length > 0) {
+        setSelectedAudioClipId(added[added.length - 1].id);
+        showToast(
+          t(
+            `Added ${added.length} voiceover clip(s) (${added[0].startTime.toFixed(1)}s–${added[added.length - 1].endTime.toFixed(1)}s)`,
+            `${added.length} وائس کلپ شامل ہو گئے (${added[0].startTime.toFixed(1)}s–${added[added.length - 1].endTime.toFixed(1)}s)`
+          )
+        );
+      }
+      return [...prev, ...added];
+    });
+  };
+
+  // Single-file wrapper for backwards compatibility
+  const handleImportAudioFile = async (file: File) => {
+    await handleImportAudioFiles([file]);
   };
 
   // Load Sample Synthesized Story Voiceover
@@ -2467,34 +2890,291 @@ export default function App() {
     }
   };
 
-  // High-Bitrate Full HD Video Export using Canvas CaptureStream + MediaRecorder (Zero labels or selection borders!)
+  // High-Bitrate Full HD Video Export with Real Multi-Track Audio Mixing (Voiceover + BG SFX + Automated Video Audio!)
   const handleExportVideo = async () => {
     const canvas = canvasRef.current;
     if (!canvas || isExportingVideo) return;
 
+    let exportAudioCtx: AudioContext | null = null;
+    let keepAliveOsc: OscillatorNode | null = null;
+    let fallbackSyncTimer: number | null = null;
+    const fallbackMediaEls: Array<{
+      el: HTMLMediaElement;
+      gain: GainNode;
+      src: {
+        url: string;
+        kind: 'audio' | 'video';
+        startTime: number;
+        endTime: number;
+        mediaOffset: number;
+        volume: number;
+        muted: boolean;
+        volumeKeyframes?: VideoClipItem['volumeKeyframes'];
+      };
+    }> = [];
+
+    const cleanupExportAudio = () => {
+      if (fallbackSyncTimer !== null) {
+        window.clearInterval(fallbackSyncTimer);
+        fallbackSyncTimer = null;
+      }
+      for (const entry of fallbackMediaEls) {
+        try {
+          entry.el.pause();
+          entry.el.removeAttribute('src');
+          entry.el.load();
+          if (entry.el.parentNode) entry.el.parentNode.removeChild(entry.el);
+        } catch {
+          // ignore
+        }
+      }
+      fallbackMediaEls.length = 0;
+      if (keepAliveOsc) {
+        try {
+          keepAliveOsc.stop();
+        } catch {
+          // ignore
+        }
+        keepAliveOsc = null;
+      }
+      if (exportAudioCtx) {
+        exportAudioCtx.close().catch(() => {});
+        exportAudioCtx = null;
+      }
+    };
+
     try {
       setIsExportingVideo(true);
+      isExportingVideoRef.current = true;
       setSelectedInstanceId(null);
+      setSelectedBgClipId(null);
+      setSelectedVideoClipId(null);
+      setSelectedCameraClipId(null);
+      setSelectedAudioClipId(null);
+      setSelectedBgAudioClipId(null);
+
+      // Pause & rewind to 0.0s FIRST so StageViewport seeks frame 0 cleanly before recording starts
+      setIsPlaying(false);
+      pauseAllAudioClips();
       currentTimeRef.current = 0;
       setCurrentTime(0);
-      setIsPlaying(true);
 
-      const stream = canvas.captureStream(60);
-      const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
-        ? 'video/webm;codecs=vp9'
-        : 'video/webm';
+      type MixSource = {
+        url: string;
+        kind: 'audio' | 'video';
+        startTime: number;
+        endTime: number;
+        mediaOffset: number;
+        volume: number;
+        muted: boolean;
+        volumeKeyframes?: VideoClipItem['volumeKeyframes'];
+      };
+      type DecodedMixEntry = {
+        src: MixSource;
+        buffer: AudioBuffer;
+      };
 
-      const recorder = new MediaRecorder(stream, {
-        mimeType,
-        videoBitsPerSecond: 8_000_000, // 8 Mbps Full HD crispness
+      const mixSources: MixSource[] = !isMuted
+        ? [
+            ...audioClips.map((c) => ({
+              url: c.url,
+              kind: 'audio' as const,
+              startTime: c.startTime,
+              endTime: c.endTime,
+              mediaOffset: c.mediaOffset,
+              volume: c.volume ?? 1,
+              muted: Boolean(c.muted),
+              volumeKeyframes: c.volumeKeyframes,
+            })),
+            ...bgAudioClips.map((c) => ({
+              url: c.url,
+              kind: 'audio' as const,
+              startTime: c.startTime,
+              endTime: c.endTime,
+              mediaOffset: c.mediaOffset,
+              volume: c.volume ?? 0.65,
+              muted: Boolean(c.muted),
+              volumeKeyframes: c.volumeKeyframes,
+            })),
+            ...videoClips.map((v) => ({
+              url: v.videoUrl,
+              kind: 'video' as const,
+              startTime: v.startTime,
+              endTime: v.endTime,
+              mediaOffset: v.mediaOffset,
+              volume: v.volume ?? 1,
+              muted: Boolean(v.muted),
+              volumeKeyframes: v.volumeKeyframes,
+            })),
+          ].filter((s) => !s.muted && s.endTime > s.startTime)
+        : [];
+
+      let decodedEntries: DecodedMixEntry[] = [];
+      let audioDest: MediaStreamAudioDestinationNode | null = null;
+      let masterMixGain: GainNode | null = null;
+
+      if (mixSources.length > 0) {
+        try {
+          // CRITICAL: Create & resume AudioContext SYNCHRONOUSLY inside the user click gesture before any await!
+          const AudioCtxClass =
+            window.AudioContext ||
+            (window as unknown as { webkitAudioContext: typeof AudioContext })
+              .webkitAudioContext;
+          exportAudioCtx = new AudioCtxClass();
+          exportAudioCtx.resume().catch(() => {});
+          audioDest = exportAudioCtx.createMediaStreamDestination();
+          masterMixGain = exportAudioCtx.createGain();
+          masterMixGain.gain.value = 1.0;
+          masterMixGain.connect(audioDest);
+
+          // CRITICAL: Continuous near-silent keepalive signal ensures Chrome's MediaRecorder Opus encoder
+          // starts writing the audio track immediately at t = 0 (even when clips start after 0.0s)!
+          keepAliveOsc = exportAudioCtx.createOscillator();
+          const keepAliveGain = exportAudioCtx.createGain();
+          keepAliveGain.gain.value = 0.00001;
+          keepAliveOsc.frequency.value = 20;
+          keepAliveOsc.connect(keepAliveGain);
+          keepAliveGain.connect(masterMixGain);
+          keepAliveOsc.start();
+
+          // Decode every Voiceover, BG Voice, and Video audio track cleanly (with live MediaElement fallback if container can't decode!)
+          const failedSources: MixSource[] = [];
+          const rawDecoded: Array<DecodedMixEntry | null> = await Promise.all(
+            mixSources.map(async (src) => {
+              try {
+                const resp = await fetch(src.url);
+                const ab = await resp.arrayBuffer();
+                const buffer = await exportAudioCtx!.decodeAudioData(ab.slice(0));
+                return { src, buffer };
+              } catch {
+                failedSources.push(src);
+                return null;
+              }
+            })
+          );
+          decodedEntries = rawDecoded.filter(
+            (e): e is DecodedMixEntry => e !== null
+          );
+
+          // Fallback path: if Chrome's decodeAudioData failed on any MP4/MOV/WebM clip, route it live via MediaElementAudioSourceNode!
+          for (const src of failedSources) {
+            if (!exportAudioCtx || !masterMixGain) break;
+            try {
+              const el = document.createElement(
+                src.kind === 'video' ? 'video' : 'audio'
+              );
+              el.preload = 'auto';
+              if (
+                src.url.startsWith('http://') ||
+                src.url.startsWith('https://')
+              ) {
+                el.crossOrigin = 'anonymous';
+              }
+              el.muted = false;
+              el.volume = 1;
+              el.style.position = 'fixed';
+              el.style.width = '1px';
+              el.style.height = '1px';
+              el.style.opacity = '0.001';
+              el.style.pointerEvents = 'none';
+              el.style.left = '-9999px';
+              el.src = src.url;
+              document.body.appendChild(el);
+              el.load();
+
+              await new Promise<void>((resolve) => {
+                let done = false;
+                const finish = () => {
+                  if (done) return;
+                  done = true;
+                  resolve();
+                };
+                el.addEventListener('canplay', finish, { once: true });
+                el.addEventListener('loadedmetadata', finish, { once: true });
+                el.addEventListener('error', finish, { once: true });
+                window.setTimeout(finish, 1200);
+              });
+
+              const mediaNode = exportAudioCtx.createMediaElementSource(el);
+              const clipGain = exportAudioCtx.createGain();
+              clipGain.gain.value = 0;
+              mediaNode.connect(clipGain);
+              clipGain.connect(masterMixGain);
+              fallbackMediaEls.push({ el, gain: clipGain, src });
+            } catch {
+              // ignore unplayable fallback
+            }
+          }
+        } catch {
+          cleanupExportAudio();
+          audioDest = null;
+          masterMixGain = null;
+        }
+      }
+
+      // Let StageViewport paint opaque frame 0 (and let any t=0 video seek settle) before starting capture!
+      await new Promise<void>((resolve) => {
+        window.setTimeout(
+          () => requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+          videoClips.length > 0 ? 320 : 120
+        );
       });
+
+      // Capture steady 30fps stream (rock-solid real-time 1080p encoding with zero black-frame drops!)
+      const videoStream = canvas.captureStream(30);
+      const combinedTracks: MediaStreamTrack[] = [
+        ...videoStream.getVideoTracks(),
+      ];
+
+      let hasAudioTrack = false;
+      const totalMixable = decodedEntries.length + fallbackMediaEls.length;
+      if (exportAudioCtx && audioDest && masterMixGain && totalMixable > 0) {
+        if (exportAudioCtx.state === 'suspended') {
+          await exportAudioCtx.resume().catch(() => {});
+        }
+        const aTracks = audioDest.stream.getAudioTracks();
+        if (aTracks.length > 0) {
+          combinedTracks.push(...aTracks);
+          hasAudioTrack = true;
+        }
+      } else {
+        cleanupExportAudio();
+      }
+
+      const stream = new MediaStream(combinedTracks);
+
+      // CRITICAL: Match mimeType codecs strictly to whether an audio track exists!
+      const candidateMimeTypes = hasAudioTrack
+        ? [
+            'video/webm;codecs=vp8,opus',
+            'video/webm;codecs=vp9,opus',
+            'video/webm',
+          ]
+        : ['video/webm;codecs=vp8', 'video/webm;codecs=vp9', 'video/webm'];
+      const chosenMimeType =
+        candidateMimeTypes.find((mt) => MediaRecorder.isTypeSupported(mt)) ||
+        'video/webm';
+
+      const recorderOptions: MediaRecorderOptions = {
+        videoBitsPerSecond: 6_000_000,
+        ...(hasAudioTrack ? { audioBitsPerSecond: 192_000 } : {}),
+      };
+      if (MediaRecorder.isTypeSupported(chosenMimeType)) {
+        recorderOptions.mimeType = chosenMimeType;
+      }
+
+      const recorder = new MediaRecorder(stream, recorderOptions);
       const chunks: Blob[] = [];
 
       recorder.ondataavailable = (e) => {
-        if (e.data.size > 0) chunks.push(e.data);
+        if (e.data && e.data.size > 0) {
+          chunks.push(e.data);
+        }
       };
 
       recorder.onstop = () => {
+        cleanupExportAudio();
+        setIsPlaying(false);
         const blob = new Blob(chunks, { type: 'video/webm' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
@@ -2503,29 +3183,141 @@ export default function App() {
         document.body.appendChild(a);
         a.click();
         document.body.removeChild(a);
+        window.setTimeout(() => URL.revokeObjectURL(url), 5000);
+        isExportingVideoRef.current = false;
         setIsExportingVideo(false);
         showToast(
           t(
-            `Full HD Video exported cleanly (${aspectRatio === '9:16' ? '1080×1920 Shorts' : '1920×1080 Long Video'})!`,
-            `فل ایچ ڈی ویڈیو صاف طریقے سے ایکسپورٹ ہو گئی (${aspectRatio === '9:16' ? 'شارٹس 9:16' : 'لانگ ویڈیو 16:9'})!`
+            `Full HD Video exported cleanly with audio (${aspectRatio === '9:16' ? '1080×1920 Shorts' : '1920×1080 Long Video'})!`,
+            `فل ایچ ڈی ویڈیو آواز کے ساتھ صاف طریقے سے ایکسپورٹ ہو گئی (${aspectRatio === '9:16' ? 'شارٹس 9:16' : 'لانگ ویڈیو 16:9'})!`
           )
         );
       };
 
-      recorder.start();
+      // Start playback & timesliced recorder FIRST, then immediately schedule every audio track from fresh AudioContext time!
+      const canvasVideoTrack = videoStream.getVideoTracks()[0] as
+        | (MediaStreamTrack & { requestFrame?: () => void })
+        | undefined;
+      currentTimeRef.current = 0;
+      setCurrentTime(0);
+      setIsPlaying(true);
+      recorder.start(250);
+      canvasVideoTrack?.requestFrame?.();
+
+      if (exportAudioCtx && masterMixGain && hasAudioTrack) {
+        const baseCtxTime = exportAudioCtx.currentTime + 0.025;
+        for (const { src, buffer } of decodedEntries) {
+          const clipDur = Math.max(0.05, src.endTime - src.startTime);
+          const node = exportAudioCtx.createBufferSource();
+          node.buffer = buffer;
+
+          const gain = exportAudioCtx.createGain();
+          const startAt = baseCtxTime + Math.max(0, src.startTime);
+          const baseVol = Number.isFinite(src.volume)
+            ? Math.max(0, Math.min(1, src.volume))
+            : 1;
+
+          if (src.volumeKeyframes && src.volumeKeyframes.length > 0) {
+            const sorted = [...src.volumeKeyframes].sort(
+              (a, b) => a.time - b.time
+            );
+            const firstVol = Math.max(
+              0,
+              Math.min(1, sorted[0].volume * baseVol)
+            );
+            gain.gain.setValueAtTime(firstVol, startAt);
+            let prevT = startAt;
+            for (const kf of sorted) {
+              const rawT = startAt + Math.max(0, Math.min(clipDur, kf.time));
+              const tAt = Math.max(prevT + 0.002, rawT);
+              const safeKfVol = Number.isFinite(kf.volume)
+                ? Math.max(0, Math.min(1, kf.volume * baseVol))
+                : baseVol;
+              gain.gain.linearRampToValueAtTime(safeKfVol, tAt);
+              prevT = tAt;
+            }
+          } else {
+            gain.gain.setValueAtTime(baseVol, startAt);
+          }
+
+          node.connect(gain);
+          gain.connect(masterMixGain);
+          const safeOffset = Math.max(
+            0,
+            Math.min(Math.max(0, buffer.duration - 0.05), src.mediaOffset)
+          );
+          const playableDur = Math.min(
+            clipDur,
+            Math.max(0.05, buffer.duration - safeOffset)
+          );
+          try {
+            node.start(startAt, safeOffset, playableDur);
+          } catch {
+            // ignore scheduling edge case
+          }
+        }
+
+        // Sync any fallback MediaElements (containers that Chrome decodeAudioData couldn't demux)
+        if (fallbackMediaEls.length > 0) {
+          const syncFallbacks = () => {
+            const liveT = currentTimeRef.current;
+            for (const item of fallbackMediaEls) {
+              const { el, gain, src } = item;
+              const inRange =
+                liveT >= src.startTime - 0.02 && liveT < src.endTime - 0.02;
+              if (inRange) {
+                const liveVol = evaluateClipVolumeAtTime(
+                  src.startTime,
+                  src.volume,
+                  src.muted,
+                  src.volumeKeyframes,
+                  liveT
+                );
+                gain.gain.value = Number.isFinite(liveVol)
+                  ? Math.max(0, Math.min(1, liveVol))
+                  : 1;
+                const targetSrcTime = Math.max(
+                  0,
+                  src.mediaOffset + (liveT - src.startTime)
+                );
+                if (Math.abs(el.currentTime - targetSrcTime) > 0.35) {
+                  try {
+                    el.currentTime = targetSrcTime;
+                  } catch {
+                    // ignore
+                  }
+                }
+                if (el.paused) {
+                  el.play().catch(() => {});
+                }
+              } else {
+                gain.gain.value = 0;
+                if (!el.paused) el.pause();
+              }
+            }
+          };
+          syncFallbacks();
+          fallbackSyncTimer = window.setInterval(syncFallbacks, 35);
+        }
+      }
+
       showToast(
         t(
-          `Recording clean Full HD ${lastAnimationEnd.toFixed(1)}s video...`,
-          `کلین فل ایچ ڈی ${lastAnimationEnd.toFixed(1)}s ویڈیو ریکارڈ ہو رہی ہے...`
+          `Recording clean Full HD ${lastAnimationEnd.toFixed(1)}s video${hasAudioTrack ? ' + multi-track audio' : ''}...`,
+          `کلین فل ایچ ڈی ${lastAnimationEnd.toFixed(1)}s ویڈیو${hasAudioTrack ? ' (وائس اور بیک گراؤنڈ آواز کے ساتھ)' : ''} ریکارڈ ہو رہی ہے...`
         )
       );
 
       window.setTimeout(() => {
         if (recorder.state === 'recording') {
+          canvasVideoTrack?.requestFrame?.();
           recorder.stop();
         }
-      }, lastAnimationEnd * 1000 + 250);
+      }, lastAnimationEnd * 1000 + 350);
     } catch {
+      cleanupExportAudio();
+      setIsPlaying(false);
+      isExportingVideoRef.current = false;
       setIsExportingVideo(false);
       showToast(t('Video export finished.', 'ویڈیو ایکسپورٹ مکمل ہو گئی۔'));
     }
@@ -2563,6 +3355,7 @@ export default function App() {
             videoClips,
             cameraClips,
             audioClips,
+            bgAudioClips,
             audioTrack: null,
             flowActors,
             aspectRatio,
@@ -2579,6 +3372,7 @@ export default function App() {
             selectedVideoClipId,
             selectedCameraClipId,
             selectedAudioClipId,
+            selectedBgAudioClipId,
             selectedFlowActorId,
             selectedFlowStepId,
           },
@@ -2619,6 +3413,7 @@ export default function App() {
       setVideoClips(restored.videoClips || []);
       setCameraClips(restored.cameraClips);
       setAudioClips(restored.audioClips || []);
+      setBgAudioClips(restored.bgAudioClips || []);
       setFlowActors(
         restored.flowActors.length > 0
           ? restored.flowActors
@@ -2639,11 +3434,14 @@ export default function App() {
       setSelectedVideoClipId(restored.selectedVideoClipId || null);
       setSelectedCameraClipId(restored.selectedCameraClipId);
       setSelectedAudioClipId(restored.selectedAudioClipId || null);
+      setSelectedBgAudioClipId(restored.selectedBgAudioClipId || null);
       setSelectedFlowActorId(restored.selectedFlowActorId);
       setSelectedFlowStepId(restored.selectedFlowStepId);
 
       const loadedVideosCount = restored.videoClips?.length || 0;
-      const loadedAudioCount = restored.audioClips?.length || 0;
+      const loadedAudioCount =
+        (restored.audioClips?.length || 0) +
+        (restored.bgAudioClips?.length || 0);
       showToast(
         t(
           `Loaded "${restored.projectName}": ${restored.items.length} visuals, ${loadedVideosCount} videos, ${restored.backgroundClips.length} backgrounds${loadedAudioCount > 0 ? `, ${loadedAudioCount} audio` : ''} restored!`,
@@ -2861,14 +3659,16 @@ export default function App() {
 
   return (
     <div className="h-screen w-screen flex flex-col bg-[#080C14] text-slate-100 overflow-hidden">
-      {/* Hidden File Input for Top Nav Voice Import */}
+      {/* Hidden File Input for Top Nav Voice Import (supports multiple voices!) */}
       <input
         ref={headerVoiceInputRef}
         type="file"
-        accept="audio/*,.mp3,.wav,.m4a,.ogg"
+        accept="audio/*,.mp3,.wav,.m4a,.ogg,.webm,.aac"
+        multiple
         onChange={(e) => {
-          const f = e.target.files?.[0];
-          if (f) handleImportAudioFile(f);
+          if (e.target.files && e.target.files.length > 0) {
+            handleImportAudioFiles(e.target.files);
+          }
           e.target.value = '';
         }}
         className="hidden"
@@ -3388,14 +4188,21 @@ export default function App() {
         onChangeTotalDuration={setTotalDuration}
         isPlaying={isPlaying}
         onTogglePlay={() => {
-          setIsPlaying((prev) => {
-            if (!prev && currentTimeRef.current >= lastAnimationEnd - 0.02) {
+          if (!isPlaying) {
+            let startT = currentTimeRef.current;
+            if (startT >= lastAnimationEnd - 0.02) {
+              startT = 0;
               currentTimeRef.current = 0;
               setCurrentTime(0);
-              syncAllAudioClipsAtTime(0, false);
             }
-            return !prev;
-          });
+            // Synchronously unlock & start audio elements inside the user click gesture!
+            unlockAudioElementsForPlayback(startT);
+            syncAllAudioClipsAtTime(startT, true);
+            setIsPlaying(true);
+          } else {
+            pauseAllAudioClips();
+            setIsPlaying(false);
+          }
         }}
         onResetPlayhead={() => {
           setIsPlaying(false);
@@ -3408,11 +4215,22 @@ export default function App() {
         selectedAudioClipId={selectedAudioClipId}
         onSelectAudioClip={selectOnlyAudio}
         onImportAudioFile={handleImportAudioFile}
+        onImportAudioFiles={handleImportAudioFiles}
+        onOpenImportElementModal={() => setIsImportElementModalOpen(true)}
         onLoadDemoVoice={handleLoadDemoVoice}
         onUpdateAudioClip={handleUpdateAudioClip}
         onDeleteAudioClip={handleDeleteAudioClip}
         onSplitAudioClip={handleSplitAudioClip}
         onRemoveAllAudio={handleRemoveAllAudio}
+        bgAudioClips={bgAudioClips}
+        selectedBgAudioClipId={selectedBgAudioClipId}
+        onSelectBgAudioClip={selectOnlyBgAudio}
+        onImportBgAudioFiles={handleImportBgAudioFiles}
+        onAddBuiltInBgSfx={handleAddBuiltInBgSfx}
+        onUpdateBgAudioClip={handleUpdateBgAudioClip}
+        onDeleteBgAudioClip={handleDeleteBgAudioClip}
+        onSplitBgAudioClip={handleSplitBgAudioClip}
+        onRemoveAllBgAudio={handleRemoveAllBgAudio}
         onSplitSelectedAtPlayhead={handleSplitSelectedAtPlayhead}
         onSplitAllAtPlayhead={handleSplitAllAtPlayhead}
         onDeleteSelectedClip={handleDeleteSelectedClip}

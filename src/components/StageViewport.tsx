@@ -29,6 +29,7 @@ import {
   evaluateChainedStepTransform,
   smoothCruiseCurve,
 } from '../engine/chainedStepMotion';
+import { evaluateClipVolumeAtTime } from '../engine/audioAutomation';
 import {
   AspectRatioPreset,
   BackgroundClipItem,
@@ -480,6 +481,29 @@ export const StageViewport: React.FC<StageViewportProps> = ({
   const bgImageCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
   const customImageCacheRef = useRef<Map<string, HTMLImageElement>>(new Map());
   const videoElementCacheRef = useRef<Map<string, HTMLVideoElement>>(new Map());
+  const videoHostRef = useRef<HTMLDivElement | null>(null);
+  const lastVideoFrameCacheRef = useRef<Map<string, HTMLCanvasElement>>(
+    new Map()
+  );
+  const videoSeekMetaRef = useRef<
+    Map<
+      string,
+      {
+        lastSeekNow: number;
+        lastVolNow: number;
+        lastSnapNow: number;
+        playPending: boolean;
+        mutedFallback: boolean;
+      }
+    >
+  >(new Map());
+  const latestVideoClipsRef = useRef(videoClips);
+  latestVideoClipsRef.current = videoClips;
+  const latestIsMutedRef = useRef(isMuted);
+  latestIsMutedRef.current = isMuted;
+  const videoClipsStructKey = videoClips
+    .map((v) => `${v.id}|${v.videoUrl}|${v.thumbnailUrl || ''}`)
+    .join(';;');
 
   const createSafeImage = (url: string): HTMLImageElement => {
     const img = new Image();
@@ -533,48 +557,97 @@ export const StageViewport: React.FC<StageViewportProps> = ({
     }
   }, [items]);
 
-  // Keep offscreen HTMLVideoElement cache aligned with active timeline video clips
+  // Keep DOM-mounted offscreen HTMLVideoElement cache aligned with active timeline video clips
+  // (Mounting inside the live DOM viewport at 2x2px opacity 0.001 prevents Chrome from suspending hardware decoding!)
   useEffect(() => {
-    const activeIds = new Set(videoClips.map((v) => v.id));
+    const currentClips = latestVideoClipsRef.current;
+    const currentGlobalMuted = latestIsMutedRef.current;
+    const activeIds = new Set(currentClips.map((v) => v.id));
     for (const [id, vidEl] of videoElementCacheRef.current.entries()) {
       if (!activeIds.has(id)) {
         vidEl.pause();
-        vidEl.src = '';
+        vidEl.removeAttribute('src');
+        vidEl.load();
+        if (vidEl.parentNode) {
+          vidEl.parentNode.removeChild(vidEl);
+        }
         videoElementCacheRef.current.delete(id);
+        lastVideoFrameCacheRef.current.delete(id);
+        videoSeekMetaRef.current.delete(id);
       }
     }
-    for (const clip of videoClips) {
+    for (const clip of currentClips) {
+      if (clip.thumbnailUrl && !bgImageCacheRef.current.has(clip.thumbnailUrl)) {
+        bgImageCacheRef.current.set(
+          clip.thumbnailUrl,
+          createSafeImage(clip.thumbnailUrl)
+        );
+      }
       const existing = videoElementCacheRef.current.get(clip.id);
       if (!existing || existing.dataset.srcUrl !== clip.videoUrl) {
         if (existing) {
           existing.pause();
-          existing.src = '';
+          existing.removeAttribute('src');
+          existing.load();
+          if (existing.parentNode) {
+            existing.parentNode.removeChild(existing);
+          }
         }
         const vid = document.createElement('video');
         vid.preload = 'auto';
         vid.playsInline = true;
-        vid.muted = isMuted || clip.muted;
-        vid.volume = Math.max(0, Math.min(1, clip.volume));
+        vid.setAttribute('playsinline', 'true');
+        vid.muted = Boolean(currentGlobalMuted || clip.muted);
+        const initVol = Number.isFinite(clip.volume)
+          ? Math.max(0, Math.min(1, clip.volume))
+          : 1;
+        vid.volume = initVol;
         vid.dataset.srcUrl = clip.videoUrl;
-        if (clip.videoUrl.startsWith('http://') || clip.videoUrl.startsWith('https://')) {
+        vid.style.width = '2px';
+        vid.style.height = '2px';
+        vid.style.position = 'absolute';
+        vid.style.pointerEvents = 'none';
+        if (
+          clip.videoUrl.startsWith('http://') ||
+          clip.videoUrl.startsWith('https://')
+        ) {
           vid.crossOrigin = 'anonymous';
         }
         vid.src = clip.videoUrl;
         vid.load();
+        if (videoHostRef.current) {
+          videoHostRef.current.appendChild(vid);
+        }
         videoElementCacheRef.current.set(clip.id, vid);
+        videoSeekMetaRef.current.set(clip.id, {
+          lastSeekNow: 0,
+          lastVolNow: 0,
+          lastSnapNow: 0,
+          playPending: false,
+          mutedFallback: false,
+        });
+      } else if (videoHostRef.current && !existing.parentNode) {
+        videoHostRef.current.appendChild(existing);
       }
     }
-  }, [videoClips, isMuted]);
+  }, [videoClipsStructKey]);
 
   // Pause & dispose cached video elements on unmount
   useEffect(() => {
     const cache = videoElementCacheRef.current;
+    const frames = lastVideoFrameCacheRef.current;
+    const seekMeta = videoSeekMetaRef.current;
     return () => {
       for (const vid of cache.values()) {
         vid.pause();
-        vid.src = '';
+        vid.removeAttribute('src');
+        if (vid.parentNode) {
+          vid.parentNode.removeChild(vid);
+        }
       }
       cache.clear();
+      frames.clear();
+      seekMeta.clear();
     };
   }, []);
 
@@ -680,7 +753,7 @@ export const StageViewport: React.FC<StageViewportProps> = ({
 
           ctx.clearRect(0, 0, s.stageWidth, s.stageHeight);
 
-          // 1. Base Stage Background Fill
+          // 1. Base Stage Background Fill (ALWAYS opaque during export so WebM/VP8/VP9 never encodes transparent black alpha!)
           if (s.backgroundConfig.mode === 'paper-white') {
             ctx.fillStyle = '#F8FAFC';
             ctx.fillRect(0, 0, s.stageWidth, s.stageHeight);
@@ -692,6 +765,9 @@ export const StageViewport: React.FC<StageViewportProps> = ({
             ctx.fillRect(0, 0, s.stageWidth, s.stageHeight);
           } else if (s.backgroundConfig.mode === 'grid-board') {
             ctx.fillStyle = '#0B1120';
+            ctx.fillRect(0, 0, s.stageWidth, s.stageHeight);
+          } else if (s.isExportingVideo) {
+            ctx.fillStyle = s.backgroundConfig.customColor || '#0F172A';
             ctx.fillRect(0, 0, s.stageWidth, s.stageHeight);
           }
 
@@ -782,40 +858,111 @@ export const StageViewport: React.FC<StageViewportProps> = ({
 
           if (activeVideo) {
             const vidEl = videoElementCacheRef.current.get(activeVideo.id);
-            if (vidEl) {
+            const meta = videoSeekMetaRef.current.get(activeVideo.id) || {
+              lastSeekNow: 0,
+              lastVolNow: 0,
+              lastSnapNow: 0,
+              playPending: false,
+              mutedFallback: false,
+            };
+            videoSeekMetaRef.current.set(activeVideo.id, meta);
+
+            if (vidEl && !vidEl.error) {
               const targetSrcTime = Math.max(
                 0,
                 Math.min(
-                  Math.max(0.05, activeVideo.sourceDuration - 0.03),
+                  Math.max(0.05, activeVideo.sourceDuration - 0.04),
                   activeVideo.mediaOffset + (liveTime - activeVideo.startTime)
                 )
               );
-              vidEl.muted = s.isMuted || activeVideo.muted;
-              vidEl.volume = Math.max(0, Math.min(1, activeVideo.volume));
+              const liveVol = evaluateClipVolumeAtTime(
+                activeVideo.startTime,
+                activeVideo.volume,
+                activeVideo.muted,
+                activeVideo.volumeKeyframes,
+                liveTime
+              );
+              const safeVol = Number.isFinite(liveVol)
+                ? Math.max(0, Math.min(1, liveVol))
+                : 1;
+              // During export, mute the live <video> element because Web Audio mixes its exact automated audio cleanly.
+              // CRITICAL: NEVER flip vidEl.muted on liveVol <= 0.005 — volume = 0 already silences cleanly without
+              // tearing down Chrome's audio sink or triggering A/V desync stutters & autoplay errors!
+              const desiredMuted = Boolean(
+                s.isExportingVideo ||
+                  s.isMuted ||
+                  activeVideo.muted ||
+                  meta.mutedFallback
+              );
+              if (vidEl.muted !== desiredMuted) {
+                vidEl.muted = desiredMuted;
+              }
+              const volDelta = Math.abs(vidEl.volume - safeVol);
+              const isBoundaryVol =
+                (safeVol === 0 && vidEl.volume > 0) ||
+                (safeVol === 1 && vidEl.volume < 1);
+              if (
+                volDelta >= 0.015 &&
+                (now - meta.lastVolNow >= 40 || isBoundaryVol)
+              ) {
+                meta.lastVolNow = now;
+                try {
+                  vidEl.volume = safeVol;
+                } catch {
+                  // ignore transient media volume error
+                }
+              }
 
               if (s.isPlaying) {
+                // CRITICAL: NEVER seek while vidEl.seeking is true (avoids 60fps seek-abort blackouts & stutter loops!)
+                const driftSec = Math.abs(vidEl.currentTime - targetSrcTime);
+                const needsLargeJump = driftSec > 1.5 && now - meta.lastSeekNow > 300;
+                const needsDriftFix = driftSec > 0.9 && now - meta.lastSeekNow > 1400;
                 if (
                   vidEl.readyState >= 1 &&
-                  Math.abs(vidEl.currentTime - targetSrcTime) > 0.28
+                  !vidEl.seeking &&
+                  (needsLargeJump || needsDriftFix || vidEl.ended)
                 ) {
+                  meta.lastSeekNow = now;
                   try {
                     vidEl.currentTime = targetSrcTime;
                   } catch {
                     // ignore seek while buffering
                   }
                 }
-                if (vidEl.paused && vidEl.readyState >= 2) {
-                  vidEl.play().catch(() => {});
+                if (
+                  vidEl.paused &&
+                  !meta.playPending &&
+                  !vidEl.seeking &&
+                  vidEl.readyState >= 2
+                ) {
+                  meta.playPending = true;
+                  vidEl
+                    .play()
+                    .catch(() => {
+                      // If Chrome autoplay policy blocks unmuted play after scrubbing, retry muted so video NEVER goes black!
+                      if (!vidEl.muted) {
+                        meta.mutedFallback = true;
+                        vidEl.muted = true;
+                        vidEl.play().catch(() => {});
+                      }
+                    })
+                    .finally(() => {
+                      meta.playPending = false;
+                    });
                 }
               } else {
+                meta.mutedFallback = false;
                 if (!vidEl.paused) {
                   vidEl.pause();
                 }
                 if (
                   vidEl.readyState >= 1 &&
                   !vidEl.seeking &&
-                  Math.abs(vidEl.currentTime - targetSrcTime) > 0.05
+                  Math.abs(vidEl.currentTime - targetSrcTime) > 0.04 &&
+                  now - meta.lastSeekNow > 70
                 ) {
+                  meta.lastSeekNow = now;
                   try {
                     vidEl.currentTime = targetSrcTime;
                   } catch {
@@ -824,30 +971,109 @@ export const StageViewport: React.FC<StageViewportProps> = ({
                 }
               }
 
-              if (vidEl.readyState >= 2 && vidEl.videoWidth > 0 && vidEl.videoHeight > 0) {
+              const drawVideoSurface = (
+                source: CanvasImageSource,
+                vw: number,
+                vh: number
+              ) => {
                 ctx.save();
-                ctx.globalAlpha = Math.max(0.05, Math.min(1, activeVideo.opacity));
-                const vw = vidEl.videoWidth;
-                const vh = vidEl.videoHeight;
-
+                ctx.globalAlpha = Math.max(
+                  0.05,
+                  Math.min(1, activeVideo.opacity)
+                );
                 if (activeVideo.fitMode === 'stretch') {
-                  ctx.drawImage(vidEl, 0, 0, s.stageWidth, s.stageHeight);
+                  ctx.drawImage(source, 0, 0, s.stageWidth, s.stageHeight);
                 } else if (activeVideo.fitMode === 'contain') {
                   const scale = Math.min(s.stageWidth / vw, s.stageHeight / vh);
                   const dw = vw * scale;
                   const dh = vh * scale;
                   const dx = (s.stageWidth - dw) / 2;
                   const dy = (s.stageHeight - dh) / 2;
-                  ctx.drawImage(vidEl, dx, dy, dw, dh);
+                  ctx.drawImage(source, dx, dy, dw, dh);
                 } else {
                   const scale = Math.max(s.stageWidth / vw, s.stageHeight / vh);
                   const dw = vw * scale;
                   const dh = vh * scale;
                   const dx = (s.stageWidth - dw) / 2;
                   const dy = (s.stageHeight - dh) / 2;
-                  ctx.drawImage(vidEl, dx, dy, dw, dh);
+                  ctx.drawImage(source, dx, dy, dw, dh);
                 }
                 ctx.restore();
+              };
+
+              const hasDecodedVideoFrame =
+                vidEl.readyState >= 2 &&
+                vidEl.videoWidth > 0 &&
+                vidEl.videoHeight > 0;
+
+              if (hasDecodedVideoFrame) {
+                try {
+                  drawVideoSurface(vidEl, vidEl.videoWidth, vidEl.videoHeight);
+                } catch {
+                  // ignore transient video frame draw error
+                }
+
+                // Throttled lightweight snapshot (max 480px every 200ms) so scrubbing/buffering never flashes black
+                // without burning GPU readback bandwidth at 60fps!
+                if (!vidEl.seeking && now - meta.lastSnapNow >= 200) {
+                  meta.lastSnapNow = now;
+                  let frameCanvas = lastVideoFrameCacheRef.current.get(
+                    activeVideo.id
+                  );
+                  const targetW = Math.min(480, vidEl.videoWidth);
+                  const targetH = Math.max(
+                    1,
+                    Math.round((targetW / vidEl.videoWidth) * vidEl.videoHeight)
+                  );
+                  if (
+                    !frameCanvas ||
+                    frameCanvas.width !== targetW ||
+                    frameCanvas.height !== targetH
+                  ) {
+                    frameCanvas = document.createElement('canvas');
+                    frameCanvas.width = targetW;
+                    frameCanvas.height = targetH;
+                    lastVideoFrameCacheRef.current.set(
+                      activeVideo.id,
+                      frameCanvas
+                    );
+                  }
+                  const fCtx = frameCanvas.getContext('2d');
+                  if (fCtx) {
+                    try {
+                      fCtx.drawImage(vidEl, 0, 0, targetW, targetH);
+                    } catch {
+                      // ignore snapshot error
+                    }
+                  }
+                }
+              } else {
+                // Fallback while browser decodes a seek: draw last cached frame or thumbnail so screen NEVER goes black!
+                const cachedFrame = lastVideoFrameCacheRef.current.get(
+                  activeVideo.id
+                );
+                if (cachedFrame && cachedFrame.width > 0) {
+                  drawVideoSurface(
+                    cachedFrame,
+                    cachedFrame.width,
+                    cachedFrame.height
+                  );
+                } else if (activeVideo.thumbnailUrl) {
+                  const thumbImg = bgImageCacheRef.current.get(
+                    activeVideo.thumbnailUrl
+                  );
+                  if (
+                    thumbImg &&
+                    thumbImg.complete &&
+                    thumbImg.naturalWidth > 0
+                  ) {
+                    drawVideoSurface(
+                      thumbImg,
+                      thumbImg.naturalWidth,
+                      thumbImg.naturalHeight
+                    );
+                  }
+                }
               }
             }
           }
@@ -2113,9 +2339,17 @@ export const StageViewport: React.FC<StageViewportProps> = ({
           </div>
         )}
 
+        {/* Hidden DOM host for active video elements so Chrome's video decoder stays active during playback & export */}
+        <div
+          ref={videoHostRef}
+          aria-hidden="true"
+          className="absolute bottom-0 right-0 w-1 h-1 opacity-[0.001] pointer-events-none overflow-hidden"
+        />
+
         {/* Empty Canvas Guidance */}
         {items.length === 0 &&
           backgroundClips.length === 0 &&
+          videoClips.length === 0 &&
           !isDragOverStage && (
             <div className="absolute inset-0 flex flex-col items-center justify-center p-6 text-center pointer-events-none">
               <p className="text-sm font-medium text-slate-300 mb-1">
